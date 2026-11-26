@@ -425,6 +425,13 @@ pub enum SortField {
     SecondaryOn, SecondaryOrder, SecondaryNa, SecondaryCategory, SecondarySequence,
 }
 
+/// The next value in a fixed option list, wrapping at the end.  Used by every
+/// Space-cycles-this-field binding.
+fn next_option<T: Copy + PartialEq>(all: &[T], cur: T) -> T {
+    let i = all.iter().position(|&x| x == cur).unwrap_or(0);
+    all[(i + 1) % all.len()]
+}
+
 pub struct SortPicker {
     pub cursor: usize,
     pub scroll: usize,
@@ -5696,6 +5703,27 @@ impl App {
         self.sec_form_field_next(); // only 2 fields, same as next
     }
 
+    /// Space on a Column Add field: step a fixed-option field to its next
+    /// value, or open the picker for a field whose options are the category
+    /// tree rather than a short list.
+    pub fn col_form_space(&mut self) {
+        let is_head = matches!(&self.col_mode,
+            ColMode::Form { active_field: ColFormField::Head, .. });
+        if is_head { self.col_open_choices(); return; }
+        if let ColMode::Form { active_field: ColFormField::Position, position, .. } = &mut self.col_mode {
+            *position = match position { ColPos::Right => ColPos::Left, ColPos::Left => ColPos::Right };
+        }
+    }
+
+    /// Space on a Section Add field: the same two cases.
+    pub fn sec_form_space(&mut self) {
+        match &self.sec_mode {
+            SectionMode::Add { active_field: SectionFormField::Category, .. } => self.sec_open_choices(),
+            SectionMode::Add { active_field: SectionFormField::Insert, .. }   => self.sec_form_toggle_insert(),
+            _ => {}
+        }
+    }
+
     pub fn sec_form_toggle_insert(&mut self) {
         if let SectionMode::Add { insert, .. } = &mut self.sec_mode {
             *insert = match insert {
@@ -6839,6 +6867,32 @@ impl App {
     }
 
     // ── Sort field picker ─────────────────────────────────────────────────────
+
+    /// Space on a section sort-dialog field — the View Properties twin above.
+    pub fn sec_sort_space(&mut self) {
+        let is_cat = matches!(&self.sec_mode,
+            SectionMode::Props { sort_state: SortState::Dialog { active_field:
+                SortField::PrimaryCategory | SortField::SecondaryCategory, .. }, .. });
+        if is_cat { self.sec_sort_open_picker(); return; }
+        if let SectionMode::Props { sort_state: SortState::Dialog {
+                sort_new, primary_on, primary_order, primary_na, primary_seq,
+                secondary_on, secondary_order, secondary_na, secondary_seq,
+                active_field, .. }, .. } = &mut self.sec_mode
+        {
+            match active_field {
+                SortField::SortNewItems      => *sort_new        = next_option(&SortNewItems::ALL, *sort_new),
+                SortField::PrimaryOn         => *primary_on      = next_option(&SortOn::ALL,       *primary_on),
+                SortField::PrimaryOrder      => *primary_order   = next_option(&SortOrder::ALL,    *primary_order),
+                SortField::PrimaryNa         => *primary_na      = next_option(&SortNa::ALL,       *primary_na),
+                SortField::PrimarySequence   => *primary_seq     = next_option(&SortSeq::ALL,      *primary_seq),
+                SortField::SecondaryOn       => *secondary_on    = next_option(&SortOn::ALL,       *secondary_on),
+                SortField::SecondaryOrder    => *secondary_order = next_option(&SortOrder::ALL,    *secondary_order),
+                SortField::SecondaryNa       => *secondary_na    = next_option(&SortNa::ALL,       *secondary_na),
+                SortField::SecondarySequence => *secondary_seq   = next_option(&SortSeq::ALL,      *secondary_seq),
+                SortField::PrimaryCategory | SortField::SecondaryCategory => {}
+            }
+        }
+    }
 
     pub fn sec_sort_open_picker(&mut self) {
         // Precompute flat cats before borrowing sec_mode
@@ -9181,6 +9235,34 @@ impl App {
     pub fn vmgr_sort_cancel(&mut self) {
         if let ViewMgrMode::Props { ref mut sort_state, .. } = self.vmgr_state.mode {
             *sort_state = SortState::Closed;
+        }
+    }
+
+    /// Space on a sort-dialog field: step it to the next of its fixed
+    /// options.  The two Category fields are backed by the whole category
+    /// tree rather than a short list, so Space opens their picker instead.
+    pub fn vmgr_sort_space(&mut self) {
+        let is_cat = matches!(&self.vmgr_state.mode,
+            ViewMgrMode::Props { sort_state: SortState::Dialog { active_field:
+                SortField::PrimaryCategory | SortField::SecondaryCategory, .. }, .. });
+        if is_cat { self.vmgr_sort_open_picker(); return; }
+        if let ViewMgrMode::Props { sort_state: SortState::Dialog {
+                sort_new, primary_on, primary_order, primary_na, primary_seq,
+                secondary_on, secondary_order, secondary_na, secondary_seq,
+                active_field, .. }, .. } = &mut self.vmgr_state.mode
+        {
+            match active_field {
+                SortField::SortNewItems      => *sort_new        = next_option(&SortNewItems::ALL, *sort_new),
+                SortField::PrimaryOn         => *primary_on      = next_option(&SortOn::ALL,       *primary_on),
+                SortField::PrimaryOrder      => *primary_order   = next_option(&SortOrder::ALL,    *primary_order),
+                SortField::PrimaryNa         => *primary_na      = next_option(&SortNa::ALL,       *primary_na),
+                SortField::PrimarySequence   => *primary_seq     = next_option(&SortSeq::ALL,      *primary_seq),
+                SortField::SecondaryOn       => *secondary_on    = next_option(&SortOn::ALL,       *secondary_on),
+                SortField::SecondaryOrder    => *secondary_order = next_option(&SortOrder::ALL,    *secondary_order),
+                SortField::SecondaryNa       => *secondary_na    = next_option(&SortNa::ALL,       *secondary_na),
+                SortField::SecondarySequence => *secondary_seq   = next_option(&SortSeq::ALL,      *secondary_seq),
+                SortField::PrimaryCategory | SortField::SecondaryCategory => {}
+            }
         }
     }
 

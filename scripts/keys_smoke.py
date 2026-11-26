@@ -474,6 +474,65 @@ def main():
     checks.check("Esc closes the quick add",
                  "Add Column Right" in picker([alt("l"), ESC]), False)
 
+    # Space steps a field with a fixed list of options to the next one, and
+    # opens the picker where the "options" are the whole category tree.
+    checks.section("Space cycles a fixed-option field")
+
+    # The full Add forms live on the F10 menu.  The menu bar and its submenus
+    # are horizontal, driven with Right and Enter -- so they ARE reachable from
+    # here, which earlier work in this file assumed they were not.
+    F10  = "\x1b[21~"
+    SP   = " "
+    RGT  = "\x1b[C"
+    MENU_COL_ADD = [F10] + [RGT]*3 + [ENTER] + [RGT]*4 + [ENTER, RGT, ENTER]
+    MENU_SEC_ADD = [F10] + [RGT]*3 + [ENTER] + [RGT]*5 + [ENTER, ENTER]
+
+    def field_line(out, label):
+        """The dialog row carrying `label`, with box glyphs and runs of
+        spaces squeezed out, so a check reads like the screen does."""
+        for line in out.split("\n"):
+            if label in line:
+                return " ".join(line.replace("║", " ").split())
+        return "(not found)"
+
+    def col_add(keys, label="Position:"):
+        return field_line(screen(app.run(path("spc1.bwx"), MENU_COL_ADD + keys)), label)
+
+    checks.check("Position starts at Right",
+                 col_add([]), "Position: Right of current column")
+    checks.check("Space on Position cycles it",
+                 col_add([DOWN, DOWN, SP]), "Position: Left of current column")
+    checks.check("and cycles back",
+                 col_add([DOWN, DOWN, SP, SP]), "Position: Right of current column")
+    # The head field's options are the category tree, not a short list, so
+    # Space opens the picker rather than stepping anything.
+    checks.check("Space on the head field opens its picker",
+                 "Choices" in screen(app.run(path("spc1.bwx"), MENU_COL_ADD + [SP])), True)
+    # Width takes digits only and rejects Space before the navigation match.
+    checks.check("Space on Width is inert",
+                 col_add([DOWN, SP], "Width:"), "Width: 12")
+
+    def sec_add(keys):
+        return field_line(screen(app.run(path("spc2.bwx"), MENU_SEC_ADD + keys)), "Insert:")
+
+    checks.check("Insert starts at Below",
+                 sec_add([]), "Insert: Below (Space or Left/Right)")
+    checks.check("Space on Insert toggles it",
+                 sec_add([DOWN, SP]), "Insert: Above (Space or Left/Right)")
+
+    # Item Sorting, reached with Space on Section Properties' sorting field,
+    # is all fixed-option fields.  SortNewItems has three, so it wraps.
+    def item_sort(keys):
+        out = screen(app.run(path("spc3.bwx"), [F6, DOWN, SP] + keys))
+        return field_line(out, "Sort new items:")
+
+    checks.check("Space steps Sort new items",
+                 item_sort([SP]), "Sort new items: On demand")
+    checks.check("twice steps it again",
+                 item_sort([SP, SP]), "Sort new items: When item is entered")
+    checks.check("three times wraps to the start",
+                 item_sort([SP, SP, SP]), "Sort new items: On leaving a section")
+
     checks.section("View Manager -- reorder")
 
     def views(keys):

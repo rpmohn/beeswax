@@ -1551,7 +1551,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         let ins_line = Line::from(vec![
             Span::styled("  Insert:    ", if ins_active { dlabel_sel } else { dlabel }),
             Span::styled(format!("{:<8}", ins_str), ins_style),
-            Span::raw("  (Left/Right to toggle)"),
+            Span::raw("  (Space or Left/Right)"),
         ]);
 
         // Columns: informational

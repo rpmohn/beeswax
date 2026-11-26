@@ -871,6 +871,10 @@ fn handle_col_form(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::F(3) if matches!(&app.col_mode,
             ColMode::Form { active_field: ColFormField::Head, .. } |
             ColMode::Form { active_field: ColFormField::Position, .. }) => app.col_open_choices(),
+        // Space steps a fixed-option field to its next value, and opens the
+        // picker where the options are the category tree.  Width takes digits
+        // only and rejects Space before this match.
+        KeyCode::Char(' ') => app.col_form_space(),
         _ => {}
     }
 }
@@ -1006,14 +1010,18 @@ fn handle_col_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             LineEditResult::Unhandled => {}
         }
     }
-    // Navigation and non-text field keys (Left/Right cycle format/date values).
+    // Navigation and non-text field keys (Left/Right/Space cycle format and
+    // date values).
     match code {
         KeyCode::Enter => app.col_props_confirm(),
         KeyCode::Esc   => app.col_props_cancel(),
         KeyCode::Up    | KeyCode::Char('k') => app.col_props_field_prev(),
         KeyCode::Down  | KeyCode::Char('j') => app.col_props_field_next(),
         KeyCode::Left  | KeyCode::Char('h') => app.col_props_left(),
-        KeyCode::Right | KeyCode::Char('l') => app.col_props_right(),
+        // Space steps forward, the same as Right.  It can only land on a
+        // fixed-option field: Head consumes it as text and Width, digits
+        // only, rejects it before this match.
+        KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') => app.col_props_right(),
         _ => {}
     }
 }
@@ -1346,6 +1354,7 @@ fn handle_sec_form(app: &mut App, code: KeyCode) {
         KeyCode::Left  | KeyCode::Char('h') => app.sec_form_left(),
         KeyCode::Right | KeyCode::Char('l') => app.sec_form_right(),
         KeyCode::F(3)  => app.sec_open_choices(),
+        KeyCode::Char(' ') => app.sec_form_space(),
         _ => {}
     }
 }
@@ -1824,6 +1833,7 @@ fn handle_vmgr_sort_dialog(app: &mut App, code: KeyCode) {
         KeyCode::Tab | KeyCode::Down | KeyCode::Char('j')   => app.vmgr_sort_tab(),
         KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => app.vmgr_sort_tab_back(),
         KeyCode::F(3) => app.vmgr_sort_open_picker(),
+        KeyCode::Char(' ') => app.vmgr_sort_space(),
         _ => {}
     }
 }
@@ -2016,6 +2026,7 @@ fn handle_sec_sort_dialog(app: &mut App, code: KeyCode) {
         KeyCode::Tab | KeyCode::Down | KeyCode::Char('j')   => app.sec_sort_tab(),
         KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => app.sec_sort_tab_back(),
         KeyCode::F(3) => app.sec_sort_open_picker(),
+        KeyCode::Char(' ') => app.sec_sort_space(),
         _ => {}
     }
 }

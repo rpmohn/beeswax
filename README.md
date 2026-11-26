@@ -150,6 +150,13 @@ Add, Section Select, and the sort and filter dialogs — takes the same keys:
 | i / o / x / u | Rename / create / delete / undo, where the list supports it |
 | Enter / Esc | Confirm / cancel |
 
+Where a field offers a fixed list of options — the Column Add dialog's
+Position, Section Add's Insert, the format and date fields in Column
+Properties, every field in the Item Sorting dialog — Space steps it to the
+next option and wraps at the end. Where the "options" are the whole category
+tree instead of a short list, Space opens that field's picker, the same as F3.
+Space is inert on a digits-only field such as Width.
+
 In dialogs, `h`/`j`/`k`/`l` are twins of the four arrow keys — the same field
 or list navigation, no separate bindings to learn. The exception is a live text
 field that takes letters, where letters are text. The Category Manager's name
