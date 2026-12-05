@@ -158,7 +158,10 @@ tree instead of a short list, Space opens that field's picker, the same as F3.
 Space is inert on a digits-only field such as Width.
 
 In dialogs, `h`/`j`/`k`/`l` are twins of the four arrow keys — the same field
-or list navigation, no separate bindings to learn. The exception is a live text
+or list navigation, no separate bindings to learn. In the Calendar — the column
+date picker, and the Start and End fields of either Date Filter dialog — they
+are the arrows too, so `h`/`l` step a day and `k`/`j` step a week. The
+exception is a live text
 field that takes letters, where letters are text. The Category Manager's name
 fields and Column Properties' head field go live as soon as the field is
 reached, so vi keys type there; the View Properties and File Properties name

@@ -1119,6 +1119,7 @@ fn handle_col_quick_add(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 /// Filter dialog's Start/End calendar. None for keys the calendar ignores.
 fn cal_step_for(code: KeyCode, modifiers: KeyModifiers) -> Option<CalStep> {
     let ctrl = modifiers.contains(KeyModifiers::CONTROL);
+    let alt  = modifiers.contains(KeyModifiers::ALT);
     Some(match code {
         KeyCode::Up                              => CalStep::PrevWeek,
         KeyCode::Down                            => CalStep::NextWeek,
@@ -1126,6 +1127,14 @@ fn cal_step_for(code: KeyCode, modifiers: KeyModifiers) -> Option<CalStep> {
         KeyCode::Left                            => CalStep::PrevDay,
         KeyCode::Right if ctrl                   => CalStep::NextYear,
         KeyCode::Right                           => CalStep::NextDay,
+        // vi twins for the arrows.  The calendar has no text field, and in the
+        // Date Filter dialogs this overlay is tested before the Start/End line
+        // editor, so a bare letter here is navigation, never input.  Guarded on
+        // the bare key because Ctrl+l / Ctrl+r below are the year chords.
+        KeyCode::Char('k') if !ctrl && !alt      => CalStep::PrevWeek,
+        KeyCode::Char('j') if !ctrl && !alt      => CalStep::NextWeek,
+        KeyCode::Char('h') if !ctrl && !alt      => CalStep::PrevDay,
+        KeyCode::Char('l') if !ctrl && !alt      => CalStep::NextDay,
         // CSI-u terminals encode Ctrl+Arrow as Ctrl+letter (L=Left, R=Right)
         KeyCode::Char('l') | KeyCode::Char('L') if ctrl => CalStep::PrevYear,
         KeyCode::Char('r') | KeyCode::Char('R') if ctrl => CalStep::NextYear,

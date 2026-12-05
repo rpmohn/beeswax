@@ -28,6 +28,7 @@ Two things make this harness work, and both are easy to get wrong:
 """
 
 import argparse
+import datetime
 import fcntl
 import json
 import os
@@ -618,6 +619,58 @@ def main():
                  "and/or time:  Date  " in col_props([DOWN, "j", RIGHT]), True)
     checks.check("without the j it stays on Width and cycles nothing",
                  "and/or time:  Date and time" in col_props([DOWN, RIGHT]), True)
+
+    # The Calendar overlay shares one key table (cal_step_for) between the
+    # column date picker and both Date Filter dialogs, so h/j/k/l reach all
+    # three at once.  These read the date the calendar writes back rather than
+    # the highlighted cell, which carries no text of its own.
+    checks.section("vi navigation in the Calendar")
+
+    # Two columns, the second a date one, with the cursor parked on it: F3 over
+    # a date column is what opens the picker's calendar.
+    CAL_OPEN = (["o"] + list("AAA") + [ENTER]
+                + [alt("l"), "j", ENTER] + [alt("l"), "j", "j", ENTER]
+                + ["l", "l", F3])
+
+    def cal_date(keys):
+        """The date the column picker's calendar confirms, as YYYY-MM-DD."""
+        target = path("cal.bwx")
+        app.run(target, CAL_OPEN + keys + [ENTER])
+        data = read_save(target)
+        cat = str(data["views"][0]["columns"][1]["cat_id"])
+        return data["items"][0]["values"].get(cat, "(unset)")[:10]
+
+    today = datetime.date.today()
+
+    def off(days):
+        return (today + datetime.timedelta(days=days)).isoformat()
+
+    checks.check("the calendar opens on today", cal_date([]), off(0))
+    checks.check("h steps back a day",     cal_date(["h"]), off(-1))
+    checks.check("l steps forward a day",  cal_date(["l"]), off(1))
+    checks.check("k steps back a week",    cal_date(["k"]), off(-7))
+    checks.check("j steps forward a week", cal_date(["j"]), off(7))
+    # Bare l is a day, but Ctrl+l is still the CSI-u spelling of Ctrl+Left and
+    # has to stay a year.  0x0c is what a plain terminal sends for it.
+    checks.check("Ctrl+l still steps a year",
+                 cal_date(["\x0c"])[:4], str(today.year - 1))
+
+    # The same keys in the Date Filter dialog's calendar, which sits over a live
+    # Start-date text field: the overlay is tested before the line editor, so
+    # the letters navigate rather than being typed.  Getting there is Section
+    # Properties, the Filter field, the date category When, then the Start date.
+    DF_CAL = [F6, DOWN, DOWN, F3, DOWN, DOWN, F3, DOWN, F3]
+
+    def df_start(keys):
+        out = screen(app.run(path("dfcal.bwx"), DF_CAL + keys + [ENTER]))
+        # The Section Properties dialog underneath is wider, so its own clipped
+        # label sits in this row's left margin.  Read from the field's label on.
+        line = field_line(out, "Start date:")
+        return line[line.index("Start date:"):]
+
+    checks.check("the Date Filter calendar takes them too",
+                 df_start(["j", "j", "l", "h", "k"]),
+                 "Start date: %s" % (today + datetime.timedelta(days=7)).strftime("%m/%d/%y"))
 
     total = checks.passed + len(checks.failed)
     print("\n%d/%d passed" % (checks.passed, total))
