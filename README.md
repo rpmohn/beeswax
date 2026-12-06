@@ -71,10 +71,12 @@ It is built from [KEYS.tex](KEYS.tex) with `pdflatex KEYS.tex`.
 
 [MODKEYS.pdf](MODKEYS.pdf) is the companion analysis: every binding in
 `src/ui/input.rs` grouped by modifier and measured against the division of
-labour above, with ten numbered findings where the code and that division
-disagree. It is built from [MODKEYS.tex](MODKEYS.tex) the same way. Its page
-footer names the commit the file was surveyed at, so an annotated printout
-stays pinned to a known state of the code.
+labour above, with a numbered finding for each place the code and that
+division disagree. It is built from [MODKEYS.tex](MODKEYS.tex) the same way.
+A finding that gets fixed is removed rather than struck through, so the list
+is always what is still open and the numbers shift between revisions; the
+page footer names both the commit the survey was taken at and the one the
+current revision tracks.
 
 ### View screen — moving around
 

@@ -20,7 +20,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
-\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 30ae904}
+\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 36306c8}
 \fancyfoot[R]{\scriptsize \thepage}
 
 \newcommand{\key}[1]{\texttt{#1}}
@@ -52,7 +52,7 @@ global key at all.}
 \hline
 \textbf{Job} & \textbf{Keys} & \textbf{Where}\\\hline\hline
 Emacs line editing & \key{Ctrl+U/K/Y/A/E}, \key{Ctrl+\textleftarrow/\textrightarrow} word-wise & Any live text field. \textbf{Five separate copies:} \texttt{line\_edit}, item search bar, \texttt{handle\_view\_input}, \texttt{handle\_item\_props}, \texttt{handle\_customize\_hex}\\\hline
-Global verbs & \key{Ctrl+Z} undo, \key{Ctrl+Y}/\key{Ctrl+R} redo, \key{Ctrl+PgUp/PgDn} cycle view --- \textbf{plus \key{Ctrl+S} save and \key{Ctrl+Q} quit, which are not like these} & \texttt{handle\_event}. The four verbs are gated on \texttt{!app.is\_editing()}; \key{Ctrl+S} and \key{Ctrl+Q} are not --- see F9\\\hline
+Global verbs & \key{Ctrl+Z} undo, \key{Ctrl+Y}/\key{Ctrl+R} redo, \key{Ctrl+PgUp/PgDn} cycle view --- \textbf{plus \key{Ctrl+S} save and \key{Ctrl+Q} quit} & \texttt{handle\_event}. The four verbs are gated on \texttt{!app.is\_editing()}; the whole-file pair is not, and goes through \texttt{save\_requested}\\\hline
 Structural move & \key{Ctrl+h/l} move column; \key{Ctrl+h/l} promote/demote; \key{Ctrl+k/j} reorder & View, CatMgr, View Manager, View Properties Sections\\\hline
 Paging & \key{Ctrl+f/b} & View screen, \texttt{handle\_vi\_list}\\\hline
 Calendar steps & \key{Ctrl+h/l} a month, \key{Ctrl+k/j} a year, arrows as twins & \texttt{cal\_step\_for}\\\hline
@@ -69,14 +69,16 @@ Jump to ends & \key{Ctrl+Home/End} & View screen only\\\hline
 \key{Ctrl+J} & reorder down \textit{vs.} next year & By handler\\\hline
 \key{Ctrl+H} & promote / move left \textit{vs.} previous month & By handler\\\hline
 \key{Ctrl+L} & demote / move right \textit{vs.} next month & By handler\\\hline
-\key{Ctrl+R} & redo only, now & It used to mean next year as well --- F1\\\hline
+\key{Ctrl+R} & redo only, now & It meant next year too until 8533f85\\\hline
 \end{tabular}
 
 \sub{Precedence: two keys outrank everything}
 \key{Ctrl+Q} and \key{Ctrl+S} (\texttt{input.rs:123--133}) are the only
 bindings handled \textit{before} every dialog dispatch and before every
 \texttt{is\_editing()} gate. Everything else in the Global row is gated; these two
-are not, and they are the app's two whole-file commands. See F9.
+are not, and they are the app's two whole-file commands. \texttt{save\_requested} is what
+makes that safe: it commits a pending edit before writing, and refuses to mark
+the file clean if one had to be left out.
 
 \sect{Alt+ --- one job, with two strays}
 
@@ -96,7 +98,7 @@ fail that test, and one of them is destructive.
 
 \texttt{handle\_catmgr\_normal} and \texttt{handle\_vmgr\_normal} both
 \texttt{return} on \textit{any} Alt chord, so an unclaimed one cannot reach the
-bare-key verbs. Nothing else in the file does this --- see F2.
+bare-key verbs. Nothing else in the file does this --- see F1.
 
 \sect{Shift+ --- six bindings, no single meaning}
 
@@ -138,21 +140,12 @@ Shift+Tab, and it is handled both ways.
 navigation only when no field claimed it.
 
 \sect{Findings for review}
+A fixed finding is removed rather than struck through, so this list is what is
+still open. The numbers shift between revisions as a result --- cite one together
+with the revision named in the footer.
 
-\finding{F1}{\key{Ctrl+R} and \key{Ctrl+PgUp/PgDn} were shadowed in the Calendar --- \textbf{fixed in 8533f85}}
-The global Ctrl block at \texttt{src/ui/input.rs:292} runs before every dialog
-dispatch and returns, so the \key{Ctrl+r} and \key{Ctrl+PgUp/PgDn} arms in
-\texttt{cal\_step\_for} were dead code. Rather than reorder the dispatch, the
-calendar stopped wanting those chords: its table is now the four units in
-ascending order over \key{h/l} and \key{k/j} with Ctrl, and \key{Ctrl+PgUp/PgDn}
-is unbound on purpose, with the reason written at the binding site and a
-negative check holding it there.
 
-\textbf{The leak itself is untouched} --- see F10, which is what is left of this.
-
-\vspace{4pt}\hrule height 0.4pt
-
-\finding{F2}{Sixteen handlers are modifier-blind}
+\finding{F1}{Sixteen handlers are modifier-blind}
 These take \texttt{code} only, so \key{Alt+j} and \key{Ctrl+j} behave exactly
 as bare \key{j}:
 
@@ -173,7 +166,7 @@ against it; \texttt{handle\_sec\_form} does not.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F3}{The F-key bar advertises four Alt keys that do nothing}
+\finding{F2}{The F-key bar advertises four Alt keys that do nothing}
 \texttt{EDIT\_FKEYS.alt} labels \key{Alt+F1} ``Compose'', \key{Alt+F2}
 ``MakeCat'', \key{Alt+F4} ``Delete'', \key{Alt+F7} ``Split''.
 \texttt{handle\_view\_input} has no \texttt{KeyCode::F(..)} arm at all, so all
@@ -181,17 +174,17 @@ four are dead labels.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F4}{\ldots and stays silent about the ones that work}
+\finding{F3}{\ldots and stays silent about the ones that work}
 20 label sets $\times$ 3 modifier rows = 60 cells. \textbf{Two are populated:}
 \texttt{CATMGR\_FKEYS.alt[F10] = "Move"} (correct), and the four dead ones in
-F3. \texttt{VIEW\_FKEYS.alt} is empty although \key{Alt+F4} \textit{is} bound
+F2. \texttt{VIEW\_FKEYS.alt} is empty although \key{Alt+F4} \textit{is} bound
 on that screen, and \textbf{every \texttt{ctrl} row is empty} although Ctrl is
 the busiest modifier in the app. Holding Ctrl and reading the bar tells you
 nothing; holding Alt in edit mode tells you four things that do not work.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F5}{Two discard paths, and the modifier does not say which is which}
+\finding{F4}{Two discard paths, and the modifier does not say which is which}
 \key{Shift+Delete} calls \texttt{item\_open\_confirm\_discard} --- it asks
 first. \key{Alt+F4} calls \texttt{item\_remove} --- it does not. Same item,
 same outcome, opposite safety, and nothing in either chord hints at the
@@ -199,7 +192,7 @@ difference.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F6}{Ctrl does six jobs; Alt does one}
+\finding{F5}{Ctrl does six jobs; Alt does one}
 \texttt{README.md} claims two meanings for Ctrl: ``whole-file and whole-view
 commands'' and ``moving a piece of structure''. The code has six. Line editing,
 paging, calendar years and jump-to-ends are all undocumented, and line editing
@@ -208,47 +201,27 @@ gives it, and a user can hold that in their head.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F7}{Emacs line editing is duplicated five times}
+\finding{F6}{Emacs line editing is duplicated five times}
 \texttt{line\_edit} exists to be shared, yet four handlers carry their own copy
 of the \key{Ctrl+U/K/Y/A/E} block. Any fix or addition has to be made five
 times.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F8}{Combined modifiers are entirely unused}
-No binding uses two modifiers. If Ctrl is overloaded (F6), this is where the
+\finding{F7}{Combined modifiers are entirely unused}
+No binding uses two modifiers. If Ctrl is overloaded (F5), this is where the
 room is.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F9}{\key{Ctrl+S} saves the pre-edit value and reports success}
-\texttt{save()} at \texttt{src/app.rs:8005} writes \texttt{self.items} directly and never
-confirms a pending edit buffer. Because \key{Ctrl+S} runs above the
-\texttt{is\_editing()} gate, pressing it mid-edit persists the \textit{old} text, sets
-\texttt{dirty = false}, and gives no sign the edit was left out. Demonstrated in the
-pty harness:
-
-\vspace{2pt}
-{\footnotesize\ttfamily
-keys:~~~o A A A <Enter> F2 Z Z Z <Ctrl+S>\\
-screen:~$\bullet$ ZZZAAA\qquad\textrm{\itshape the edit buffer}\\
-saved:~~["AAA"]\qquad~~~~\textrm{\itshape the pre-edit value}
-}
-
-\vspace{3pt}
-\key{Ctrl+Q} shares that precedence and compounds it. Quit mid-edit after a
-\key{Ctrl+S} and \texttt{dirty} is already false, so the ask-save dialog never
-appears and the pending edit goes without a prompt.
-
-\vspace{4pt}\hrule height 0.4pt
-
-\finding{F10}{A dialog cannot stop a global Ctrl chord reaching past it}
-What remains of F1 once the calendar stopped asking. The block at
+\finding{F8}{A dialog cannot stop a global Ctrl chord reaching past it}
+The general form of the shadowing 8533f85 worked around. The block at
 \texttt{input.rs:292} sits above every dialog dispatch, so with a calendar open
 \key{Ctrl+PgDn} still cycles the view \textit{behind} the modal, and \key{Ctrl+Z}
 and \key{Ctrl+Y} reach it from inside every dialog in the app. A modal should be
 able to refuse a chord. Fixing it means the block consulting what is open before
-it acts --- the surgery F1's fix was able to avoid, but only for one dialog.
+it acts --- the surgery the calendar's fix avoided, but only for
+the one dialog that stopped asking.
 \vspace{18pt}\hrule
 \vspace{6pt}
 {\footnotesize Notes:}
