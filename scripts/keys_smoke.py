@@ -741,6 +741,54 @@ def main():
     # still typing into. Ctrl+S used to persist the pre-edit value and clear
     # dirty, so a following quit asked nothing and the edit went. This suite
     # could not have caught it: app.run ends every single run with Ctrl+S.
+    # Alt+F4 called item_remove with no confirmation -- the unconfirmed twin
+    # of x and Delete, not of Shift+Delete, which discards from every category
+    # instead. It was bound in code and documented nowhere. Both surviving
+    # paths ask first.
+    checks.section("Removing an item always asks")
+
+    # CSI parameter form: ;3 is Alt.  Proven non-vacuous by the Alt+F10 check
+    # below, which is the same encoding on a binding that is still live.
+    ALT_F4, ALT_F10 = "\x1b[14;3~", "\x1b[21;3~"
+
+    def after(keys):
+        target = path("rm.bwx")
+        app.run(target, ["o"] + list("AAA") + [ENTER] + keys)
+        return [i["text"] for i in read_save(target)["items"]]
+
+    checks.check("Alt+F4 no longer removes an item", after([ALT_F4]), ["AAA"])
+    checks.check("x asks instead of removing",
+                 "Remove" in screen(app.run(path("rm.bwx"),
+                                            ["o"] + list("AAA") + [ENTER, "x"])), True)
+    checks.check("and the item survives until the dialog is answered",
+                 after(["x"]), ["AAA"])
+    # Without this the Alt+F4 check above would pass whether the encoding
+    # reaches the app or not.  Alt+F10 is the same spelling on a live binding:
+    # it puts the Category Manager into Move mode, whose F-key row is a lone
+    # "Done" under F10.
+    # Shift+Delete had no vi twin, which is backwards: the conventional keys
+    # are meant to be the redundant set. X is the larger version of x, as O is
+    # of o. Both ask, and item_discard pushes undo.
+    SH_DEL = "\x1b[3;2~"
+
+    def discard_screen(keys):
+        return screen(app.run(path("rm2.bwx"),
+                              ["o"] + list("AAA") + [ENTER] + keys))
+
+    checks.check("X asks before discarding",
+                 "Discard" in discard_screen(["X"]), True)
+    checks.check("Shift+Delete asks the same thing",
+                 "Discard" in discard_screen([SH_DEL]), True)
+    checks.check("X leaves the item alone until answered", after(["X"]), ["AAA"])
+    # x and X ask different questions, because they do different things: x
+    # removes from this section's category, X from every category.
+    checks.check("x and X are not the same dialog",
+                 "Discard" in discard_screen(["x"]), False)
+
+    cm_move = screen(app.run(path("rm.bwx"), [F9, "j", ALT_F10]))
+    checks.check("the Alt+F-key encoding does reach the app",
+                 ("Done" in cm_move, "To View" in cm_move), (True, False))
+
     checks.section("Save commits a pending edit")
 
     F2  = "\x1b[12~"

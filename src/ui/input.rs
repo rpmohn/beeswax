@@ -426,7 +426,10 @@ fn handle_view_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             KeyCode::Char('j') | KeyCode::Down  => app.sec_quick_add(SectionInsert::Below),
             KeyCode::Char('k') | KeyCode::Up    => app.sec_quick_add(SectionInsert::Above),
             KeyCode::Char('s') => app.sec_sort_now(),
-            KeyCode::F(4)      => app.item_remove(),   // discard without confirmation
+            // No Alt+F4.  It called item_remove directly -- the same thing x
+            // and Delete do, but with the confirmation skipped -- and it was
+            // documented nowhere.  Removing from a section asks; discarding
+            // everywhere is Shift+Delete and asks too.
             _ => {}
         }
         return;
@@ -546,6 +549,11 @@ fn handle_view_normal_vi(app: &mut App, ch: char) {
             CursorPos::SectionHead(_) => app.sec_open_confirm_remove(),
             CursorPos::Item { .. }    => app.item_open_confirm_delete(),
         },
+        // Shift+Delete's vi twin.  x removes the item from this section's
+        // category; X discards it from every category, the larger version of
+        // the same verb, as O is of o and N of n.  It asks first, and
+        // item_discard pushes undo.
+        'X' => app.item_open_confirm_discard(),
         'n' => app.search_next(),
         'N' => app.search_prev(),
         '?' => app.search_open_backward(),

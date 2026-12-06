@@ -109,7 +109,7 @@ current revision tracks.
 | o or Insert | New item below the cursor |
 | O | New item above the cursor |
 | x or Delete | Main column — remove item from the section's category (on a section head: remove the section). Data column — clear the item's value for that column (on the column head: remove the column) |
-| Shift+Delete | Discard item from all categories permanently |
+| X or Shift+Delete | Discard item from all categories permanently |
 | u or Ctrl+Z | Undo |
 | Ctrl+R or Ctrl+Y | Redo |
 | F3 | Assign categories (main column) / pick value (data column) |
