@@ -66,8 +66,9 @@ category through the tree. **Alt** adds structure around the items — a section
 or a column. Structural editing follows VimOutliner, which leaves it
 to plain vim: `o`/`O` to make a sibling, `>>`/`<<` to change its level.
 
-[KEYS.pdf](KEYS.pdf) is the same material condensed onto one printable page.
-It is built from [KEYS.tex](KEYS.tex) with `pdflatex KEYS.tex`.
+[KEYS.pdf](KEYS.pdf) is the same material condensed for printing — every
+binding in the app, in two pages. It is built from [KEYS.tex](KEYS.tex) with
+`pdflatex KEYS.tex`.
 
 [MODKEYS.pdf](MODKEYS.pdf) is the companion analysis: every binding in
 `src/ui/input.rs` grouped by modifier and measured against the division of
@@ -150,6 +151,12 @@ Columns sit either side of the main section, and moving one far enough carries
 it across: the leftmost column on the right-hand side moves left onto the
 left-hand side, and the rightmost on the left-hand side moves right. A column
 only stops when it reaches the outer edge of the row, not at the main section.
+
+Menu › View › Column › Move opens a sticky move mode for the current column,
+the same idea as the Category Manager's: `h`/`l` or ←/→ move it without a
+modifier held, for as long as you stay in it, and Enter or Esc leaves. Worth
+it when a column has several places to travel; `Ctrl+h`/`Ctrl+l` is quicker
+for one step.
 
 ### Lists and pickers
 

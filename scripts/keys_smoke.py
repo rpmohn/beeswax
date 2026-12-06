@@ -926,6 +926,51 @@ def main():
     checks.check("Ctrl+S does not confirm a half-filled Column Add", form_cols, [])
     checks.check("and the file is still unsaved, so quit asks", ASK in form_out, True)
 
+    # Fifteen handlers took `code` only and so could not tell Ctrl+j from j:
+    # a chord nothing else claimed ran the bare-key verb, which is how Ctrl+x
+    # once opened the delete-view dialog. They take BareKey now, and there is
+    # no way to build one without having checked. Each pair is the point --
+    # without the bare half, the chord half would pass vacuously.
+    checks.section("A chord cannot pose as a bare key")
+
+    C_N, C_P, C_L, C_H = "\x0e", "\x10", "\x0c", "\x08"
+    MENU_COL_MOVE = [F10] + [RGT]*3 + [ENTER] + [RGT]*4 + [ENTER] + [RGT]*3 + [ENTER]
+
+    def confirm_up(keys):
+        return "Remove" in screen(app.run(path("bare.bwx"),
+                                          ["o"] + list("AAA") + [ENTER, "x"] + keys))
+
+    checks.check("n answers the remove dialog", confirm_up(["n"]), False)
+    checks.check("Ctrl+n leaves it standing", confirm_up([C_N]), True)
+
+    def print_menu(keys):
+        return "Preview" in screen(app.run(path("bare.bwx"), [F10] + keys))
+
+    checks.check("p opens the Print menu by mnemonic", print_menu(["p"]), True)
+    checks.check("Ctrl+p does not", print_menu([C_P]), False)
+
+    def insert_field(keys):
+        return field_line(screen(app.run(path("bare.bwx"),
+                                         MENU_SEC_ADD + [DOWN] + keys)), "Insert:")
+
+    checks.check("l steps the Insert field",
+                 insert_field(["l"]), "Insert: Above (Space or Left/Right)")
+    checks.check("Ctrl+l does not",
+                 insert_field([C_L]), "Insert: Below (Space or Left/Right)")
+
+    # Column Move mode had no vi keys at all -- h and l are new here, the
+    # twins every other dialog already had.
+    def col_move(keys):
+        target = path("bare.bwx")
+        add = [alt("l"), "j", ENTER] + [alt("l"), "j", "j", ENTER] + ["l"]
+        app.run(target, add + MENU_COL_MOVE + keys)
+        return [c["name"] for c in read_save(target)["views"][0]["columns"]]
+
+    checks.check("h moves the column left in Move mode",
+                 col_move(["h"]), ["When", "Entry"])
+    checks.check("l moves it back", col_move(["h", "l"]), ["Entry", "When"])
+    checks.check("Ctrl+h does not move it", col_move([C_H]), ["Entry", "When"])
+
     total = checks.passed + len(checks.failed)
     print("\n%d/%d passed" % (checks.passed, total))
     if checks.failed:

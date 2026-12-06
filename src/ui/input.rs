@@ -1,6 +1,37 @@
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, ModifierKeyCode};
 use crate::app::{App, AppScreen, AskChoice, AssignMode, CalStep, ChoicesKind, PAGE_FULL, CatInsert, CatMode, CatPropsField, ColMode, ColFormField, ColPos, CursorPos, CustomizeSubMode, DateFilterField, FilePropsField, FilterState, FKeyMod, MenuState, Mode, PropsField, SaveState, SecPropsField, SectionInsert, SectionMode, SortState, ViewMgrMode, ViewPropsField};
 
+// ── Keys with no chord held ──────────────────────────────────────────────────
+
+/// A key event with nothing but Shift held.
+///
+/// A handler that takes a bare `KeyCode` cannot tell `Ctrl+j` from `j`, so an
+/// unclaimed chord runs the bare-key verb -- which is how `Ctrl+x` once opened
+/// the delete-view dialog in the View Manager. Handlers that have no use for a
+/// chord take this instead, and the only way to build one is to have checked.
+///
+/// Shift passes through: it is part of the character (`O`, `X`) and of
+/// `Shift+Tab`. Everything else is excluded, Super and Meta included, so a
+/// chord no terminal convention covers cannot slip past either.
+#[derive(Clone, Copy)]
+pub struct BareKey(KeyCode);
+
+impl BareKey {
+    fn new(code: KeyCode, modifiers: KeyModifiers) -> Option<Self> {
+        modifiers.difference(KeyModifiers::SHIFT).is_empty().then_some(BareKey(code))
+    }
+
+    fn code(self) -> KeyCode { self.0 }
+
+    /// Hand the key to `f` only if no chord is held, and swallow it otherwise.
+    /// Swallowing is the point: the caller has already decided this screen owns
+    /// the key, so falling through to anything else would be worse.
+    fn dispatch(code: KeyCode, modifiers: KeyModifiers, app: &mut App,
+                f: fn(&mut App, BareKey)) {
+        if let Some(key) = BareKey::new(code, modifiers) { f(app, key); }
+    }
+}
+
 // ── Shared single-line text-field editor ─────────────────────────────────────
 
 #[derive(PartialEq)]
@@ -136,7 +167,7 @@ pub fn handle_event(app: &mut App, event: Event) {
 
     // Ask-save dialog takes priority
     if matches!(app.save_state, SaveState::AskOnQuit { .. }) {
-        handle_ask_save(app, code);
+        BareKey::dispatch(code, modifiers, app, handle_ask_save);
         return;
     }
 
@@ -148,7 +179,7 @@ pub fn handle_event(app: &mut App, event: Event) {
 
     // Menu takes priority over all other input
     if !matches!(app.menu, MenuState::Closed) {
-        handle_menu(app, code);
+        BareKey::dispatch(code, modifiers, app, handle_menu);
         return;
     }
 
@@ -172,7 +203,7 @@ pub fn handle_event(app: &mut App, event: Event) {
 
     // Section remove confirmation takes priority
     if matches!(app.sec_mode, SectionMode::ConfirmRemove { .. }) {
-        handle_sec_confirm_remove(app, code);
+        BareKey::dispatch(code, modifiers, app, handle_sec_confirm_remove);
         return;
     }
 
@@ -184,7 +215,7 @@ pub fn handle_event(app: &mut App, event: Event) {
 
     // Section Add form takes priority
     if matches!(app.sec_mode, SectionMode::Add { .. }) {
-        handle_sec_form(app, code);
+        BareKey::dispatch(code, modifiers, app, handle_sec_form);
         return;
     }
 
@@ -242,19 +273,19 @@ pub fn handle_event(app: &mut App, event: Event) {
 
     // Remove-item confirmation takes priority
     if matches!(app.mode, Mode::ConfirmDeleteItem { .. }) {
-        handle_item_confirm_delete(app, code);
+        BareKey::dispatch(code, modifiers, app, handle_item_confirm_delete);
         return;
     }
 
     // Discard-item confirmation takes priority
     if matches!(app.mode, Mode::ConfirmDiscardItem { .. }) {
-        handle_item_confirm_discard(app, code);
+        BareKey::dispatch(code, modifiers, app, handle_item_confirm_discard);
         return;
     }
 
     // Remove-column confirmation takes priority
     if matches!(app.col_mode, ColMode::ConfirmRemove { .. }) {
-        handle_col_confirm_remove(app, code);
+        BareKey::dispatch(code, modifiers, app, handle_col_confirm_remove);
         return;
     }
 
@@ -284,7 +315,7 @@ pub fn handle_event(app: &mut App, event: Event) {
 
     // Column move mode
     if matches!(app.col_mode, ColMode::Move) {
-        handle_col_move(app, code);
+        BareKey::dispatch(code, modifiers, app, handle_col_move);
         return;
     }
 
@@ -339,9 +370,9 @@ pub fn handle_event(app: &mut App, event: Event) {
             let in_edit    = matches!(app.cat_state.mode, CatMode::Edit   { .. });
             let in_create  = matches!(app.cat_state.mode, CatMode::Create { .. });
             if      in_warning { app.cat_close_protected_warning() }
-            else if in_confirm { handle_catmgr_confirm_delete(app, code) }
+            else if in_confirm { BareKey::dispatch(code, modifiers, app, handle_catmgr_confirm_delete) }
             else if in_props   { handle_catmgr_props(app, code, modifiers) }
-            else if in_move    { handle_catmgr_move(app, code, modifiers) }
+            else if in_move    { BareKey::dispatch(code, modifiers, app, handle_catmgr_move) }
             else if in_normal  { handle_catmgr_normal(app, code, modifiers) }
             else if in_edit    { handle_catmgr_input(app, code, modifiers) }
             else if in_create  { handle_catmgr_input(app, code, modifiers) }
@@ -352,7 +383,8 @@ pub fn handle_event(app: &mut App, event: Event) {
 
 // ── Ask-save dialog handler ───────────────────────────────────────────────────
 
-fn handle_ask_save(app: &mut App, code: KeyCode) {
+fn handle_ask_save(app: &mut App, key: BareKey) {
+    let code = key.code();
     match code {
         KeyCode::Char(' ')                      => app.ask_save_toggle(),
         KeyCode::Char('y') | KeyCode::Char('Y') => {
@@ -650,7 +682,8 @@ fn handle_vi_list(
 
 // ── CatMgr handlers ───────────────────────────────────────────────────────────
 
-fn handle_catmgr_confirm_delete(app: &mut App, code: KeyCode) {
+fn handle_catmgr_confirm_delete(app: &mut App, key: BareKey) {
+    let code = key.code();
     match code {
         KeyCode::Enter                          => app.cat_confirm_delete_confirm(),
         KeyCode::Esc                            => app.cat_confirm_delete_cancel(),
@@ -797,7 +830,8 @@ fn handle_catmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     }
 }
 
-fn handle_menu(app: &mut App, code: KeyCode) {
+fn handle_menu(app: &mut App, key: BareKey) {
+    let code = key.code();
     match code {
         KeyCode::Left       => app.menu_left(),
         KeyCode::Right      => app.menu_right(),
@@ -829,11 +863,9 @@ fn handle_catmgr_input(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     app.kill_buffer = kill;
 }
 
-fn handle_catmgr_move(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
+fn handle_catmgr_move(app: &mut App, key: BareKey) {
+    let code = key.code();
     app.vi_pending = None;   // clear any stale pending
-    // A chord means nothing in here.  Swallowing it stops Ctrl+j arriving as
-    // a bare j, which is what a handler taking only `code` lets happen.
-    if modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) { return; }
     match code {
         // Both axes of moving: among siblings, and in and out of a level.
         KeyCode::Char('k') | KeyCode::Up    => app.cat_move_up(),
@@ -1046,10 +1078,11 @@ fn handle_col_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 
 // ── Column move handler ───────────────────────────────────────────────────────
 
-fn handle_col_move(app: &mut App, code: KeyCode) {
+fn handle_col_move(app: &mut App, key: BareKey) {
+    let code = key.code();
     match code {
-        KeyCode::Left         => app.col_move_left(),
-        KeyCode::Right        => app.col_move_right(),
+        KeyCode::Left  | KeyCode::Char('h') => app.col_move_left(),
+        KeyCode::Right | KeyCode::Char('l') => app.col_move_right(),
         KeyCode::Enter | KeyCode::Esc => { app.col_mode = ColMode::Normal; }
         _ => {}
     }
@@ -1250,7 +1283,8 @@ fn handle_item_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 
 // ── Remove-item confirmation handler ─────────────────────────────────────────
 
-fn handle_item_confirm_delete(app: &mut App, code: KeyCode) {
+fn handle_item_confirm_delete(app: &mut App, key: BareKey) {
+    let code = key.code();
     match code {
         KeyCode::Enter                  => app.item_confirm_delete_confirm(),
         KeyCode::Esc                    => app.item_confirm_delete_cancel(),
@@ -1264,7 +1298,8 @@ fn handle_item_confirm_delete(app: &mut App, code: KeyCode) {
     }
 }
 
-fn handle_item_confirm_discard(app: &mut App, code: KeyCode) {
+fn handle_item_confirm_discard(app: &mut App, key: BareKey) {
+    let code = key.code();
     match code {
         KeyCode::Enter                 => app.item_confirm_discard_confirm(),
         KeyCode::Esc                   => app.item_confirm_discard_cancel(),
@@ -1293,7 +1328,7 @@ fn handle_col_sub_pick(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     }
     // If delete confirmation is active, route to its handler.
     if matches!(app.cat_state.mode, CatMode::ConfirmDelete { .. }) {
-        handle_catmgr_confirm_delete(app, code);
+        BareKey::dispatch(code, modifiers, app, handle_catmgr_confirm_delete);
         return;
     }
     // If protected-category warning is showing, any key closes it.
@@ -1342,7 +1377,8 @@ fn handle_col_sub_pick(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 
 // ── Remove-column confirmation handler ───────────────────────────────────────
 
-fn handle_col_confirm_remove(app: &mut App, code: KeyCode) {
+fn handle_col_confirm_remove(app: &mut App, key: BareKey) {
+    let code = key.code();
     match code {
         KeyCode::Enter                 => app.col_confirm_remove_confirm(),
         KeyCode::Esc                   => app.col_confirm_remove_cancel(),
@@ -1359,7 +1395,8 @@ fn handle_col_confirm_remove(app: &mut App, code: KeyCode) {
 
 // ── Section remove confirmation handler ────────────────────────────────────────
 
-fn handle_sec_confirm_remove(app: &mut App, code: KeyCode) {
+fn handle_sec_confirm_remove(app: &mut App, key: BareKey) {
+    let code = key.code();
     match code {
         KeyCode::Left | KeyCode::Right
             | KeyCode::Char('h') | KeyCode::Char('l') => app.sec_confirm_remove_toggle(),
@@ -1371,7 +1408,8 @@ fn handle_sec_confirm_remove(app: &mut App, code: KeyCode) {
 
 // ── Section Add form handler ───────────────────────────────────────────────────
 
-fn handle_sec_form(app: &mut App, code: KeyCode) {
+fn handle_sec_form(app: &mut App, key: BareKey) {
+    let code = key.code();
     match code {
         KeyCode::Enter => app.sec_form_confirm(),
         KeyCode::Esc   => app.sec_form_cancel(),
@@ -1448,7 +1486,7 @@ fn handle_assign_profile(app: &mut App, code: KeyCode, modifiers: KeyModifiers) 
     }
     // If delete confirmation is active, route to its handler.
     if matches!(app.cat_state.mode, CatMode::ConfirmDelete { .. }) {
-        handle_catmgr_confirm_delete(app, code);
+        BareKey::dispatch(code, modifiers, app, handle_catmgr_confirm_delete);
         return;
     }
     // If protected-category warning is showing, any key closes it.
@@ -1497,7 +1535,7 @@ fn handle_assign_profile(app: &mut App, code: KeyCode, modifiers: KeyModifiers) 
 fn handle_vmgr(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     match &app.vmgr_state.mode {
         ViewMgrMode::Rename { .. }        => handle_vmgr_rename(app, code, modifiers),
-        ViewMgrMode::ConfirmDelete { .. } => handle_vmgr_delete(app, code),
+        ViewMgrMode::ConfirmDelete { .. } => BareKey::dispatch(code, modifiers, app, handle_vmgr_delete),
         ViewMgrMode::Props { .. }         => handle_vmgr_props(app, code, modifiers),
         ViewMgrMode::Normal               => handle_vmgr_normal(app, code, modifiers),
     }
@@ -1568,7 +1606,8 @@ fn handle_vmgr_rename(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     app.kill_buffer = kill;
 }
 
-fn handle_vmgr_delete(app: &mut App, code: KeyCode) {
+fn handle_vmgr_delete(app: &mut App, key: BareKey) {
+    let code = key.code();
     match code {
         KeyCode::Enter | KeyCode::Char('y') | KeyCode::Char('Y') => app.vmgr_delete_confirm(),
         KeyCode::Esc   | KeyCode::Char('n') | KeyCode::Char('N') => app.vmgr_delete_cancel(),
@@ -1670,7 +1709,7 @@ fn handle_vmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         app.vmgr_state.mode,
         ViewMgrMode::Props { sec_sort_picker: Some(_), .. }
     );
-    if has_sec_sort_picker { handle_vmgr_sec_sort_picker(app, code); return; }
+    if has_sec_sort_picker { BareKey::dispatch(code, modifiers, app, handle_vmgr_sec_sort_picker); return; }
 
     // Item sort picker is the innermost layer of the sort dialog.
     let has_item_sort_picker = matches!(
@@ -1683,7 +1722,7 @@ fn handle_vmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         ViewMgrMode::Props { sort_state: SortState::Dialog { .. }, .. }
     );
     if has_item_sort_picker { handle_vmgr_sort_picker(app, code, modifiers); return; }
-    if has_sort             { handle_vmgr_sort_dialog(app, code); return; }
+    if has_sort             { BareKey::dispatch(code, modifiers, app, handle_vmgr_sort_dialog); return; }
 
     let is_name_inactive = matches!(
         app.vmgr_state.mode,
@@ -1836,7 +1875,8 @@ fn handle_vmgr_date_filter(app: &mut App, code: KeyCode, modifiers: KeyModifiers
     }
 }
 
-fn handle_vmgr_sec_sort_picker(app: &mut App, code: KeyCode) {
+fn handle_vmgr_sec_sort_picker(app: &mut App, key: BareKey) {
+    let code = key.code();
     app.vi_pending = None;
     match code {
         KeyCode::Char('j') => { app.vmgr_sec_sort_picker_down(); return; }
@@ -1852,7 +1892,8 @@ fn handle_vmgr_sec_sort_picker(app: &mut App, code: KeyCode) {
     }
 }
 
-fn handle_vmgr_sort_dialog(app: &mut App, code: KeyCode) {
+fn handle_vmgr_sort_dialog(app: &mut App, key: BareKey) {
+    let code = key.code();
     match code {
         KeyCode::Enter  => app.vmgr_sort_confirm(),
         KeyCode::Esc    => app.vmgr_sort_cancel(),
@@ -1909,7 +1950,7 @@ fn handle_sec_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         SectionMode::Props { sort_state: SortState::Dialog { .. }, .. }
     );
     if has_picker { handle_sec_sort_picker(app, code, modifiers); return; }
-    if has_sort   { handle_sec_sort_dialog(app, code); return; }
+    if has_sort   { BareKey::dispatch(code, modifiers, app, handle_sec_sort_dialog); return; }
     handle_sec_props_normal(app, code, modifiers);
 }
 
@@ -2045,7 +2086,8 @@ fn handle_sec_date_filter(app: &mut App, code: KeyCode, modifiers: KeyModifiers)
     }
 }
 
-fn handle_sec_sort_dialog(app: &mut App, code: KeyCode) {
+fn handle_sec_sort_dialog(app: &mut App, key: BareKey) {
+    let code = key.code();
     match code {
         KeyCode::Enter  => app.sec_sort_confirm(),
         KeyCode::Esc    => app.sec_sort_cancel(),
@@ -2086,14 +2128,15 @@ fn handle_customize(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         }
     });
     match sub {
-        Some(1) => handle_customize_picker(app, code),
-        Some(2) => handle_customize_picker(app, code),
+        Some(1) => BareKey::dispatch(code, modifiers, app, handle_customize_picker),
+        Some(2) => BareKey::dispatch(code, modifiers, app, handle_customize_picker),
         Some(3) => handle_customize_hex(app, code, modifiers),
-        _       => handle_customize_normal(app, code),
+        _       => BareKey::dispatch(code, modifiers, app, handle_customize_normal),
     }
 }
 
-fn handle_customize_normal(app: &mut App, code: KeyCode) {
+fn handle_customize_normal(app: &mut App, key: BareKey) {
+    let code = key.code();
     use crate::app::{CUSTOMIZE_COLOR_COUNT, CUSTOMIZE_FIRST_COLOR};
     let cursor   = app.customize_state.as_ref().map(|s| s.cursor).unwrap_or(0);
     let on_color = cursor >= CUSTOMIZE_FIRST_COLOR
@@ -2146,7 +2189,8 @@ fn handle_customize_normal(app: &mut App, code: KeyCode) {
     }
 }
 
-fn handle_customize_picker(app: &mut App, code: KeyCode) {
+fn handle_customize_picker(app: &mut App, key: BareKey) {
+    let code = key.code();
     match code {
         KeyCode::Up   | KeyCode::Char('k') => app.customize_picker_up(),
         KeyCode::Down | KeyCode::Char('j') => app.customize_picker_down(),

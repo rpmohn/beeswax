@@ -1,4 +1,4 @@
-% Source for KEYS.pdf, the one-page printable key reference.
+% Source for KEYS.pdf, the printable key reference.
 % Build:  pdflatex -interaction=nonstopmode KEYS.tex
 \documentclass[10pt]{article}
 \usepackage[letterpaper,margin=0.5in]{geometry}
@@ -9,7 +9,7 @@
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\tabcolsep}{5pt}
-\renewcommand{\arraystretch}{1.14}
+\renewcommand{\arraystretch}{1.18}
 
 % Key names are set in monospace; arrows come from math mode.
 \newcommand{\key}[1]{\texttt{#1}}
@@ -78,6 +78,7 @@ and \key{Ctrl+R} undo and redo.
 \key{Alt+j} / \key{Alt+k} \sep \key{Alt+}\dn\ / \key{Alt+}\up & New section below / above\\\hline
 \key{Alt+h} / \key{Alt+l} \sep \key{Alt+}\lft\ / \key{Alt+}\rgt & New column left / right\\\hline
 \key{Ctrl+h} / \key{Ctrl+l} \sep \key{Ctrl+}\lft\ / \key{Ctrl+}\rgt & Move this column left / right\\\hline
+Menu \rgt\ Column \rgt\ Move & Move mode: \key{h}/\key{l}, no Ctrl, \key{Enter} to finish\\\hline
 \end{keytable}
 
 Alt plus a direction adds, Ctrl plus a direction moves. The adds are quick: a
@@ -91,13 +92,30 @@ chosen. The full Add forms are on the F10 menu.
 \key{<{}<} \sep \key{Ctrl+h} \sep \key{Ctrl+}\lft & Promote one level\\\hline
 \key{Ctrl+j} / \key{Ctrl+k} \sep \key{Ctrl+}\dn\ / \key{Ctrl+}\up & Move down / up among siblings\\\hline
 \key{Enter} \sep \key{F2} \sep \key{i} & Rename\\\hline
-Menu > Category > Move & Move mode: \key{hjkl} or arrows, no Ctrl, \key{Enter} when done\\\hline
+Menu \rgt\ Category \rgt\ Move & Move mode: \key{hjkl}, no Ctrl, \key{Enter} to finish\\\hline
 \key{Delete} \sep \key{x} & Delete\\\hline
 \key{F6} & Category properties\\\hline
 \end{keytable}
 
 On a root category \key{o} and \key{O} both create a first child, a root having
 no siblings. No key on this screen takes Alt.
+
+\newpage
+\heading{Text fields}
+Every field that takes text --- item text, a cell value, a name, the search
+bar, the file description --- shares one editor.
+
+\begin{keytable}{12.6cm}
+\key{Ctrl+A} / \key{Ctrl+E} \sep \key{Home} / \key{End} & Start / end of the line\\\hline
+\key{Ctrl+}\lft\ / \key{Ctrl+}\rgt & Back / forward one word\\\hline
+\key{Ctrl+U} / \key{Ctrl+K} & Kill to the start / to the end of the line\\\hline
+\key{Ctrl+Y} & Yank back whatever was last killed\\\hline
+\key{Backspace} / \key{Delete} & Delete before / under the cursor\\\hline
+\key{Enter} / \key{Esc} & Confirm / cancel\\\hline
+\key{Tab} / \key{Shift+Tab} & Confirm, then move to the next / previous column\\\hline
+\end{keytable}
+
+While a field is taking letters the vi keys are letters, not motions. \key{Ctrl+S} still saves, and commits what has been typed before writing.
 
 \heading{Lists and pickers}
 The Category Manager, View Manager, F3 pickers, Section Select and the sort and
@@ -109,6 +127,13 @@ reorder the View Manager and View Properties' Sections list. In any dialog
 \key{h}/\key{j}/\key{k}/\key{l} are twins of the four arrows, except where a
 text field is taking letters, and \key{Space} steps a fixed-option field to
 its next value.\\[3pt]
+\textbf{Confirmations} --- \key{y}/\key{n} answer, \key{Space} toggles the
+highlighted choice, \key{Enter} takes it, \key{Esc} backs out. The save prompt
+on quit is the same.\\[3pt]
+\textbf{Colour editor} (Menu \rgt\ Utilities \rgt\ Customize) --- \key{hjkl} or
+arrows move. On the scheme row \key{h}/\key{l} and \key{Space} change scheme; on
+a colour \key{F2} or any hex digit starts editing and \key{Space} resets it to
+the terminal default.\\[3pt]
 \textbf{Calendar} --- the four units in ascending order, arrows as twins:
 \key{h}/\key{l} day, \key{k}/\key{j} week, \key{Ctrl+h}/\key{Ctrl+l} month,
 \key{Ctrl+k}/\key{Ctrl+j} year. \key{F6} sets the time. Nothing else steps
