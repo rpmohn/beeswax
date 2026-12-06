@@ -4,157 +4,104 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use crate::app::{App, AppScreen, AssignMode, CatMode, ChoicesKind, ColMode, CustomizeSubMode, FilterState, FKeyMod, MenuState, Mode, SecPropsField, SectionMode, SortState, ViewMgrMode};
+use crate::app::{App, AppScreen, AssignMode, CatMode, ChoicesKind, ColMode, CustomizeSubMode, FilterState, MenuState, Mode, SecPropsField, SectionMode, SortState, ViewMgrMode};
 
 /// Action labels for F1–F10 (index 0 = F1, index 9 = F10).
+///
+/// There were once shift/ctrl/alt rows here as well, swapped in while a
+/// modifier was held, the way Agenda's bar works. Nothing in beeswax binds a
+/// modified F-key, so all sixty of those cells were empty and holding Ctrl
+/// only blanked the bar. They are gone, along with the modifier tracking that
+/// drove them.
 pub struct FKeyLabels {
     pub normal: [&'static str; 10],
-    pub shift:  [&'static str; 10],
-    pub ctrl:   [&'static str; 10],
-    pub alt:    [&'static str; 10],
 }
 
 pub static VIEW_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "Choices", "Done", "Note", "Props", "Mark", "Vw Mgr", "Cat Mgr", "Menu"],
-    shift:  ["",     "",     "",  "",  "",     "",      "",      "",       "",        ""    ],
-    ctrl:   ["",     "",     "",  "",  "",     "",      "",      "",       "",        ""    ],
-    alt:    ["",     "",     "",  "",  "",     "",      "",      "",       "",        ""    ],
 };
 
 pub static CATMGR_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "",  "",  "Note", "Props", "", "", "To View", "Menu"],
-    shift:  ["",     "",     "",  "",  "",     "",      "", "", "",         ""   ],
-    ctrl:   ["",     "",     "",  "",  "",     "",      "", "", "",         ""   ],
-    alt:    ["",     "",     "",  "",  "",     "",      "", "", "",         ""   ],
 };
 
 static CATMGR_MOVE_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["", "", "", "", "", "", "", "", "", "Done"],
-    shift:  ["", "", "", "", "", "", "", "", "", ""],
-    ctrl:   ["", "", "", "", "", "", "", "", "", ""],
-    alt:    ["", "", "", "", "", "", "", "", "", ""],
 };
 
 static COL_FORM_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
-    shift:  ["",     "",     "",        "", "", "",      "", "",         "", ""],
-    ctrl:   ["",     "",     "",        "", "", "",      "", "",         "", ""],
-    alt:    ["",     "",     "",        "", "", "",      "", "",         "", ""],
 };
 
 static CALENDAR_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "", "", "", "", "SetTime", "", "", "", ""],
-    shift:  ["",     "", "", "", "", "",        "", "", "", ""],
-    ctrl:   ["",     "", "", "", "", "",        "", "", "", ""],
-    alt:    ["",     "", "", "", "", "",        "", "", "", ""],
 };
 
 /// Date Filter dialog: F3 opens the calendar over Start/End.
 static DATE_FILTER_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "", "Calendar", "", "", "", "", "", "", ""],
-    shift:  ["",     "", "",         "", "", "", "", "", "", ""],
-    ctrl:   ["",     "", "",         "", "", "", "", "", "", ""],
-    alt:    ["",     "", "",         "", "", "", "", "", "", ""],
 };
 
 /// The date-bound calendar has no time component, so no SetTime.
 static DATE_CAL_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "", "", "", "", "", "", "", "", ""],
-    shift:  ["",     "", "", "", "", "", "", "", "", ""],
-    ctrl:   ["",     "", "", "", "", "", "", "", "", ""],
-    alt:    ["",     "", "", "", "", "", "", "", "", ""],
 };
 
 static SET_TIME_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "", "", "", "", "", "", "", "", ""],
-    shift:  ["",     "", "", "", "", "", "", "", "", ""],
-    ctrl:   ["",     "", "", "", "", "", "", "", "", ""],
-    alt:    ["",     "", "", "", "", "", "", "", "", ""],
 };
 
 static SEARCH_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "", "", "", "", "", "PrevSel", "NextSel", "", ""],
-    shift:  ["",     "", "", "", "", "", "",        "",        "", ""],
-    ctrl:   ["",     "", "", "", "", "", "",        "",        "", ""],
-    alt:    ["",     "", "", "", "", "", "",        "",        "", ""],
 };
 
 static ASSIGN_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "", "", "", "Props", "InclCat", "", "", ""],
-    shift:  ["",     "",     "", "", "", "",      "",        "", "", ""],
-    ctrl:   ["",     "",     "", "", "", "",      "",        "", "", ""],
-    alt:    ["",     "",     "", "", "", "",      "",        "", "", ""],
 };
 
 static CAT_PICKER_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "", "", "", "Props", "", "", "", ""],
-    shift:  ["",     "",     "", "", "", "",      "", "", "", ""],
-    ctrl:   ["",     "",     "", "", "", "",      "", "", "", ""],
-    alt:    ["",     "",     "", "", "", "",      "", "", "", ""],
 };
 
 static ITEM_PROPS_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
-    shift:  ["",     "",     "",        "", "", "",      "", "",         "", ""],
-    ctrl:   ["",     "",     "",        "", "", "",      "", "",         "", ""],
-    alt:    ["",     "",     "",        "", "", "",      "", "",         "", ""],
 };
 
 static MENU_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "", "", "", "", "", "", "", "", ""],
-    shift:  ["",     "", "", "", "", "", "", "", "", ""],
-    ctrl:   ["",     "", "", "", "", "", "", "", "", ""],
-    alt:    ["",     "", "", "", "", "", "", "", "", ""],
 };
 
 /// Used when F3=Choices is available but no other F-keys apply.
 static CHOICES_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "", "Choices", "", "", "", "", "", "", ""],
-    shift:  ["",     "", "",        "", "", "", "", "", "", ""],
-    ctrl:   ["",     "", "",        "", "", "", "", "", "", ""],
-    alt:    ["",     "", "",        "", "", "", "", "", "", ""],
 };
 
 static SUB_PICK_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "", "", "", "Props", "", "", "", ""],
-    shift:  ["",     "",     "", "", "", "",      "", "", "", ""],
-    ctrl:   ["",     "",     "", "", "", "",      "", "", "", ""],
-    alt:    ["",     "",     "", "", "", "",      "", "", "", ""],
 };
 
 static CATPROPS_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
-    shift:  ["",     "",     "",        "", "", "",      "", "",         "", ""],
-    ctrl:   ["",     "",     "",        "", "", "",      "", "",         "", ""],
-    alt:    ["",     "",     "",        "", "", "",      "", "",         "", ""],
 };
 
 static EDIT_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Paste", "Copy", "Cut",    "Note", "Marker", "Mark", "", "", ""],
-    shift:  ["",     "",      "",     "",        "",     "",       "",     "", "", ""],
-    ctrl:   ["",     "",      "",     "",        "",     "",       "",     "", "", ""],
-    alt:    ["Compose", "MakeCat", "", "Delete", "",     "",       "Split","", "", ""],
+    // Paste, Copy, Cut, Marker, Mark, and the Compose / MakeCat / Delete /
+    // Split that sat on the alt row were sketched from Agenda in 1caa7e8 and
+    // never written. handle_view_input binds no F-key at all, so every one of
+    // them was a promise the bar could not keep.
+    normal: ["", "", "", "", "", "", "", "", "", ""],
 };
 
 pub static CUSTOMIZE_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "Choices", "", "", "", "", "", "", ""],
-    shift:  ["",     "",     "",        "", "", "", "", "", "", ""],
-    ctrl:   ["",     "",     "",        "", "", "", "", "", "", ""],
-    alt:    ["",     "",     "",        "", "", "", "", "", "", ""],
 };
 
 pub static VIEWMGR_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "", "Delete", "", "Props", "", "To View", "Cat Mgr", "Menu"],
-    shift:  ["",     "",     "", "",       "", "",      "", "",        "",         ""   ],
-    ctrl:   ["",     "",     "", "",       "", "",      "", "",        "",         ""   ],
-    alt:    ["",     "",     "", "",       "", "",      "", "",        "",         ""   ],
 };
 
 pub static VIEW_PROPS_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
-    shift:  ["",     "",     "",        "", "", "",      "", "",         "", ""],
-    ctrl:   ["",     "",     "",        "", "", "",      "", "",         "", ""],
-    alt:    ["",     "",     "",        "", "", "",      "", "",         "", ""],
 };
 
 /// Render the two-row, 10-section F-key bar into `area` (must be 2 rows tall).
@@ -252,18 +199,7 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
             AppScreen::ViewMgr => &VIEWMGR_FKEYS,
         }
     };
-    let actions = match app.fkey_mod {
-        FKeyMod::Normal => &def.normal,
-        FKeyMod::Shift  => &def.shift,
-        FKeyMod::Ctrl   => &def.ctrl,
-        FKeyMod::Alt    => &def.alt,
-    };
-    let prefix = match app.fkey_mod {
-        FKeyMod::Normal => "",
-        FKeyMod::Shift  => "Shf",
-        FKeyMod::Ctrl   => "Ctl",
-        FKeyMod::Alt    => "Alt",
-    };
+    let actions = &def.normal;
 
     // Layout: sec0|sec1|...|sec9  — 9 pipe chars + 10 section widths = area.width
     let w      = area.width as usize;
@@ -271,7 +207,7 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
     let sec_w  = avail / 10;
     let extra  = avail % 10;  // first `extra` sections get sec_w+1
 
-    let key_names: Vec<String> = (1..=10).map(|n| format!("{}F{}", prefix, n)).collect();
+    let key_names: Vec<String> = (1..=10).map(|n| format!("F{}", n)).collect();
     let action_strs: Vec<String> = actions.iter().map(|s| s.to_string()).collect();
 
     let row1 = build_row(&key_names, sec_w, extra);

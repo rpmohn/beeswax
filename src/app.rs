@@ -4,11 +4,6 @@ use crate::persist;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-// ── F-key modifier state ──────────────────────────────────────────────────────
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum FKeyMod { Normal, Shift, Ctrl, Alt }
-
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 #[derive(Clone, Copy, PartialEq)]
@@ -683,8 +678,6 @@ pub struct App {
     pub sec_mode:    SectionMode,
     // Menu
     pub menu:        MenuState,
-    // F-key bar
-    pub fkey_mod:    FKeyMod,
     // Note
     pub pending_note: Option<NoteTarget>,
     // Persistence
@@ -2611,7 +2604,6 @@ impl App {
             last_search_forward: true,
             sec_mode:    SectionMode::Normal,
             menu:         MenuState::Closed,
-            fkey_mod:     FKeyMod::Normal,
             pending_note: None,
             file_path:        None,
             session_password: None,
@@ -2668,7 +2660,6 @@ impl App {
             last_search_forward: true,
             sec_mode:    SectionMode::Normal,
             menu:         MenuState::Closed,
-            fkey_mod:     FKeyMod::Normal,
             pending_note: None,
             file_path:        path,
             session_password: password,

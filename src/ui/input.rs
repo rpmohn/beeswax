@@ -1,5 +1,5 @@
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, ModifierKeyCode};
-use crate::app::{App, AppScreen, AskChoice, AssignMode, CalStep, ChoicesKind, PAGE_FULL, CatInsert, CatMode, CatPropsField, ColMode, ColFormField, ColPos, CursorPos, CustomizeSubMode, DateFilterField, FilePropsField, FilterState, FKeyMod, MenuState, Mode, PropsField, SaveState, SecPropsField, SectionInsert, SectionMode, SortState, ViewMgrMode, ViewPropsField};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crate::app::{App, AppScreen, AskChoice, AssignMode, CalStep, ChoicesKind, PAGE_FULL, CatInsert, CatMode, CatPropsField, ColMode, ColFormField, ColPos, CursorPos, CustomizeSubMode, DateFilterField, FilePropsField, FilterState, MenuState, Mode, PropsField, SaveState, SecPropsField, SectionInsert, SectionMode, SortState, ViewMgrMode, ViewPropsField};
 
 // ── Keys with no chord held ──────────────────────────────────────────────────
 
@@ -116,31 +116,11 @@ fn line_edit(
 pub fn handle_event(app: &mut App, event: Event) {
     let Event::Key(KeyEvent { code, modifiers, kind, .. }) = event else { return };
 
-    // ── Modifier-only key events (requires enhanced keyboard protocol) ────────
-    if let KeyCode::Modifier(mk) = code {
-        match kind {
-            KeyEventKind::Press | KeyEventKind::Repeat => {
-                app.fkey_mod = match mk {
-                    ModifierKeyCode::LeftShift  | ModifierKeyCode::RightShift   => FKeyMod::Shift,
-                    ModifierKeyCode::LeftControl | ModifierKeyCode::RightControl => FKeyMod::Ctrl,
-                    ModifierKeyCode::LeftAlt    | ModifierKeyCode::RightAlt     => FKeyMod::Alt,
-                    _ => app.fkey_mod,
-                };
-            }
-            KeyEventKind::Release => {
-                let released = match mk {
-                    ModifierKeyCode::LeftShift  | ModifierKeyCode::RightShift   => Some(FKeyMod::Shift),
-                    ModifierKeyCode::LeftControl | ModifierKeyCode::RightControl => Some(FKeyMod::Ctrl),
-                    ModifierKeyCode::LeftAlt    | ModifierKeyCode::RightAlt     => Some(FKeyMod::Alt),
-                    _ => None,
-                };
-                if released == Some(app.fkey_mod) {
-                    app.fkey_mod = FKeyMod::Normal;
-                }
-            }
-        }
-        return;
-    }
+    // A modifier pressed on its own arrives as a key under the enhanced
+    // protocol. Nothing reads it now that the F-key bar has no modifier rows,
+    // but it still has to be dropped here: fall through and Ctrl held by
+    // itself would be handled as though it were an ordinary key.
+    if matches!(code, KeyCode::Modifier(_)) { return; }
 
     // Ignore key releases for regular keys
     if !matches!(kind, KeyEventKind::Press | KeyEventKind::Repeat) {
