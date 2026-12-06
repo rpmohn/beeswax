@@ -20,7 +20,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
-\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 7056cb4}
+\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at b58a7c0}
 \fancyfoot[R]{\scriptsize \thepage}
 
 \newcommand{\key}[1]{\texttt{#1}}
@@ -87,14 +87,14 @@ the file clean if one had to be left out.
 \textbf{Key} & \textbf{Action} & \textbf{Fits ``create''?}\\\hline\hline
 \key{Alt+h/l} & Add a column left / right            & yes\\\hline
 \key{Alt+j/k} & Add a section below / above          & yes\\\hline
-\key{Alt+F10} & Begin category move (CatMgr)         & move, not create\\\hline
 \end{tabular}
 
-Alt now does exactly what the README says, with nothing left over. Quit went to
+Alt now does exactly what the README says, and nothing else at all --- four
+keys, all of them adds. Quit went to
 \key{Ctrl+Q} in 30ae904, the unconfirmed discard went in 4d8502a, and sorting
-went to bare \key{s} in 7056cb4 --- a verb acting on the thing under the cursor,
-which was never Alt's job. Every remaining Alt key adds a piece of structure or
-moves one, and \textbf{Ctrl is the only modifier still doing undocumented work}.
+went to bare \key{s} in 7056cb4, and Category Move mode moved to its menu entry
+in b58a7c0. \textbf{No Alt+F-key is bound anywhere in the app}, and \textbf{Ctrl
+is the only modifier still doing undocumented work}.
 
 \texttt{handle\_catmgr\_normal} and \texttt{handle\_vmgr\_normal} both
 \texttt{return} on \textit{any} Alt chord, so an unclaimed one cannot reach the
@@ -146,14 +146,14 @@ A fixed finding is removed rather than struck through, so this list is what is
 still open. The numbers shift between revisions as a result --- cite one together
 with the revision named in the footer.
 
-\finding{F1}{Sixteen handlers are modifier-blind}
+\finding{F1}{Fifteen handlers are modifier-blind}
 These take \texttt{code} only, so \key{Alt+j} and \key{Ctrl+j} behave exactly
 as bare \key{j}:
 
 \vspace{3pt}
 {\footnotesize\ttfamily
 handle\_ask\_save \quad handle\_catmgr\_confirm\_delete \quad handle\_menu\\
-handle\_catmgr\_move \quad handle\_col\_move \quad handle\_item\_confirm\_delete\\
+handle\_col\_move \quad handle\_item\_confirm\_delete\\
 handle\_item\_confirm\_discard \quad handle\_col\_confirm\_remove\\
 handle\_sec\_confirm\_remove \quad handle\_sec\_form \quad handle\_vmgr\_delete\\
 handle\_vmgr\_sec\_sort\_picker \quad handle\_vmgr\_sort\_dialog\\
@@ -163,7 +163,8 @@ handle\_sec\_sort\_dialog \quad handle\_customize\_normal \quad handle\_customiz
 \vspace{3pt}
 Same class as the \key{Ctrl+x} bug already fixed in the View Manager --- a
 chord falling through to a bare verb. \texttt{handle\_vmgr\_normal} guards
-against it; \texttt{handle\_sec\_form} does not.
+against it, and \texttt{handle\_catmgr\_move} was fixed in b58a7c0 when Move mode
+was finished; \texttt{handle\_sec\_form} does not.
 
 \vspace{4pt}\hrule height 0.4pt
 
@@ -176,12 +177,13 @@ four are dead labels.
 \vspace{4pt}\hrule height 0.4pt
 
 \finding{F3}{\ldots and stays silent about the ones that work}
-20 label sets $\times$ 3 modifier rows = 60 cells. \textbf{Two are populated:}
-\texttt{CATMGR\_FKEYS.alt[F10] = "Move"} (correct), and the four dead ones in
-F2. \texttt{VIEW\_FKEYS.alt} is now correctly empty, but
-\textbf{every \texttt{ctrl} row is empty} although Ctrl is
-the busiest modifier in the app. Holding Ctrl and reading the bar tells you
-nothing; holding Alt in edit mode tells you four things that do not work.
+20 label sets $\times$ 3 modifier rows = 60 cells. \textbf{One is populated},
+and it is wrong: the four dead \texttt{EDIT\_FKEYS.alt} labels in F2.
+\texttt{CATMGR\_FKEYS.alt} emptied in b58a7c0 when Move mode left \key{Alt+F10},
+so the single correct entry the bar ever had is gone and \textbf{every populated
+modifier cell in the app now names a key that does nothing}. Meanwhile every
+\texttt{ctrl} row is empty although Ctrl is the busiest modifier there is:
+holding Ctrl and reading the bar tells you nothing at all.
 
 \vspace{4pt}\hrule height 0.4pt
 
