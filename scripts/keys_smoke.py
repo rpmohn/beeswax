@@ -827,9 +827,71 @@ def main():
     checks.check("x and X are not the same dialog",
                  "Discard" in discard_screen(["x"]), False)
 
-    cm_move = screen(app.run(path("rm.bwx"), [F9, "j", ALT_F10]))
-    checks.check("the Alt+F-key encoding does reach the app",
-                 ("Done" in cm_move, "To View" in cm_move), (True, False))
+    # Without this the Alt+F4 check above would pass whether the encoding
+    # reaches the app or not. There are no Alt+F-key bindings left to anchor
+    # on, so this pins it from the other side: the same keycode without the
+    # modifier still marks the item done, adding category 5, which it could
+    # not do if the sequence never arrived. Only the ;3 differs between them.
+    F4 = "\x1b[14~"
+
+    def cats_on(keys):
+        target = path("rm.bwx")
+        app.run(target, ["o"] + list("AAA") + [ENTER] + keys)
+        return sorted(read_save(target)["items"][0]["values"].keys())
+
+    checks.check("F4 alone still marks the item done", "5" in cats_on([F4]), True)
+    checks.check("and Alt+F4 does not", "5" in cats_on([ALT_F4]), False)
+
+    # Move mode is Menu > Category > Move now; Alt+F10 is unbound. Inside it
+    # j/k reorder among siblings and h/l change level, so it covers all of
+    # moving rather than the half it used to.
+    checks.section("Category Move mode")
+
+    MENU_CAT_MOVE = [F10, ENTER] + [RGT]*3 + [ENTER]
+    BASE_CATS = ["MAIN", "  Entry", "  When", "  Done", "  Initial Section"]
+
+    def move_mode(keys):
+        target = path("mv.bwx")
+        app.run(target, [F9, "G"] + keys)
+        return flat_categories(read_save(target)["categories"])
+
+    mm = screen(app.run(path("mv.bwx"), [F9, "G"] + MENU_CAT_MOVE))
+    checks.check("the menu opens Move mode",
+                 ("Done" in mm, "To View" in mm), (True, False))
+    checks.check("entering it changes nothing", move_mode(MENU_CAT_MOVE), BASE_CATS)
+    checks.check("k moves up among siblings",
+                 move_mode(MENU_CAT_MOVE + ["k"]),
+                 ["MAIN", "  Entry", "  When", "  Initial Section", "  Done"])
+    checks.check("l demotes, which the mode could not do at all before",
+                 move_mode(MENU_CAT_MOVE + ["l"]),
+                 ["MAIN", "  Entry", "  When", "  Done", "    Initial Section"])
+    checks.check("h promotes it back", move_mode(MENU_CAT_MOVE + ["l", "h"]), BASE_CATS)
+    # Non-vacuous: if Alt+F10 still opened the mode, the k would move the
+    # category instead of the cursor.
+    checks.check("Alt+F10 no longer opens it", move_mode([ALT_F10, "k"]), BASE_CATS)
+
+    # Reordering siblings changes tree order, and a view sorted by
+    # CategoryOrder follows it. Only the exit from Move mode used to re-sort,
+    # so a Ctrl+k outside the mode left the section order stale.
+    def section_order(keys):
+        target = path("resort.bwx")
+        data = fixtures.base()
+        v = data["views"][0]
+        v["section_sort_method"] = "CategoryOrder"
+        second = json.loads(json.dumps(v["sections"][0]))
+        second.update(id=data["next_id"], name="Done", cat_id=5)
+        v["sections"] = [v["sections"][0], second]
+        data["next_id"] += 1
+        write_save(target, data)
+        app.run(target, [F9, "G"] + keys, keep=True)
+        return [sec["name"] for sec in read_save(target)["views"][0]["sections"]]
+
+    checks.check("sections start in category order",
+                 section_order([]), ["Done", "Initial Section"])
+    checks.check("Ctrl+k re-sorts them, which it used not to",
+                 section_order(["\x0b"]), ["Initial Section", "Done"])
+    checks.check("and Move mode agrees",
+                 section_order(MENU_CAT_MOVE + ["k", ENTER]), ["Initial Section", "Done"])
 
     checks.section("Save commits a pending edit")
 

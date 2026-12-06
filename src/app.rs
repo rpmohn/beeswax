@@ -7503,7 +7503,8 @@ impl App {
 
     /// Promote: move current category up one level (become sibling of its parent).
     pub fn cat_promote(&mut self) {
-        if !matches!(self.cat_state.mode, CatMode::Normal) { return; }
+        // Move mode does all of moving, levels included, so it is allowed here.
+        if !matches!(self.cat_state.mode, CatMode::Normal | CatMode::Move) { return; }
         self.push_undo();
         let flat = flatten_cats(&self.categories);
         if flat.is_empty() { return; }
@@ -7528,7 +7529,7 @@ impl App {
 
     /// Demote: make current category the last child of its previous sibling.
     pub fn cat_demote(&mut self) {
-        if !matches!(self.cat_state.mode, CatMode::Normal) { return; }
+        if !matches!(self.cat_state.mode, CatMode::Normal | CatMode::Move) { return; }
         self.push_undo();
         let flat = flatten_cats(&self.categories);
         if flat.is_empty() { return; }
@@ -7584,6 +7585,11 @@ impl App {
                 self.cat_state.cursor = pos;
             }
             if self.file_path.is_some() { self.dirty = true; }
+            // Reordering siblings changes tree order, which a view sorted by
+            // CategoryOrder follows.  cat_promote and cat_demote have always
+            // done this; these two did it only when Move mode was left, so a
+            // Ctrl+k outside the mode left the section order stale.
+            self.sync_dynamic_sections();
         }
     }
 
@@ -7601,6 +7607,7 @@ impl App {
                 self.cat_state.cursor = pos;
             }
             if self.file_path.is_some() { self.dirty = true; }
+            self.sync_dynamic_sections();   // see cat_move_up
         }
     }
 

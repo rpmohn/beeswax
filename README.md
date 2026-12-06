@@ -316,15 +316,21 @@ to this screen:
 | `<<` or Ctrl+h or Ctrl+← | Promote one level |
 | Ctrl+j / Ctrl+k or Ctrl+↓ / Ctrl+↑ | Move the category down / up among its siblings |
 | Enter or F2 or `i` | Rename the current category |
-| Alt+F10 | Enter move mode |
+| Menu > Category > Move | Enter move mode |
 | Delete or `x` | Delete the current category |
 | F6 | Category properties |
 
 There is no "create a child" key: make a sibling with `o` and demote it with
 `>>`, as you would in VimOutliner. On a root category `o` and `O` both create a
-first child, since a root category cannot have a sibling. Alt+F10 is the only
-Alt key on this screen: level and order are Ctrl here, as they are on the View
-screen, where Ctrl+direction moves a column.
+first child, since a root category cannot have a sibling. Level and order are
+Ctrl here, as they are on the View screen, where Ctrl+direction moves a column.
+No key on this screen takes Alt.
+
+Move mode is the same four moves without the Ctrl: `h`/`j`/`k`/`l` and the
+plain arrows reorder among siblings and change level, for as long as you stay
+in it, and Enter, Esc or F10 leaves. It is worth it when a category has a long
+way to travel. It used to be reachable by Alt+F10 and to handle only up and
+down; it is on the menu now, and does all four.
 
 ### View Manager (F8)
 

@@ -25,7 +25,7 @@ pub static CATMGR_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "",  "",  "Note", "Props", "", "", "To View", "Menu"],
     shift:  ["",     "",     "",  "",  "",     "",      "", "", "",         ""   ],
     ctrl:   ["",     "",     "",  "",  "",     "",      "", "", "",         ""   ],
-    alt:    ["",     "",     "",  "",  "",     "",      "", "", "",        "Move"],
+    alt:    ["",     "",     "",  "",  "",     "",      "", "", "",         ""   ],
 };
 
 static CATMGR_MOVE_FKEYS: FKeyLabels = FKeyLabels {

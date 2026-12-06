@@ -341,7 +341,7 @@ pub fn handle_event(app: &mut App, event: Event) {
             if      in_warning { app.cat_close_protected_warning() }
             else if in_confirm { handle_catmgr_confirm_delete(app, code) }
             else if in_props   { handle_catmgr_props(app, code, modifiers) }
-            else if in_move    { handle_catmgr_move(app, code) }
+            else if in_move    { handle_catmgr_move(app, code, modifiers) }
             else if in_normal  { handle_catmgr_normal(app, code, modifiers) }
             else if in_edit    { handle_catmgr_input(app, code, modifiers) }
             else if in_create  { handle_catmgr_input(app, code, modifiers) }
@@ -666,9 +666,9 @@ fn handle_catmgr_confirm_delete(app: &mut App, code: KeyCode) {
 
 fn handle_catmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     if modifiers.contains(KeyModifiers::ALT) {
-        // Alt+F10 is the only Alt chord here.  Alt still swallows everything
-        // else, so a stray chord cannot fall through to the bare-key verbs.
-        if code == KeyCode::F(10) { app.cat_begin_move(); }
+        // Nothing here takes Alt.  Move mode used to be Alt+F10 and is now
+        // Menu > Category > Move only.  Alt still swallows the chord so it
+        // cannot fall through to the bare-key verbs.
         return;
     }
     if modifiers.contains(KeyModifiers::CONTROL) {
@@ -829,16 +829,17 @@ fn handle_catmgr_input(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     app.kill_buffer = kill;
 }
 
-fn handle_catmgr_move(app: &mut App, code: KeyCode) {
+fn handle_catmgr_move(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     app.vi_pending = None;   // clear any stale pending
+    // A chord means nothing in here.  Swallowing it stops Ctrl+j arriving as
+    // a bare j, which is what a handler taking only `code` lets happen.
+    if modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) { return; }
     match code {
-        KeyCode::Char('j') => { app.cat_move_down(); return; }
-        KeyCode::Char('k') => { app.cat_move_up();   return; }
-        _ => {}
-    }
-    match code {
-        KeyCode::Up           => app.cat_move_up(),
-        KeyCode::Down         => app.cat_move_down(),
+        // Both axes of moving: among siblings, and in and out of a level.
+        KeyCode::Char('k') | KeyCode::Up    => app.cat_move_up(),
+        KeyCode::Char('j') | KeyCode::Down  => app.cat_move_down(),
+        KeyCode::Char('h') | KeyCode::Left  => app.cat_promote(),
+        KeyCode::Char('l') | KeyCode::Right => app.cat_demote(),
         KeyCode::Enter | KeyCode::Esc | KeyCode::F(10) => app.cat_move_confirm(),
         _ => {}
     }
