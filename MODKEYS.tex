@@ -20,7 +20,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
-\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 4d8502a}
+\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 7056cb4}
 \fancyfoot[R]{\scriptsize \thepage}
 
 \newcommand{\key}[1]{\texttt{#1}}
@@ -80,21 +80,21 @@ are not, and they are the app's two whole-file commands. \texttt{save\_requested
 makes that safe: it commits a pending edit before writing, and refuses to mark
 the file clean if one had to be left out.
 
-\sect{Alt+ --- one job, one stray}
+\sect{Alt+ --- one job, no strays}
 
 \begin{tabular}{|L{2.4cm}|L{6.0cm}|L{4.5cm}|}
 \hline
 \textbf{Key} & \textbf{Action} & \textbf{Fits ``create''?}\\\hline\hline
 \key{Alt+h/l} & Add a column left / right            & yes\\\hline
 \key{Alt+j/k} & Add a section below / above          & yes\\\hline
-\key{Alt+s}   & Sort section now                     & \textbf{no} --- an action\\\hline
 \key{Alt+F10} & Begin category move (CatMgr)         & move, not create\\\hline
 \end{tabular}
 
-Alt is the most coherent of the three, and is now the only modifier besides
-Shift that does what the README says. It means ``create structure''; quit left
-for \key{Ctrl+Q} in 30ae904 and the unconfirmed discard left in 4d8502a, so one
-key still fails the test and nothing under Alt is destructive any more.
+Alt now does exactly what the README says, with nothing left over. Quit went to
+\key{Ctrl+Q} in 30ae904, the unconfirmed discard went in 4d8502a, and sorting
+went to bare \key{s} in 7056cb4 --- a verb acting on the thing under the cursor,
+which was never Alt's job. Every remaining Alt key adds a piece of structure or
+moves one, and \textbf{Ctrl is the only modifier still doing undocumented work}.
 
 \texttt{handle\_catmgr\_normal} and \texttt{handle\_vmgr\_normal} both
 \texttt{return} on \textit{any} Alt chord, so an unclaimed one cannot reach the
@@ -113,9 +113,10 @@ bare-key verbs. Nothing else in the file does this --- see F1.
 
 Four of six mean ``reverse''; \key{Shift+Delete} means ``more drastic''.
 \textbf{Both fit the documented rule} --- \texttt{README.md} defines Shift as
-``the reverse or the larger version of the unshifted key''. On the evidence
-Shift is the \textit{only} modifier that does exactly what the README says it
-does, and the rule reaches the bare keys too: \texttt{shift\_char()} folds SHIFT
+``the reverse or the larger version of the unshifted key''. Shift was for a
+long time the \textit{only} modifier that did exactly what the README says;
+since 7056cb4 cleared the last stray off Alt it is one of two. The rule reaches
+the bare keys as well: \texttt{shift\_char()} folds SHIFT
 into the character, giving \key{o}/\key{O}, \key{n}/\key{N} and, since 4d8502a,
 \key{x}/\key{X} --- the capital being the larger version of the same verb.
 
@@ -130,7 +131,7 @@ Shift+Tab, and it is handled both ways.
 \begin{tabular}{|L{1.0cm}|L{3.2cm}|L{8.7cm}|}
 \hline
 \textbf{\#} & \textbf{Layer} & \textbf{Keys}\\\hline\hline
-1 & vi & \key{hjkl}, \key{HML}, \key{\{\}}, \key{G}, \key{gg}, \key{zz}/\key{z.}/\key{z-}/\key{zEnter}, \key{i}/\key{o}/\key{O}/\key{x}/\key{X}/\key{u}, \key{n}/\key{N}, \key{/}/\key{?}, \key{<\kern0pt<}/\key{>\kern0pt>}\\\hline
+1 & vi & \key{hjkl}, \key{HML}, \key{\{\}}, \key{G}, \key{gg}, \key{zz}/\key{z.}/\key{z-}/\key{zEnter}, \key{i}/\key{o}/\key{O}/\key{x}/\key{X}/\key{s}/\key{S}/\key{u}, \key{n}/\key{N}, \key{/}/\key{?}, \key{<\kern0pt<}/\key{>\kern0pt>}\\\hline
 2 & Conventional & arrows, Home/End, PgUp/PgDn, Tab, Enter, Esc, Insert, Delete --- a complete parallel set, so vi is never required\\\hline
 3 & F1--F10 & The menu-level verbs, mirrored in the F-key bar\\\hline
 4 & Space & Cycles a fixed-option field, toggles a picker entry, resets a colour\\\hline
