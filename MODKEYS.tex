@@ -20,7 +20,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
-\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at b58a7c0}
+\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at c1cba42}
 \fancyfoot[R]{\scriptsize \thepage}
 
 \newcommand{\key}[1]{\texttt{#1}}
@@ -98,7 +98,9 @@ is the only modifier still doing undocumented work}.
 
 \texttt{handle\_catmgr\_normal} and \texttt{handle\_vmgr\_normal} both
 \texttt{return} on \textit{any} Alt chord, so an unclaimed one cannot reach the
-bare-key verbs. Nothing else in the file does this --- see F1.
+bare-key verbs. Every other handler that cannot read a modifier now takes a
+\texttt{BareKey} instead of a \texttt{KeyCode}, which can only be built once the
+check has been made.
 
 \sect{Shift+ --- six bindings, no single meaning}
 
@@ -146,29 +148,7 @@ A fixed finding is removed rather than struck through, so this list is what is
 still open. The numbers shift between revisions as a result --- cite one together
 with the revision named in the footer.
 
-\finding{F1}{Fifteen handlers are modifier-blind}
-These take \texttt{code} only, so \key{Alt+j} and \key{Ctrl+j} behave exactly
-as bare \key{j}:
-
-\vspace{3pt}
-{\footnotesize\ttfamily
-handle\_ask\_save \quad handle\_catmgr\_confirm\_delete \quad handle\_menu\\
-handle\_col\_move \quad handle\_item\_confirm\_delete\\
-handle\_item\_confirm\_discard \quad handle\_col\_confirm\_remove\\
-handle\_sec\_confirm\_remove \quad handle\_sec\_form \quad handle\_vmgr\_delete\\
-handle\_vmgr\_sec\_sort\_picker \quad handle\_vmgr\_sort\_dialog\\
-handle\_sec\_sort\_dialog \quad handle\_customize\_normal \quad handle\_customize\_picker
-}
-
-\vspace{3pt}
-Same class as the \key{Ctrl+x} bug already fixed in the View Manager --- a
-chord falling through to a bare verb. \texttt{handle\_vmgr\_normal} guards
-against it, and \texttt{handle\_catmgr\_move} was fixed in b58a7c0 when Move mode
-was finished; \texttt{handle\_sec\_form} does not.
-
-\vspace{4pt}\hrule height 0.4pt
-
-\finding{F2}{The F-key bar advertises four Alt keys that do nothing}
+\finding{F1}{The F-key bar advertises four Alt keys that do nothing}
 \texttt{EDIT\_FKEYS.alt} labels \key{Alt+F1} ``Compose'', \key{Alt+F2}
 ``MakeCat'', \key{Alt+F4} ``Delete'', \key{Alt+F7} ``Split''.
 \texttt{handle\_view\_input} has no \texttt{KeyCode::F(..)} arm at all, so all
@@ -176,9 +156,9 @@ four are dead labels.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F3}{\ldots and stays silent about the ones that work}
+\finding{F2}{\ldots and stays silent about the ones that work}
 20 label sets $\times$ 3 modifier rows = 60 cells. \textbf{One is populated},
-and it is wrong: the four dead \texttt{EDIT\_FKEYS.alt} labels in F2.
+and it is wrong: the four dead \texttt{EDIT\_FKEYS.alt} labels in F1.
 \texttt{CATMGR\_FKEYS.alt} emptied in b58a7c0 when Move mode left \key{Alt+F10},
 so the single correct entry the bar ever had is gone and \textbf{every populated
 modifier cell in the app now names a key that does nothing}. Meanwhile every
@@ -187,7 +167,7 @@ holding Ctrl and reading the bar tells you nothing at all.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F4}{Ctrl does six jobs; Alt does one}
+\finding{F3}{Ctrl does six jobs; Alt does one}
 \texttt{README.md} claims two meanings for Ctrl: ``whole-file and whole-view
 commands'' and ``moving a piece of structure''. The code has six. Line editing,
 paging, calendar years and jump-to-ends are all undocumented, and line editing
@@ -196,20 +176,20 @@ gives it, and a user can hold that in their head.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F5}{Emacs line editing is duplicated five times}
+\finding{F4}{Emacs line editing is duplicated five times}
 \texttt{line\_edit} exists to be shared, yet four handlers carry their own copy
 of the \key{Ctrl+U/K/Y/A/E} block. Any fix or addition has to be made five
 times.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F6}{Combined modifiers are entirely unused}
-No binding uses two modifiers. If Ctrl is overloaded (F4), this is where the
+\finding{F5}{Combined modifiers are entirely unused}
+No binding uses two modifiers. If Ctrl is overloaded (F3), this is where the
 room is.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F7}{A dialog cannot stop a global Ctrl chord reaching past it}
+\finding{F6}{A dialog cannot stop a global Ctrl chord reaching past it}
 The general form of the shadowing 8533f85 worked around. The block at
 \texttt{input.rs:292} sits above every dialog dispatch, so with a calendar open
 \key{Ctrl+PgDn} still cycles the view \textit{behind} the modal, and \key{Ctrl+Z}
