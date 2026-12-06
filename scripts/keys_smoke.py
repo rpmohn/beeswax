@@ -28,6 +28,7 @@ Two things make this harness work, and both are easy to get wrong:
 """
 
 import argparse
+import calendar as calmod
 import datetime
 import fcntl
 import json
@@ -645,15 +646,63 @@ def main():
     def off(days):
         return (today + datetime.timedelta(days=days)).isoformat()
 
+    # Month and year steps clamp the day to the target month, as cal_step does.
+    def month(n):
+        m = today.month - 1 + n
+        y, m = today.year + m // 12, m % 12 + 1
+        return today.replace(year=y, month=m,
+                             day=min(today.day, calmod.monthrange(y, m)[1])).isoformat()
+
+    def year(n):
+        y = today.year + n
+        return today.replace(year=y,
+                             day=min(today.day, calmod.monthrange(y, today.month)[1])).isoformat()
+
+    # Plain-terminal control bytes: Ctrl+h/j/k/l are 0x08/0x0a/0x0b/0x0c.
+    C_H, C_J, C_K, C_L = "\x08", "\x0a", "\x0b", "\x0c"
+    C_LEFT, C_RIGHT = "\x1b[1;5D", "\x1b[1;5C"
+    C_UP, C_DOWN = "\x1b[1;5A", "\x1b[1;5B"
+    PGUP, PGDN, C_PGDN = "\x1b[5~", "\x1b[6~", "\x1b[6;5~"
+
     checks.check("the calendar opens on today", cal_date([]), off(0))
-    checks.check("h steps back a day",     cal_date(["h"]), off(-1))
-    checks.check("l steps forward a day",  cal_date(["l"]), off(1))
-    checks.check("k steps back a week",    cal_date(["k"]), off(-7))
-    checks.check("j steps forward a week", cal_date(["j"]), off(7))
-    # Bare l is a day, but Ctrl+l is still the CSI-u spelling of Ctrl+Left and
-    # has to stay a year.  0x0c is what a plain terminal sends for it.
-    checks.check("Ctrl+l still steps a year",
-                 cal_date(["\x0c"])[:4], str(today.year - 1))
+
+    # The four units ascend across the four key pairs, and horizontal stays
+    # the smaller of each pair: a day under a week, a month under a year.
+    checks.check("h steps back a day",           cal_date(["h"]),     off(-1))
+    checks.check("l steps forward a day",        cal_date(["l"]),     off(1))
+    checks.check("k steps back a week",          cal_date(["k"]),     off(-7))
+    checks.check("j steps forward a week",       cal_date(["j"]),     off(7))
+    checks.check("Ctrl+h steps back a month",    cal_date([C_H]),     month(-1))
+    checks.check("Ctrl+l steps forward a month", cal_date([C_L]),     month(1))
+    checks.check("Ctrl+k steps back a year",     cal_date([C_K]),     year(-1))
+    checks.check("Ctrl+j steps forward a year",  cal_date([C_J]),     year(1))
+
+    # The arrows are twins of the letters throughout.
+    checks.check("Ctrl+Left is Ctrl+h",  cal_date([C_LEFT]),  month(-1))
+    checks.check("Ctrl+Right is Ctrl+l", cal_date([C_RIGHT]), month(1))
+    checks.check("Ctrl+Up is Ctrl+k",    cal_date([C_UP]),    year(-1))
+    checks.check("Ctrl+Down is Ctrl+j",  cal_date([C_DOWN]),  year(1))
+
+    # That table is the whole of it.  PgUp/PgDn and < / > were second
+    # spellings of month and year and are gone; Ctrl+PgDn never reached the
+    # calendar at all, because the global view-cycling block claims it first.
+    # These are the checks that keep any of the three from being re-added.
+    checks.check("PgUp does nothing",  cal_date([PGUP]),   off(0))
+    checks.check("PgDn does nothing",  cal_date([PGDN]),   off(0))
+    checks.check("< does nothing",     cal_date(["<"]),    off(0))
+    checks.check("> does nothing",     cal_date([">"]),    off(0))
+    checks.check("Ctrl+PgDn does not reach the calendar",
+                 cal_date([C_PGDN]), off(0))
+
+    # The hint line named < / > as the year keys, so it went with them.
+    cal_screen = screen(app.run(path("cal.bwx"), CAL_OPEN))
+    checks.check("the box no longer carries a hint line",
+                 "Prev Yr" in cal_screen, False)
+    # Shrinking the box by one row must not clip a week: the last day of the
+    # month has to survive, whichever row it lands on.
+    last_day = calmod.monthrange(today.year, today.month)[1]
+    checks.check("and still draws the last day of the month",
+                 ("%d" % last_day) in cal_screen, True)
 
     # The same keys in the Date Filter dialog's calendar, which sits over a live
     # Start-date text field: the overlay is tested before the line editor, so

@@ -1119,32 +1119,31 @@ fn handle_col_quick_add(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 /// Filter dialog's Start/End calendar. None for keys the calendar ignores.
 fn cal_step_for(code: KeyCode, modifiers: KeyModifiers) -> Option<CalStep> {
     let ctrl = modifiers.contains(KeyModifiers::CONTROL);
-    let alt  = modifiers.contains(KeyModifiers::ALT);
+    // Alt means nothing in the calendar.  Swallowing it here stops a stray
+    // chord reaching the bare-key steps below.
+    if modifiers.contains(KeyModifiers::ALT) { return None; }
+    // The four units in ascending order across the four key pairs: a day, a
+    // week, a month, a year.  Horizontal stays the smaller of each pair, so
+    // "sideways is the shorter step" holds in the Ctrl tier as well as the
+    // bare one.  The arrows are twins of the letters throughout.
+    //
+    // This is the whole table.  PgUp/PgDn and < / > used to spell month and
+    // year a second time; one spelling each is enough, and dropping them took
+    // the box's hint line with them.  Ctrl+PgUp/PgDn was never reachable: the
+    // global block above this dispatch claims it for view cycling.
+    //
+    // Safe in the Date Filter dialogs because this overlay is tested before
+    // the Start/End line editor, so a bare letter here is navigation, never
+    // input.
     Some(match code {
-        KeyCode::Up                              => CalStep::PrevWeek,
-        KeyCode::Down                            => CalStep::NextWeek,
-        KeyCode::Left  if ctrl                   => CalStep::PrevYear,
-        KeyCode::Left                            => CalStep::PrevDay,
-        KeyCode::Right if ctrl                   => CalStep::NextYear,
-        KeyCode::Right                           => CalStep::NextDay,
-        // vi twins for the arrows.  The calendar has no text field, and in the
-        // Date Filter dialogs this overlay is tested before the Start/End line
-        // editor, so a bare letter here is navigation, never input.  Guarded on
-        // the bare key because Ctrl+l / Ctrl+r below are the year chords.
-        KeyCode::Char('k') if !ctrl && !alt      => CalStep::PrevWeek,
-        KeyCode::Char('j') if !ctrl && !alt      => CalStep::NextWeek,
-        KeyCode::Char('h') if !ctrl && !alt      => CalStep::PrevDay,
-        KeyCode::Char('l') if !ctrl && !alt      => CalStep::NextDay,
-        // CSI-u terminals encode Ctrl+Arrow as Ctrl+letter (L=Left, R=Right)
-        KeyCode::Char('l') | KeyCode::Char('L') if ctrl => CalStep::PrevYear,
-        KeyCode::Char('r') | KeyCode::Char('R') if ctrl => CalStep::NextYear,
-        KeyCode::PageUp   if ctrl                => CalStep::PrevYear,
-        KeyCode::PageDown if ctrl                => CalStep::NextYear,
-        KeyCode::PageUp                          => CalStep::PrevMonth,
-        KeyCode::PageDown                        => CalStep::NextMonth,
-        // < / > as reliable year nav (Ctrl+PgUp/Dn often intercepted by terminal)
-        KeyCode::Char('<')                       => CalStep::PrevYear,
-        KeyCode::Char('>')                       => CalStep::NextYear,
+        KeyCode::Left  | KeyCode::Char('h') if ctrl => CalStep::PrevMonth,
+        KeyCode::Right | KeyCode::Char('l') if ctrl => CalStep::NextMonth,
+        KeyCode::Left  | KeyCode::Char('h')         => CalStep::PrevDay,
+        KeyCode::Right | KeyCode::Char('l')         => CalStep::NextDay,
+        KeyCode::Up    | KeyCode::Char('k') if ctrl => CalStep::PrevYear,
+        KeyCode::Down  | KeyCode::Char('j') if ctrl => CalStep::NextYear,
+        KeyCode::Up    | KeyCode::Char('k')         => CalStep::PrevWeek,
+        KeyCode::Down  | KeyCode::Char('j')         => CalStep::NextWeek,
         _ => return None,
     })
 }

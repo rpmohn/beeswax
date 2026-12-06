@@ -165,10 +165,7 @@ tree instead of a short list, Space opens that field's picker, the same as F3.
 Space is inert on a digits-only field such as Width.
 
 In dialogs, `h`/`j`/`k`/`l` are twins of the four arrow keys — the same field
-or list navigation, no separate bindings to learn. In the Calendar — the column
-date picker, and the Start and End fields of either Date Filter dialog — they
-are the arrows too, so `h`/`l` step a day and `k`/`j` step a week. The
-exception is a live text
+or list navigation, no separate bindings to learn. The exception is a live text
 field that takes letters, where letters are text. The Category Manager's name
 fields and Column Properties' head field go live as soon as the field is
 reached, so vi keys type there; the View Properties and File Properties name
@@ -178,6 +175,27 @@ there, so `j` / `k` navigate out of it as they would anywhere else.
 
 The menu bar (letters are mnemonics) and the colour hex field (letters are
 digits) have no vi keys.
+
+### Calendar
+
+The Calendar is the column date picker and the Start and End fields of either
+Date Filter dialog. One rule covers it: **the four units in ascending order
+across the four key pairs.** Horizontal is the smaller of each pair, so
+sideways is the shorter step in both tiers.
+
+| Key | Step |
+|-----|------|
+| `h` / `l`, Left / Right | A day back / forward |
+| `k` / `j`, Up / Down | A week back / forward |
+| `Ctrl+h` / `Ctrl+l`, Ctrl+Left / Ctrl+Right | A month back / forward |
+| `Ctrl+k` / `Ctrl+j`, Ctrl+Up / Ctrl+Down | A year back / forward |
+| F6 | Set the time (column picker only) |
+| Enter / Esc | Accept the date / cancel |
+
+That table is the whole of it. PgUp/PgDn and `<`/`>` used to spell month and
+year a second time; one spelling each is enough, and dropping them took the
+box's hint line with it. Ctrl+PgUp/PgDn was never a calendar key — the global
+view-cycling binding claims it before any dialog sees it.
 
 The category pickers — the quick adds, and F3 on the Section Add form —
 manage categories in place: `/` searches (F7 / F8 step through the matches), Insert

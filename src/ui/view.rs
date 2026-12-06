@@ -1867,8 +1867,8 @@ pub fn render_calendar(
     let start = cal_first_dow(cal_year, cal_month) as usize;
     let mname = CAL_MONTH_NAMES[(cal_month as usize).saturating_sub(1)];
 
-    // Box: 24 wide (22 inner); 12 tall with the Time row, 11 without.
-    let cal_rect = centered_rect(24, if time.is_some() { 12 } else { 11 }, area);
+    // Box: 24 wide (22 inner); 11 tall with the Time row, 10 without.
+    let cal_rect = centered_rect(24, if time.is_some() { 11 } else { 10 }, area);
     frame.render_widget(Clear, cal_rect);
     let block = Block::default().borders(Borders::ALL)
         .title(" Calendar ").style(app.theme.dialog_border);
@@ -1917,14 +1917,8 @@ pub fn render_calendar(
         cal_lines.push(Line::from(Span::raw(format!(" Time: {:02}:{:02}:{:02}", h, m, s))));
     }
 
-    // Year hint (< / > keys; Ctrl+PgUp/Dn may be intercepted by terminal)
-    let left_hint  = "< Prev Yr";
-    let right_hint = "Next Yr >";
-    let gap = iw.saturating_sub(left_hint.chars().count() + right_hint.chars().count());
-    cal_lines.push(Line::from(Span::raw(format!(
-        "{}{}{}", left_hint, " ".repeat(gap), right_hint
-    ))));
-
+    // No hint line: < / > no longer step the year, so there is nothing left
+    // for it to name.  Navigation is h/j/k/l and the arrows, with Ctrl.
     frame.render_widget(Paragraph::new(cal_lines).style(app.theme.dialog), inner);
 }
 
