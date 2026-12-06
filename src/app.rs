@@ -8089,7 +8089,7 @@ impl App {
         }
     }
 
-    /// Called when the user presses Alt-Q.
+    /// Called when the user presses Ctrl+Q.
     /// If there are unsaved changes and a file is open, show the ask-save dialog.
     /// Otherwise quit immediately.
     pub fn trigger_quit(&mut self) {

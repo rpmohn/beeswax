@@ -120,13 +120,15 @@ pub fn handle_event(app: &mut App, event: Event) {
     // starts from the real window rather than a guessed one.
     app.sync_list_scroll();
 
-    // Alt-Q — trigger quit (may show ask-save dialog)
-    if modifiers.contains(KeyModifiers::ALT) && code == KeyCode::Char('q') {
+    // Ctrl+Q quit, Ctrl+S save — the two whole-file commands, and the only
+    // two keys handled above every dialog and every is_editing() gate.
+    //
+    // Both are XON/XOFF in a cooked terminal (0x11 and 0x13).  Raw mode
+    // clears IXON, which is what lets either of them arrive at all.
+    if modifiers.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('q') {
         app.trigger_quit();
         return;
     }
-
-    // Ctrl-S — save
     if modifiers.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('s') {
         let _ = app.save();
         return;

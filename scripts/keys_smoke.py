@@ -721,6 +721,22 @@ def main():
                  df_start(["j", "j", "l", "h", "k"]),
                  "Start date: %s" % (today + datetime.timedelta(days=7)).strftime("%m/%d/%y"))
 
+    # Quit sits beside save on Ctrl, where the whole-file commands live.  Both
+    # are flow-control bytes in a cooked terminal -- Ctrl+Q is XON (0x11) and
+    # Ctrl+S is XOFF (0x13) -- so raw mode clearing IXON is what lets either
+    # one arrive.  This check is really about that as much as the binding.
+    checks.section("Quit")
+
+    ASK = "Save changes before quitting?"
+
+    def quit_screen(keys):
+        return screen(app.run(path("quit.bwx"), ["o"] + list("AAA") + [ENTER] + keys))
+
+    checks.check("Ctrl+Q reaches the app and asks about unsaved changes",
+                 ASK in quit_screen(["\x11"]), True)
+    checks.check("Alt+q no longer quits",
+                 ASK in quit_screen([alt("q")]), False)
+
     total = checks.passed + len(checks.failed)
     print("\n%d/%d passed" % (checks.passed, total))
     if checks.failed:

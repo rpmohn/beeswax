@@ -115,8 +115,7 @@ stays pinned to a known state of the code.
 | F5 | Open note in `$EDITOR` |
 | F6 | Item / section / column properties |
 | F8 / F9 / F10 | View Manager / Category Manager / Menu |
-| Ctrl+S | Save file |
-| Alt+Q | Quit |
+| Ctrl+S / Ctrl+Q | Save file / quit |
 
 ### Alt commands (View screen)
 
