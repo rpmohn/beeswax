@@ -20,7 +20,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
-\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 8533f85}
+\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 30ae904}
 \fancyfoot[R]{\scriptsize \thepage}
 
 \newcommand{\key}[1]{\texttt{#1}}
@@ -40,10 +40,11 @@
 \vspace{3pt}
 {\footnotesize\textbf{The complete inventory}, derived mechanically rather than by reading ---
 nothing outside this set is bound anywhere:\\[2pt]
-\textbf{Ctrl} \key{a b e f h j k l r s u y z} (and the uppercase twins \key{A B E F K U Y}), \key{Home End \textleftarrow\ \textrightarrow\ \textuparrow\ \textdownarrow\ PgUp PgDn}\\
-\textbf{Alt} \key{h j k l q s}, \key{\textleftarrow\ \textrightarrow\ \textuparrow\ \textdownarrow}, \key{F4 F10}\\
+\textbf{Ctrl} \key{a b e f h j k l q r s u y z} (and the uppercase twins \key{A B E F K U Y}), \key{Home End \textleftarrow\ \textrightarrow\ \textuparrow\ \textdownarrow\ PgUp PgDn}\\
+\textbf{Alt} \key{h j k l s}, \key{\textleftarrow\ \textrightarrow\ \textuparrow\ \textdownarrow}, \key{F4 F10}\\
 \textbf{Shift} \key{Home End Enter Tab Delete}\\[2pt]
-\key{Ctrl+q} is \textit{not} bound; quit is \key{Alt+q} only.}
+Quit moved from \key{Alt+q} to \key{Ctrl+q} in 30ae904, which leaves Alt with no
+global key at all.}
 
 \sect{Ctrl+ --- six different jobs}
 
@@ -51,7 +52,7 @@ nothing outside this set is bound anywhere:\\[2pt]
 \hline
 \textbf{Job} & \textbf{Keys} & \textbf{Where}\\\hline\hline
 Emacs line editing & \key{Ctrl+U/K/Y/A/E}, \key{Ctrl+\textleftarrow/\textrightarrow} word-wise & Any live text field. \textbf{Five separate copies:} \texttt{line\_edit}, item search bar, \texttt{handle\_view\_input}, \texttt{handle\_item\_props}, \texttt{handle\_customize\_hex}\\\hline
-Global verbs & \key{Ctrl+Z} undo, \key{Ctrl+Y}/\key{Ctrl+R} redo, \key{Ctrl+PgUp/PgDn} cycle view --- \textbf{plus \key{Ctrl+S} save, which is not like these} & \texttt{handle\_event}. The four verbs are gated on \texttt{!app.is\_editing()}; \key{Ctrl+S} is not --- see F9\\\hline
+Global verbs & \key{Ctrl+Z} undo, \key{Ctrl+Y}/\key{Ctrl+R} redo, \key{Ctrl+PgUp/PgDn} cycle view --- \textbf{plus \key{Ctrl+S} save and \key{Ctrl+Q} quit, which are not like these} & \texttt{handle\_event}. The four verbs are gated on \texttt{!app.is\_editing()}; \key{Ctrl+S} and \key{Ctrl+Q} are not --- see F9\\\hline
 Structural move & \key{Ctrl+h/l} move column; \key{Ctrl+h/l} promote/demote; \key{Ctrl+k/j} reorder & View, CatMgr, View Manager, View Properties Sections\\\hline
 Paging & \key{Ctrl+f/b} & View screen, \texttt{handle\_vi\_list}\\\hline
 Calendar steps & \key{Ctrl+h/l} a month, \key{Ctrl+k/j} a year, arrows as twins & \texttt{cal\_step\_for}\\\hline
@@ -72,17 +73,16 @@ Jump to ends & \key{Ctrl+Home/End} & View screen only\\\hline
 \end{tabular}
 
 \sub{Precedence: two keys outrank everything}
-\key{Alt+q} (\texttt{input.rs:124}) and \key{Ctrl+S} (\texttt{input.rs:130}) are the only
+\key{Ctrl+Q} and \key{Ctrl+S} (\texttt{input.rs:123--133}) are the only
 bindings handled \textit{before} every dialog dispatch and before every
 \texttt{is\_editing()} gate. Everything else in the Global row is gated; these two
-are not. See F9.
+are not, and they are the app's two whole-file commands. See F9.
 
 \sect{Alt+ --- one job, with two strays}
 
 \begin{tabular}{|L{2.4cm}|L{6.0cm}|L{4.5cm}|}
 \hline
 \textbf{Key} & \textbf{Action} & \textbf{Fits ``create''?}\\\hline\hline
-\key{Alt+q}   & Quit --- pre-emptive, see F9         & ---\\\hline
 \key{Alt+h/l} & Add a column left / right            & yes\\\hline
 \key{Alt+j/k} & Add a section below / above          & yes\\\hline
 \key{Alt+s}   & Sort section now                     & \textbf{no} --- an action\\\hline
@@ -90,8 +90,9 @@ are not. See F9.
 \key{Alt+F4}  & Discard item, \textbf{no confirmation} & \textbf{no} --- destructive\\\hline
 \end{tabular}
 
-Alt is the most coherent of the three: it means ``create structure''. Two keys
-do not fit, and one of them is destructive.
+Alt is the most coherent of the three: it means ``create structure''. With quit
+moved to \key{Ctrl+Q} it has no global key left, so only two of its keys now
+fail that test, and one of them is destructive.
 
 \texttt{handle\_catmgr\_normal} and \texttt{handle\_vmgr\_normal} both
 \texttt{return} on \textit{any} Alt chord, so an unclaimed one cannot reach the
@@ -233,6 +234,11 @@ keys:~~~o A A A <Enter> F2 Z Z Z <Ctrl+S>\\
 screen:~$\bullet$ ZZZAAA\qquad\textrm{\itshape the edit buffer}\\
 saved:~~["AAA"]\qquad~~~~\textrm{\itshape the pre-edit value}
 }
+
+\vspace{3pt}
+\key{Ctrl+Q} shares that precedence and compounds it. Quit mid-edit after a
+\key{Ctrl+S} and \texttt{dirty} is already false, so the ask-save dialog never
+appears and the pending edit goes without a prompt.
 
 \vspace{4pt}\hrule height 0.4pt
 
