@@ -69,6 +69,13 @@ to plain vim: `o`/`O` to make a sibling, `>>`/`<<` to change its level.
 [KEYS.pdf](KEYS.pdf) is the same material condensed onto one printable page.
 It is built from [KEYS.tex](KEYS.tex) with `pdflatex KEYS.tex`.
 
+[MODKEYS.pdf](MODKEYS.pdf) is the companion analysis: every binding in
+`src/ui/input.rs` grouped by modifier and measured against the division of
+labour above, with nine numbered findings where the code and that division
+disagree. It is built from [MODKEYS.tex](MODKEYS.tex) the same way. Its page
+footer names the commit the file was surveyed at, so an annotated printout
+stays pinned to a known state of the code.
+
 ### View screen — moving around
 
 | Key | Action |

@@ -1,6 +1,6 @@
 /target
 
-# LaTeX build artifacts from KEYS.tex
+# LaTeX build artifacts from KEYS.tex and MODKEYS.tex
 *.aux
 *.log
 *.out
