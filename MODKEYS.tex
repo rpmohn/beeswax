@@ -20,7 +20,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
-\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 36306c8}
+\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 4d8502a}
 \fancyfoot[R]{\scriptsize \thepage}
 
 \newcommand{\key}[1]{\texttt{#1}}
@@ -80,7 +80,7 @@ are not, and they are the app's two whole-file commands. \texttt{save\_requested
 makes that safe: it commits a pending edit before writing, and refuses to mark
 the file clean if one had to be left out.
 
-\sect{Alt+ --- one job, with two strays}
+\sect{Alt+ --- one job, one stray}
 
 \begin{tabular}{|L{2.4cm}|L{6.0cm}|L{4.5cm}|}
 \hline
@@ -89,12 +89,12 @@ the file clean if one had to be left out.
 \key{Alt+j/k} & Add a section below / above          & yes\\\hline
 \key{Alt+s}   & Sort section now                     & \textbf{no} --- an action\\\hline
 \key{Alt+F10} & Begin category move (CatMgr)         & move, not create\\\hline
-\key{Alt+F4}  & Discard item, \textbf{no confirmation} & \textbf{no} --- destructive\\\hline
 \end{tabular}
 
-Alt is the most coherent of the three: it means ``create structure''. With quit
-moved to \key{Ctrl+Q} it has no global key left, so only two of its keys now
-fail that test, and one of them is destructive.
+Alt is the most coherent of the three, and is now the only modifier besides
+Shift that does what the README says. It means ``create structure''; quit left
+for \key{Ctrl+Q} in 30ae904 and the unconfirmed discard left in 4d8502a, so one
+key still fails the test and nothing under Alt is destructive any more.
 
 \texttt{handle\_catmgr\_normal} and \texttt{handle\_vmgr\_normal} both
 \texttt{return} on \textit{any} Alt chord, so an unclaimed one cannot reach the
@@ -115,8 +115,9 @@ Four of six mean ``reverse''; \key{Shift+Delete} means ``more drastic''.
 \textbf{Both fit the documented rule} --- \texttt{README.md} defines Shift as
 ``the reverse or the larger version of the unshifted key''. On the evidence
 Shift is the \textit{only} modifier that does exactly what the README says it
-does. Plus \texttt{shift\_char()}, which folds SHIFT into the character itself
-so \key{O} still works under the keyboard-enhancement protocol.
+does, and the rule reaches the bare keys too: \texttt{shift\_char()} folds SHIFT
+into the character, giving \key{o}/\key{O}, \key{n}/\key{N} and, since 4d8502a,
+\key{x}/\key{X} --- the capital being the larger version of the same verb.
 
 \sect{Shift+Ctrl, Ctrl+Alt, Shift+Alt --- none}
 
@@ -129,7 +130,7 @@ Shift+Tab, and it is handled both ways.
 \begin{tabular}{|L{1.0cm}|L{3.2cm}|L{8.7cm}|}
 \hline
 \textbf{\#} & \textbf{Layer} & \textbf{Keys}\\\hline\hline
-1 & vi & \key{hjkl}, \key{HML}, \key{\{\}}, \key{G}, \key{gg}, \key{zz}/\key{z.}/\key{z-}/\key{zEnter}, \key{i}/\key{o}/\key{O}/\key{x}/\key{u}, \key{n}/\key{N}, \key{/}/\key{?}, \key{<\kern0pt<}/\key{>\kern0pt>}\\\hline
+1 & vi & \key{hjkl}, \key{HML}, \key{\{\}}, \key{G}, \key{gg}, \key{zz}/\key{z.}/\key{z-}/\key{zEnter}, \key{i}/\key{o}/\key{O}/\key{x}/\key{X}/\key{u}, \key{n}/\key{N}, \key{/}/\key{?}, \key{<\kern0pt<}/\key{>\kern0pt>}\\\hline
 2 & Conventional & arrows, Home/End, PgUp/PgDn, Tab, Enter, Esc, Insert, Delete --- a complete parallel set, so vi is never required\\\hline
 3 & F1--F10 & The menu-level verbs, mirrored in the F-key bar\\\hline
 4 & Space & Cycles a fixed-option field, toggles a picker entry, resets a colour\\\hline
@@ -143,7 +144,6 @@ navigation only when no field claimed it.
 A fixed finding is removed rather than struck through, so this list is what is
 still open. The numbers shift between revisions as a result --- cite one together
 with the revision named in the footer.
-
 
 \finding{F1}{Sixteen handlers are modifier-blind}
 These take \texttt{code} only, so \key{Alt+j} and \key{Ctrl+j} behave exactly
@@ -177,22 +177,14 @@ four are dead labels.
 \finding{F3}{\ldots and stays silent about the ones that work}
 20 label sets $\times$ 3 modifier rows = 60 cells. \textbf{Two are populated:}
 \texttt{CATMGR\_FKEYS.alt[F10] = "Move"} (correct), and the four dead ones in
-F2. \texttt{VIEW\_FKEYS.alt} is empty although \key{Alt+F4} \textit{is} bound
-on that screen, and \textbf{every \texttt{ctrl} row is empty} although Ctrl is
+F2. \texttt{VIEW\_FKEYS.alt} is now correctly empty, but
+\textbf{every \texttt{ctrl} row is empty} although Ctrl is
 the busiest modifier in the app. Holding Ctrl and reading the bar tells you
 nothing; holding Alt in edit mode tells you four things that do not work.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F4}{Two discard paths, and the modifier does not say which is which}
-\key{Shift+Delete} calls \texttt{item\_open\_confirm\_discard} --- it asks
-first. \key{Alt+F4} calls \texttt{item\_remove} --- it does not. Same item,
-same outcome, opposite safety, and nothing in either chord hints at the
-difference.
-
-\vspace{4pt}\hrule height 0.4pt
-
-\finding{F5}{Ctrl does six jobs; Alt does one}
+\finding{F4}{Ctrl does six jobs; Alt does one}
 \texttt{README.md} claims two meanings for Ctrl: ``whole-file and whole-view
 commands'' and ``moving a piece of structure''. The code has six. Line editing,
 paging, calendar years and jump-to-ends are all undocumented, and line editing
@@ -201,20 +193,20 @@ gives it, and a user can hold that in their head.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F6}{Emacs line editing is duplicated five times}
+\finding{F5}{Emacs line editing is duplicated five times}
 \texttt{line\_edit} exists to be shared, yet four handlers carry their own copy
 of the \key{Ctrl+U/K/Y/A/E} block. Any fix or addition has to be made five
 times.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F7}{Combined modifiers are entirely unused}
-No binding uses two modifiers. If Ctrl is overloaded (F5), this is where the
+\finding{F6}{Combined modifiers are entirely unused}
+No binding uses two modifiers. If Ctrl is overloaded (F4), this is where the
 room is.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F8}{A dialog cannot stop a global Ctrl chord reaching past it}
+\finding{F7}{A dialog cannot stop a global Ctrl chord reaching past it}
 The general form of the shadowing 8533f85 worked around. The block at
 \texttt{input.rs:292} sits above every dialog dispatch, so with a calendar open
 \key{Ctrl+PgDn} still cycles the view \textit{behind} the modal, and \key{Ctrl+Z}
