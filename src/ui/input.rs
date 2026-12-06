@@ -130,7 +130,7 @@ pub fn handle_event(app: &mut App, event: Event) {
         return;
     }
     if modifiers.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('s') {
-        let _ = app.save();
+        app.save_requested();
         return;
     }
 

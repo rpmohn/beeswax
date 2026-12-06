@@ -8021,6 +8021,68 @@ impl App {
         result
     }
 
+    /// True when a buffer holds file data that `save` would miss.
+    ///
+    /// Narrower than `is_editing`, deliberately: the item search bar and the
+    /// colour hex editor are editing states, but `save_plain` writes neither a
+    /// search string nor a theme, so neither should hold a save back.
+    pub fn has_pending_data_edit(&self) -> bool {
+        matches!(&self.mode,
+            Mode::Edit { .. } | Mode::Create { .. } |
+            Mode::ItemProps { edit_buf: Some(_), .. })
+        || matches!(&self.cat_state.mode,
+            CatMode::Edit { .. } | CatMode::Create { .. } | CatMode::Props { .. })
+        || matches!(&self.vmgr_state.mode,
+            ViewMgrMode::Rename { .. } |
+            ViewMgrMode::Props { name_editing: true, .. })
+        || matches!(&self.col_mode, ColMode::Form { .. } | ColMode::Props { .. })
+        || matches!(&self.sec_mode,
+            SectionMode::Props { active_field: SecPropsField::Head, .. })
+        || matches!(&self.save_state, SaveState::FileProps { .. })
+    }
+
+    /// Accept what the user has typed, where that can be done without
+    /// finishing something they have not.
+    ///
+    /// An in-place edit of a single value is committed: its confirm writes the
+    /// value and hands control back without closing anything unexpected, and
+    /// item_props_text_confirm leaves its dialog standing. A multi-field dialog
+    /// is left alone, because confirming a half-filled Column Add would create
+    /// a column nobody asked for.
+    ///
+    /// Returns true if anything is still pending afterwards. That includes a
+    /// commit that refused: `confirm` stays in edit mode on an invalid date,
+    /// and the caller has to treat that as unsaved rather than assume it took.
+    fn commit_pending_edit(&mut self) -> bool {
+        if matches!(&self.mode, Mode::Edit { .. } | Mode::Create { .. }) {
+            self.confirm();
+        } else if matches!(&self.mode, Mode::ItemProps { edit_buf: Some(_), .. }) {
+            self.item_props_text_confirm();
+        } else if matches!(&self.cat_state.mode,
+                           CatMode::Edit { .. } | CatMode::Create { .. }) {
+            self.cat_confirm();
+        } else if matches!(&self.vmgr_state.mode, ViewMgrMode::Rename { .. }) {
+            self.vmgr_rename_confirm();
+        }
+        self.has_pending_data_edit()
+    }
+
+    /// Every deliberate save: Ctrl+S, Menu > File > Save, and Yes on the
+    /// ask-save dialog. Commits what it can, writes the file, and refuses to
+    /// call the result clean if a buffer was left out -- because `dirty` is
+    /// what makes Ctrl+Q ask, and a save that clears it while holding an
+    /// uncommitted edit is how that edit gets lost without a prompt.
+    pub fn save_requested(&mut self) {
+        let still_pending = self.commit_pending_edit();
+        let _ = self.save();
+        if still_pending {
+            self.dirty = true;
+            // No point in the undo stack corresponds to what is on disk, so
+            // undoing back to one must not be read as "returned to saved".
+            self.save_depth = None;
+        }
+    }
+
     // ── Dynamic section sync ──────────────────────────────────────────────────
 
     /// Ensure all views' sections match their `sec_subs`/`sec_all` rules against
@@ -8103,7 +8165,7 @@ impl App {
     // ── Ask-save dialog ───────────────────────────────────────────────────────
 
     pub fn ask_save_confirm(&mut self) {
-        let _ = self.save();
+        self.save_requested();
         self.save_state = SaveState::Idle;
         self.quit = true;
     }
@@ -8137,7 +8199,7 @@ impl App {
     // ── Menu action dispatch ──────────────────────────────────────────────────
 
     pub fn handle_file_save(&mut self) {
-        let _ = self.save();
+        self.save_requested();
     }
 
 

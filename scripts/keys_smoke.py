@@ -737,6 +737,43 @@ def main():
     checks.check("Alt+q no longer quits",
                  ASK in quit_screen([alt("q")]), False)
 
+    # save() writes self.items, which does not contain a buffer the user is
+    # still typing into. Ctrl+S used to persist the pre-edit value and clear
+    # dirty, so a following quit asked nothing and the edit went. This suite
+    # could not have caught it: app.run ends every single run with Ctrl+S.
+    checks.section("Save commits a pending edit")
+
+    F2  = "\x1b[12~"
+    C_S, C_Q = "\x13", "\x11"
+
+    def mid_edit_text(keys):
+        target = path("f9a.bwx")
+        app.run(target, ["o"] + list("AAA") + [ENTER, F2] + keys + [C_S])
+        return [i["text"] for i in read_save(target)["items"]]
+
+    checks.check("Ctrl+S mid-edit saves what is on the screen",
+                 mid_edit_text(list("ZZZ")), ["ZZZAAA"])
+
+    # confirm() refuses an unparseable date and stays in edit mode, so the
+    # commit does not take and the file is not clean. dirty has to survive
+    # that, or the quit below would not ask.
+    bad_date = (["o"] + list("AAA") + [ENTER]
+                + [alt("l"), "j", ENTER] + [alt("l"), "j", "j", ENTER]
+                + ["l", "l", F2] + list("zz"))
+    checks.check("a refused commit still counts as unsaved",
+                 ASK in screen(app.run(path("f9b.bwx"), bad_date + [C_S, C_Q])), True)
+
+    # A multi-field dialog is left alone: confirming a half-filled Column Add
+    # to get it onto disk would create a column nobody asked for.
+    def col_form_save(keys):
+        target = path("f9c.bwx")
+        out = screen(app.run(target, MENU_COL_ADD + keys))
+        return (out, [c["name"] for c in read_save(target)["views"][0]["columns"]])
+
+    form_out, form_cols = col_form_save([C_S, C_Q])
+    checks.check("Ctrl+S does not confirm a half-filled Column Add", form_cols, [])
+    checks.check("and the file is still unsaved, so quit asks", ASK in form_out, True)
+
     total = checks.passed + len(checks.failed)
     print("\n%d/%d passed" % (checks.passed, total))
     if checks.failed:

@@ -117,6 +117,14 @@ stays pinned to a known state of the code.
 | F8 / F9 / F10 | View Manager / Category Manager / Menu |
 | Ctrl+S / Ctrl+Q | Save file / quit |
 
+Saving accepts what you are typing first, so `Ctrl+S` partway through an item,
+a cell value, a rename or a category you are creating in a picker writes the
+text on screen rather than the value it replaced. What it will not do is
+finish a dialog you have not: a half-filled Column Add stays open and
+uncreated. The file is then not fully on disk, so it stays marked modified and
+`Ctrl+Q` still asks. The same holds for a value it cannot accept — an
+unparseable date keeps you in the field, and that counts as unsaved.
+
 ### Alt commands (View screen)
 
 Bare `o`/`O` create an item; Alt lifts the same verb to the structure holding
