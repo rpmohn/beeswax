@@ -4336,6 +4336,16 @@ impl App {
         self.apply_section_sort(sec_idx);
     }
 
+    /// Sort every section in the view. One push_undo for the lot, so a single
+    /// undo puts the whole view back; sorting section by section would leave
+    /// the user pressing u once per section to get there.
+    pub fn sec_sort_all(&mut self) {
+        self.push_undo();
+        for sec_idx in 0..self.view.sections.len() {
+            self.apply_section_sort(sec_idx);
+        }
+    }
+
     pub fn item_remove(&mut self) {
         let (s, i) = match self.cursor {
             CursorPos::Item { section, item } => (section, item),

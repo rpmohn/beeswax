@@ -425,7 +425,10 @@ fn handle_view_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             KeyCode::Char('l') | KeyCode::Right => app.col_quick_add(ColPos::Right),
             KeyCode::Char('j') | KeyCode::Down  => app.sec_quick_add(SectionInsert::Below),
             KeyCode::Char('k') | KeyCode::Up    => app.sec_quick_add(SectionInsert::Above),
-            KeyCode::Char('s') => app.sec_sort_now(),
+            // No Alt+s.  Sorting a section is a verb acting on the thing
+            // under the cursor, which is the bare-key layer; Alt is for
+            // adding structure.  It is bare s now, and S for every section.
+            //
             // No Alt+F4.  It called item_remove directly -- the same thing x
             // and Delete do, but with the confirmation skipped -- and it was
             // documented nowhere.  Removing from a section asks; discarding
@@ -554,6 +557,10 @@ fn handle_view_normal_vi(app: &mut App, ch: char) {
         // the same verb, as O is of o and N of n.  It asks first, and
         // item_discard pushes undo.
         'X' => app.item_open_confirm_discard(),
+        // Sort this section now, or every section.  Sections set to sort on
+        // demand do nothing until one of these.
+        's' => app.sec_sort_now(),
+        'S' => app.sec_sort_all(),
         'n' => app.search_next(),
         'N' => app.search_prev(),
         '?' => app.search_open_backward(),

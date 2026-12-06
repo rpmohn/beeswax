@@ -110,6 +110,7 @@ current revision tracks.
 | O | New item above the cursor |
 | x or Delete | Main column — remove item from the section's category (on a section head: remove the section). Data column — clear the item's value for that column (on the column head: remove the column) |
 | X or Shift+Delete | Discard item from all categories permanently |
+| s / S | Sort this section now / every section |
 | u or Ctrl+Z | Undo |
 | Ctrl+R or Ctrl+Y | Redo |
 | F3 | Assign categories (main column) / pick value (data column) |
@@ -137,7 +138,6 @@ the items. Alt plus a direction adds on that side, Ctrl plus a direction moves.
 | Alt+j / Alt+k or Alt+↓ / Alt+↑ | New section below / above |
 | Alt+h / Alt+l or Alt+← / Alt+→ | New column to the left / right |
 | Ctrl+h / Ctrl+l or Ctrl+← / Ctrl+→ | Move the current column left / right, across the main section |
-| Alt+s | Sort current section now |
 
 All four are quick adds: a category picker opens, and the section or column
 appears as soon as you choose a category — no Insert, Width, Position or

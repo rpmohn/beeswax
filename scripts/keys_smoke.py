@@ -766,6 +766,48 @@ def main():
     # reaches the app or not.  Alt+F10 is the same spelling on a live binding:
     # it puts the Category Manager into Move mode, whose F-key row is a lone
     # "Done" under F10.
+    # Sorting a section is a verb on the thing under the cursor, so it moved
+    # off Alt onto bare s, with S for every section.
+    #
+    # The fixture is built by hand because the obvious way to get a second
+    # section does not separate them: category 3, Entry, is stamped on every
+    # item as it is created, so a section on Entry holds the whole file and s
+    # looks exactly like S. These two sit on Initial Section (6) and Done (5)
+    # and share no items. A section sorts on demand only when primary_on is
+    # set and sort_new is NoAutoSort, so the fixture sets both.
+    def two_sections(keys):
+        target = path("sort.bwx")
+        data = fixtures.base()
+        view = data["views"][0]
+        second = json.loads(json.dumps(view["sections"][0]))
+        second.update(id=data["next_id"], name="Done", cat_id=5)
+        view["sections"].append(second)
+        for sec in view["sections"]:
+            sec["primary_on"] = "ItemText"
+            sec["sort_new"]   = "NoAutoSort"
+        nid = data["next_id"] + 1
+        data["items"] = []
+        for text, cat in [("CCC", 6), ("AAA", 6), ("FFF", 5), ("DDD", 5)]:
+            data["items"].append({"id": nid, "text": text, "values": {str(cat): ""},
+                                  "cond_cats": [], "note": "", "note_file": ""})
+            nid += 1
+        data["next_id"] = nid
+        view["cursor_section"], view["cursor_item"] = 0, 0
+        write_save(target, data)
+        app.run(target, keys, keep=True)
+        return [i["text"] for i in read_save(target)["items"]]
+
+    UNSORTED = ["CCC", "AAA", "FFF", "DDD"]
+
+    checks.check("on demand, nothing sorts by itself", two_sections([]), UNSORTED)
+    checks.check("s sorts the section under the cursor, and only that one",
+                 two_sections(["s"]), ["AAA", "CCC", "FFF", "DDD"])
+    checks.check("S sorts every section",
+                 two_sections(["S"]), ["AAA", "CCC", "DDD", "FFF"])
+    checks.check("Alt+s no longer sorts anything", two_sections([alt("s")]), UNSORTED)
+    # One push_undo for the lot, so a single u puts the whole view back.
+    checks.check("S is one undo step", two_sections(["S", "u"]), UNSORTED)
+
     # Shift+Delete had no vi twin, which is backwards: the conventional keys
     # are meant to be the redundant set. X is the larger version of x, as O is
     # of o. Both ask, and item_discard pushes undo.
