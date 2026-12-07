@@ -114,6 +114,13 @@ current revision tracks.
 | z Enter / z- | Scroll so the cursor is at the top / bottom |
 | Ctrl+PgUp / Ctrl+PgDn | Cycle to the previous / next view |
 
+Shift+Enter needs a terminal that speaks the Kitty keyboard protocol. A plain
+terminal has no encoding for it: Enter is a single byte, `\r`, with nowhere to
+put a modifier, so Shift+Enter arrives as a plain Enter and the cursor moves
+*down*. It is the only binding in the app with this problem — Shift+Home,
+Shift+End, Shift+Tab and Shift+Delete all travel as escape sequences that carry
+the modifier. `k` and ↑ always move up.
+
 ### View screen — searching
 
 | Key | Action |
@@ -191,6 +198,12 @@ Add, Section Select, and the sort and filter dialogs — takes the same keys:
 | / | Search within the list |
 | i / o / x / u | Rename / create / delete / undo, where the list supports it |
 | Enter / Esc | Confirm / cancel |
+
+Enter means *confirm* in a dialog or a picker, where there is something to
+confirm. On the two full screens in that list there is not, so Enter moves
+instead: in the Category Manager Enter and Shift+Enter go down and up, the same
+as on the View screen, and in the View Manager Enter switches to the selected
+view.
 
 Where a field offers a fixed list of options — the Column Add dialog's
 Position, Section Add's Insert, the format and date fields in Column
@@ -342,7 +355,8 @@ to this screen:
 | `>>` or Ctrl+l or Ctrl+→ | Demote one level |
 | `<<` or Ctrl+h or Ctrl+← | Promote one level |
 | Ctrl+j / Ctrl+k or Ctrl+↓ / Ctrl+↑ | Move the category down / up among its siblings |
-| Enter or F2 or `i` | Rename the current category |
+| F2 or `i` | Rename the current category |
+| Enter / Shift+Enter | Move down / up, the same as on the View screen |
 | Menu > Category > Move | Enter move mode |
 | Delete or `x` | Delete the current category |
 | F6 | Category properties |

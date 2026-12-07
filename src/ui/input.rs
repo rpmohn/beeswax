@@ -795,7 +795,13 @@ fn handle_catmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Home     => app.cat_cursor_home(),
         KeyCode::End      => app.cat_cursor_end(),
         KeyCode::Insert   => app.cat_begin_create(CatInsert::Below),
-        KeyCode::F(2) | KeyCode::Enter => app.cat_begin_edit(),
+        // Enter moves here, as it does on the View screen: it is the
+        // conventional twin of j/k, and that layer promises a non-vi way to do
+        // everything.  It renamed until this commit, which cost the pair and
+        // bought nothing -- F2 and i already rename.
+        KeyCode::Enter if modifiers.contains(KeyModifiers::SHIFT) => app.cat_cursor_up(),
+        KeyCode::Enter    => app.cat_cursor_down(),
+        KeyCode::F(2)     => app.cat_begin_edit(),
         KeyCode::F(5)   => app.open_note(),
         KeyCode::F(6)   => app.cat_open_props(),
         KeyCode::Esc | KeyCode::F(9) => app.toggle_catmgr(),

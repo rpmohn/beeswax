@@ -49,6 +49,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENTER = "\r"
 ESC = "\x1b"
 TAB = "\t"
+F2 = "\x1b[12~"
 F3 = "\x1b[13~"
 F6 = "\x1b[17~"
 INS = "\x1b[2~"
@@ -68,6 +69,12 @@ def alt(ch):
 def csi_u(code, mods):
     """A key in the enhanced (Kitty) encoding. mods = 1 + shift(1) + alt(2) + ctrl(4)."""
     return "\x1b[%d;%du" % (code, mods)
+
+
+# Shift+Enter is the one binding in the app a plain terminal cannot send: it has
+# no encoding for it, so Shift+Enter and Enter are both "\r" and the modifier is
+# lost. Every check that uses it has to run enhanced.
+S_ENTER = csi_u(13, 2)
 
 
 class Beeswax:
@@ -417,9 +424,9 @@ def main():
     THREE = (["o"] + list("AAA") + [ENTER] + ["o"] + list("BBB") + [ENTER]
              + ["o"] + list("CCC") + [ENTER])
 
-    def cursor_after(keys):
+    def cursor_after(keys, enhanced=False):
         target = path("above.bwx")
-        app.run(target, THREE + keys)
+        app.run(target, THREE + keys, enhanced=enhanced)
         view = read_save(target)["views"][0]
         return (view["cursor_section"], view["cursor_item"])
 
@@ -441,6 +448,37 @@ def main():
                  ["AAA", "NEW", "BBB", "CCC"])
     checks.check("O then text leaves the cursor on the new item",
                  cursor_after(["k", "O"] + list("NEW") + [ENTER]), (0, 1))
+
+    # Enter is layer 2's twin of j, so it moves wherever there is nothing to
+    # confirm. It renamed in the Category Manager until 2c29f2c, which cost the
+    # pair and bought nothing: F2 and i already rename.
+    checks.section("Enter and Shift+Enter move, where nothing needs confirming")
+
+    BASE = ["MAIN", "  Entry", "  When", "  Done", "  Initial Section"]
+    # gg puts the cursor on MAIN, so Enter twice reaches When and three js reach
+    # Done. Renaming after the move is what proves where the move landed -- a
+    # cursor read would not survive the save.
+    checks.check("CatMgr: Enter does not rename",
+                 cats([F9] + GG + [ENTER, "Q", ENTER]), BASE)
+    checks.check("CatMgr: Enter moves down",
+                 cats([F9] + GG + [ENTER, ENTER, F2, "Q", ENTER])[2], "  QWhen")
+    checks.check("CatMgr: Shift+Enter moves up",
+                 cats([F9] + GG + ["j", "j", "j", S_ENTER, F2, "Q", ENTER],
+                      enhanced=True)[2], "  QWhen")
+    # Without the Shift+Enter the rename lands a row lower, so the check above
+    # is measuring the move and not just the rename.
+    checks.check("CatMgr: and one row lower without it",
+                 cats([F9] + GG + ["j", "j", "j", F2, "Q", ENTER],
+                      enhanced=True)[3], "  QDone")
+    checks.check("CatMgr: F2 still renames",
+                 cats([F9] + GG + ["j", F2, "Q", ENTER])[1], "  QEntry")
+    checks.check("CatMgr: i still renames",
+                 cats([F9] + GG + ["j", "i", "Q", ENTER])[1], "  QEntry")
+    # The View screen always behaved; the binding is just unreachable in a plain
+    # terminal, so only an enhanced run can guard it.
+    checks.check("View: Enter moves down", cursor_after(["k", ENTER]), (0, 2))
+    checks.check("View: Shift+Enter moves up",
+                 cursor_after(["k", S_ENTER], enhanced=True), (0, 0))
 
     # The column-head picker is the Choices overlay on the Column Add form. It
     # carries the affordances the retired quick-add picker had: search, inline
@@ -895,7 +933,6 @@ def main():
 
     checks.section("Save commits a pending edit")
 
-    F2  = "\x1b[12~"
     C_S, C_Q = "\x13", "\x11"
 
     def mid_edit_text(keys):
