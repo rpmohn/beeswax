@@ -20,7 +20,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
-\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 15d9661}
+\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 940d5c4}
 \fancyfoot[R]{\scriptsize \thepage}
 
 \newcommand{\key}[1]{\texttt{#1}}
@@ -122,7 +122,7 @@ check has been made.
 \hline
 \textbf{Key} & \textbf{Action} & \textbf{Reading}\\\hline\hline
 \key{Shift+Home/End}        & Previous / next section head & reverse\\\hline
-\key{Shift+Enter}           & Cursor up                    & reverse\\\hline
+\key{Shift+Enter}           & Cursor up --- View screen, and the Category Manager since 940d5c4 & reverse\\\hline
 \key{Shift+Tab} / \key{BackTab} & Previous field / column  & reverse\\\hline
 \key{Shift+Delete}          & Discard item (confirmed)     & \textbf{more drastic}\\\hline
 \end{tabular}
@@ -135,6 +135,16 @@ since 7056cb4 cleared the last stray off Alt it is one of two. The rule reaches
 the bare keys as well: \texttt{shift\_char()} folds SHIFT
 into the character, giving \key{o}/\key{O}, \key{n}/\key{N} and, since 4d8502a,
 \key{x}/\key{X} --- the capital being the larger version of the same verb.
+
+\key{Shift+Enter} is the one binding in the app a plain terminal cannot send.
+\key{Enter} is a single byte with nowhere to put a modifier, so without the
+Kitty keyboard protocol \key{Shift+Enter} arrives as a plain \key{Enter} and
+moves \textit{down} --- the opposite of what it means. The other five travel as
+escape sequences that carry the modifier and are unaffected:
+\key{Shift+Delete} still opens the discard dialog rather than the remove one.
+The enhancement flags are pushed only when
+\texttt{supports\_keyboard\_enhancement()} says yes
+(\texttt{src/main.rs:116}), so which it is belongs to the terminal.
 
 \sect{Shift+Ctrl, Ctrl+Alt, Shift+Alt --- none}
 
@@ -157,6 +167,11 @@ Shift+Tab, and it is handled both ways.
 \texttt{line\_edit} first and returns \texttt{Handled}, so a letter reaches
 navigation only when no field claimed it.
 
+Layer 2 had one hole until 940d5c4: the Category Manager's \key{Enter} renamed
+rather than moved, and \key{Shift+Enter} renamed with it, the arm having no
+SHIFT guard. The View Manager keeps \key{Enter} as select --- the same shape,
+but nothing else there switches view.
+
 \sect{Findings for review}
 A fixed finding is removed rather than struck through, so this list is what is
 still open. The numbers shift between revisions as a result --- cite one together
@@ -166,6 +181,17 @@ with the revision named in the footer.
 No binding uses two modifiers. Ctrl carries five jobs and Alt one, so this is
 the only empty space left on the keyboard --- worth knowing before anything
 else is crowded onto Ctrl.
+
+\vspace{4pt}\hrule height 0.4pt
+
+\finding{F2}{\key{Shift+Enter} needs the Kitty keyboard protocol}
+A plain terminal has no encoding for it, so the binding is unreachable and
+\key{Enter}'s meaning is what arrives. Not a defect in the app --- the handler
+is right and runs right under CSI-u --- but it is the one documented binding a
+reader may be unable to use, and the only place a modifier silently does
+something other than what this document says. \texttt{README.md} and
+\texttt{KEYS.tex} say so next to the binding as of 940d5c4. Open against the
+terminal.
 
 \vspace{18pt}\hrule
 \vspace{6pt}
