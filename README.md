@@ -60,11 +60,30 @@ everywhere as well, so nothing requires the vi bindings.
 
 The modifiers divide up as follows. Unprefixed keys are vi verbs and motions
 acting on the item under the cursor. **Shift** gives the reverse or the larger
-version of the unshifted key. **Ctrl** is for whole-file and whole-view
-commands, and for moving a piece of structure: a column across the view, a
-category through the tree. **Alt** adds structure around the items — a section
-or a column. Structural editing follows VimOutliner, which leaves it
-to plain vim: `o`/`O` to make a sibling, `>>`/`<<` to change its level.
+version of the unshifted key. **Alt** adds structure around the items — a
+section or a column. Structural editing follows VimOutliner, which leaves it to
+plain vim: `o`/`O` to make a sibling, `>>`/`<<` to change its level.
+
+**Ctrl** is the one that does not reduce to a sentence. It carries five jobs:
+
+| Job | Keys |
+|---|---|
+| Whole-file commands | `Ctrl+S` save, `Ctrl+Q` quit — the only two keys no dialog can refuse |
+| Whole-view commands | `Ctrl+Z` undo, `Ctrl+Y` / `Ctrl+R` redo, `Ctrl+PgUp` / `Ctrl+PgDn` to cycle views |
+| Move the structure, not the cursor | Ctrl plus a direction: a column across the view, a category through the tree, a section or a view up and down the list that holds it (View Properties, the View Manager) |
+| A coarser step than the bare key | `Ctrl+F` / `Ctrl+B` by the screenful, `Ctrl+Home` / `Ctrl+End` to the ends of the view, and in the calendar a month or a year where the bare key gives a day or a week |
+| The text-field editor | `Ctrl+U` / `Ctrl+K` / `Ctrl+Y` / `Ctrl+A` / `Ctrl+E` and `Ctrl+←` / `Ctrl+→`, in every field that takes text |
+
+Two of those beeswax chose: acting on more than the item under the cursor, and
+moving a piece of structure. The rest are conventions a terminal user already
+has in their fingers — vi's paging, the usual `Ctrl+Home`/`Ctrl+End`, emacs'
+line editing — kept because breaking them would cost more than the tidiness is
+worth. The calendar's month and year steps are the one place Ctrl means
+something only beeswax defines.
+
+Where a Ctrl chord would collide, the narrower meaning wins: `Ctrl+Y` is a yank
+inside a text field and redo outside one, and `Ctrl+E` is end-of-line in a field
+rather than anything to do with the view.
 
 [KEYS.pdf](KEYS.pdf) is the same material condensed for printing — every
 binding in the app, in two pages. It is built from [KEYS.tex](KEYS.tex) with
