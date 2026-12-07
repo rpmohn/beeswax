@@ -20,7 +20,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
-\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 07c19ff}
+\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 445b8d2}
 \fancyfoot[R]{\scriptsize \thepage}
 
 \newcommand{\key}[1]{\texttt{#1}}
@@ -52,7 +52,7 @@ global key at all.}
 \hline
 \textbf{Job} & \textbf{Keys} & \textbf{Where}\\\hline\hline
 Emacs line editing & \key{Ctrl+U/K/Y/A/E}, \key{Ctrl+\textleftarrow/\textrightarrow} word-wise & Any live text field. \textbf{Five separate copies:} \texttt{line\_edit}, item search bar, \texttt{handle\_view\_input}, \texttt{handle\_item\_props}, \texttt{handle\_customize\_hex}\\\hline
-Global verbs & \key{Ctrl+Z} undo, \key{Ctrl+Y}/\key{Ctrl+R} redo, \key{Ctrl+PgUp/PgDn} cycle view --- \textbf{plus \key{Ctrl+S} save and \key{Ctrl+Q} quit} & \texttt{handle\_event}. The four verbs are gated on \texttt{!app.is\_editing()}; the whole-file pair is not, and goes through \texttt{save\_requested}\\\hline
+Screen verbs & \key{Ctrl+Z} undo, \key{Ctrl+Y}/\key{Ctrl+R} redo, \key{Ctrl+PgUp/PgDn} cycle view --- \textbf{plus \key{Ctrl+S} save and \key{Ctrl+Q} quit} & \texttt{handle\_event}. The four verbs sit \textit{last} in the chain and are gated on \texttt{!app.is\_editing()}; the whole-file pair sits first and is gated on nothing\\\hline
 Structural move & \key{Ctrl+h/l} move column; \key{Ctrl+h/l} promote/demote; \key{Ctrl+k/j} reorder & View, CatMgr, View Manager, View Properties Sections\\\hline
 Paging & \key{Ctrl+f/b} & View screen, \texttt{handle\_vi\_list}\\\hline
 Calendar steps & \key{Ctrl+h/l} a month, \key{Ctrl+k/j} a year, arrows as twins & \texttt{cal\_step\_for}\\\hline
@@ -73,12 +73,17 @@ Jump to ends & \key{Ctrl+Home/End} & View screen only\\\hline
 \end{tabular}
 
 \sub{Precedence: two keys outrank everything}
-\key{Ctrl+Q} and \key{Ctrl+S} (\texttt{input.rs:123--133}) are the only
+\key{Ctrl+Q} and \key{Ctrl+S} (\texttt{input.rs:139--146}) are the only
 bindings handled \textit{before} every dialog dispatch and before every
-\texttt{is\_editing()} gate. Everything else in the Global row is gated; these two
-are not, and they are the app's two whole-file commands. \texttt{save\_requested} is what
-makes that safe: it commits a pending edit before writing, and refuses to mark
-the file clean if one had to be left out.
+\texttt{is\_editing()} gate --- the app's two whole-file commands, and the only
+two a dialog cannot refuse. \texttt{save\_requested} is what makes that safe: it
+commits a pending edit before writing, and refuses to mark the file clean if one
+had to be left out.
+
+Undo, redo and view cycling sit at the \textit{other} end, below every dialog
+and just above the screen dispatch, so an open modal swallows them by not
+matching them. They used to sit mid-chain, which left the three branches below
+them unable to refuse: 445b8d2 has the two bugs that came of it.
 
 \sect{Alt+ --- one job, no strays}
 
@@ -168,16 +173,6 @@ times.
 No binding uses two modifiers. If Ctrl is overloaded (F1), this is where the
 room is.
 
-\vspace{4pt}\hrule height 0.4pt
-
-\finding{F4}{A dialog cannot stop a global Ctrl chord reaching past it}
-The general form of the shadowing 8533f85 worked around. The block at
-\texttt{input.rs:292} sits above every dialog dispatch, so with a calendar open
-\key{Ctrl+PgDn} still cycles the view \textit{behind} the modal, and \key{Ctrl+Z}
-and \key{Ctrl+Y} reach it from inside every dialog in the app. A modal should be
-able to refuse a chord. Fixing it means the block consulting what is open before
-it acts --- the surgery the calendar's fix avoided, but only for
-the one dialog that stopped asking.
 \vspace{18pt}\hrule
 \vspace{6pt}
 {\footnotesize Notes:}
