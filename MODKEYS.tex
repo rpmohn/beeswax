@@ -20,7 +20,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
-\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 445b8d2}
+\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at c9e6cda}
 \fancyfoot[R]{\scriptsize \thepage}
 
 \newcommand{\key}[1]{\texttt{#1}}
@@ -51,7 +51,7 @@ global key at all.}
 \begin{tabular}{|L{3.0cm}|L{4.3cm}|L{5.6cm}|}
 \hline
 \textbf{Job} & \textbf{Keys} & \textbf{Where}\\\hline\hline
-Emacs line editing & \key{Ctrl+U/K/Y/A/E}, \key{Ctrl+\textleftarrow/\textrightarrow} word-wise & Any live text field. \textbf{Five separate copies:} \texttt{line\_edit}, item search bar, \texttt{handle\_view\_input}, \texttt{handle\_item\_props}, \texttt{handle\_customize\_hex}\\\hline
+Emacs line editing & \key{Ctrl+U/K/Y/A/E}, \key{Ctrl+\textleftarrow/\textrightarrow} word-wise & Any live text field. One editor, \texttt{line\_edit}, reached through \texttt{edit\_text\_field} by all thirteen single-line fields. Item text is the exception: it wraps, so \texttt{handle\_view\_input} keeps its own \key{Home/End/Ctrl+A/Ctrl+E}\\\hline
 Screen verbs & \key{Ctrl+Z} undo, \key{Ctrl+Y}/\key{Ctrl+R} redo, \key{Ctrl+PgUp/PgDn} cycle view --- \textbf{plus \key{Ctrl+S} save and \key{Ctrl+Q} quit} & \texttt{handle\_event}. The four verbs sit \textit{last} in the chain and are gated on \texttt{!app.is\_editing()}; the whole-file pair sits first and is gated on nothing\\\hline
 Structural move & \key{Ctrl+h/l} move column; \key{Ctrl+h/l} promote/demote; \key{Ctrl+k/j} reorder & View, CatMgr, View Manager, View Properties Sections\\\hline
 Paging & \key{Ctrl+f/b} & View screen, \texttt{handle\_vi\_list}\\\hline
@@ -162,14 +162,7 @@ gives it, and a user can hold that in their head.
 
 \vspace{4pt}\hrule height 0.4pt
 
-\finding{F2}{Emacs line editing is duplicated five times}
-\texttt{line\_edit} exists to be shared, yet four handlers carry their own copy
-of the \key{Ctrl+U/K/Y/A/E} block. Any fix or addition has to be made five
-times.
-
-\vspace{4pt}\hrule height 0.4pt
-
-\finding{F3}{Combined modifiers are entirely unused}
+\finding{F2}{Combined modifiers are entirely unused}
 No binding uses two modifiers. If Ctrl is overloaded (F1), this is where the
 room is.
 
