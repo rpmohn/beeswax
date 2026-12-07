@@ -4021,78 +4021,6 @@ impl App {
         }
     }
 
-    pub fn item_props_text_input_char(&mut self, ch: char) {
-        if let Mode::ItemProps { edit_buf: Some((buf, cur, scroll)), .. } = &mut self.mode {
-            let byte_pos: usize = buf.char_indices().nth(*cur).map(|(i,_)| i).unwrap_or(buf.len());
-            buf.insert(byte_pos, ch);
-            *cur += 1;
-            *scroll = (*cur).saturating_sub(40);
-        }
-    }
-
-    pub fn item_props_text_backspace(&mut self) {
-        if let Mode::ItemProps { edit_buf: Some((buf, cur, scroll)), .. } = &mut self.mode {
-            if *cur > 0 {
-                *cur -= 1;
-                let byte_pos = buf.char_indices().nth(*cur).map(|(i,_)| i).unwrap_or(buf.len());
-                buf.remove(byte_pos);
-                *scroll = (*scroll).min(*cur);
-            }
-        }
-    }
-
-    pub fn item_props_text_delete(&mut self) {
-        if let Mode::ItemProps { edit_buf: Some((buf, cur, _)), .. } = &mut self.mode {
-            let len = buf.chars().count();
-            if *cur < len {
-                let byte_pos = buf.char_indices().nth(*cur).map(|(i,_)| i).unwrap_or(buf.len());
-                buf.remove(byte_pos);
-            }
-        }
-    }
-
-    pub fn item_props_text_cursor_left(&mut self) {
-        if let Mode::ItemProps { edit_buf: Some((_, cur, scroll)), .. } = &mut self.mode {
-            if *cur > 0 {
-                *cur -= 1;
-                *scroll = (*scroll).min(*cur);
-            }
-        }
-    }
-
-    pub fn item_props_text_cursor_right(&mut self) {
-        if let Mode::ItemProps { edit_buf: Some((buf, cur, scroll)), .. } = &mut self.mode {
-            if *cur < buf.chars().count() {
-                *cur += 1;
-                *scroll = (*cur).saturating_sub(40);
-            }
-        }
-    }
-
-    pub fn item_props_text_word_left(&mut self) {
-        let (buf, cur) = match &self.mode {
-            Mode::ItemProps { edit_buf: Some((b, c, _)), .. } => (b.clone(), *c),
-            _ => return,
-        };
-        let new_cur = buf_word_left(&buf, cur);
-        if let Mode::ItemProps { edit_buf: Some((_, cur, scroll)), .. } = &mut self.mode {
-            *cur = new_cur;
-            *scroll = (*scroll).min(new_cur);
-        }
-    }
-
-    pub fn item_props_text_word_right(&mut self) {
-        let (buf, cur) = match &self.mode {
-            Mode::ItemProps { edit_buf: Some((b, c, _)), .. } => (b.clone(), *c),
-            _ => return,
-        };
-        let new_cur = buf_word_right(&buf, cur);
-        if let Mode::ItemProps { edit_buf: Some((_, cur, scroll)), .. } = &mut self.mode {
-            *cur = new_cur;
-            *scroll = new_cur.saturating_sub(40);
-        }
-    }
-
     /// Build sorted assigned-category list: (cat_id, name, kind, stored_value).
     pub fn item_props_assigned(&self, gi: usize) -> Vec<(usize, String, CategoryKind, String)> {
         let flat = flatten_cats(&self.categories);
@@ -5317,52 +5245,6 @@ impl App {
     pub fn search_open_backward(&mut self) {
         if !matches!(self.mode, Mode::Normal) { return; }
         self.item_search = Some((String::new(), 0, false));
-    }
-
-    /// Insert a character at the cursor position and advance the cursor.
-    pub fn search_char(&mut self, ch: char) {
-        if let Some((buf, cur, _)) = &mut self.item_search {
-            let byte = char_to_byte(buf, *cur);
-            buf.insert(byte, ch);
-            *cur += 1;
-        }
-    }
-
-    /// Remove the character before the cursor.
-    pub fn search_backspace(&mut self) {
-        if let Some((buf, cur, _)) = &mut self.item_search {
-            if *cur > 0 {
-                *cur -= 1;
-                let byte = char_to_byte(buf, *cur);
-                buf.remove(byte);
-            }
-        }
-    }
-
-    pub fn search_cursor_left(&mut self) {
-        if let Some((_, cur, _)) = &mut self.item_search {
-            if *cur > 0 { *cur -= 1; }
-        }
-    }
-
-    pub fn search_cursor_right(&mut self) {
-        if let Some((buf, cur, _)) = &mut self.item_search {
-            if *cur < buf.chars().count() { *cur += 1; }
-        }
-    }
-
-    pub fn search_word_left(&mut self) {
-        if let Some((buf, cur, _)) = &self.item_search {
-            let new_cur = buf_word_left(buf, *cur);
-            if let Some((_, cur, _)) = &mut self.item_search { *cur = new_cur; }
-        }
-    }
-
-    pub fn search_word_right(&mut self) {
-        if let Some((buf, cur, _)) = &self.item_search {
-            let new_cur = buf_word_right(buf, *cur);
-            if let Some((_, cur, _)) = &mut self.item_search { *cur = new_cur; }
-        }
     }
 
     /// Cancel the search without moving the cursor.
@@ -9749,32 +9631,6 @@ impl App {
         }
     }
 
-    pub fn customize_hex_backspace(&mut self) {
-        let Some(ref mut st) = self.customize_state else { return };
-        if let CustomizeSubMode::EditHex { ref mut buf, ref mut char_cur, .. } = st.sub_mode {
-            if *char_cur > 0 {
-                *char_cur -= 1;
-                let byte_pos = char_to_byte(buf, *char_cur);
-                buf.remove(byte_pos);
-            }
-        }
-    }
-
-    pub fn customize_hex_left(&mut self) {
-        let Some(ref mut st) = self.customize_state else { return };
-        if let CustomizeSubMode::EditHex { ref mut char_cur, .. } = st.sub_mode {
-            if *char_cur > 0 { *char_cur -= 1; }
-        }
-    }
-
-    pub fn customize_hex_right(&mut self) {
-        let Some(ref mut st) = self.customize_state else { return };
-        if let CustomizeSubMode::EditHex { ref buf, ref mut char_cur, .. } = st.sub_mode {
-            let len = buf.chars().count();
-            if *char_cur < len { *char_cur += 1; }
-        }
-    }
-
     pub fn customize_hex_confirm(&mut self) {
         let Some(ref st) = self.customize_state else { return };
         let (field_idx, new_val) = if let CustomizeSubMode::EditHex { field_idx, ref buf, .. } = st.sub_mode {
@@ -9882,127 +9738,10 @@ impl App {
 
     // ── Mode::ItemProps text editing ──────────────────────────────────────────
 
-    pub fn item_props_text_ctrl_u(&mut self) {
-        let (new_buf, killed, new_cur) = if let Mode::ItemProps { edit_buf: Some((buf, cur, _)), .. } = &self.mode {
-            kb_kill_to_start(buf, *cur)
-        } else { return };
-        self.kill_buffer = killed;
-        if let Mode::ItemProps { edit_buf: Some((buf, cur, scroll)), .. } = &mut self.mode {
-            *buf = new_buf; *cur = new_cur; *scroll = 0;
-        }
-    }
-
-    pub fn item_props_text_ctrl_k(&mut self) {
-        let (new_buf, killed, new_cur) = if let Mode::ItemProps { edit_buf: Some((buf, cur, _)), .. } = &self.mode {
-            kb_kill_to_end(buf, *cur)
-        } else { return };
-        self.kill_buffer = killed;
-        if let Mode::ItemProps { edit_buf: Some((buf, cur, _)), .. } = &mut self.mode {
-            *buf = new_buf; *cur = new_cur;
-        }
-    }
-
-    pub fn item_props_text_ctrl_y(&mut self) {
-        let kill = self.kill_buffer.clone();
-        let (new_buf, new_cur) = if let Mode::ItemProps { edit_buf: Some((buf, cur, _)), .. } = &self.mode {
-            kb_yank(buf, *cur, &kill)
-        } else { return };
-        if let Mode::ItemProps { edit_buf: Some((buf, cur, scroll)), .. } = &mut self.mode {
-            *buf = new_buf; *cur = new_cur; *scroll = new_cur.saturating_sub(40);
-        }
-    }
-
-    pub fn item_props_text_ctrl_a(&mut self) {
-        if let Mode::ItemProps { edit_buf: Some((_, cur, scroll)), .. } = &mut self.mode {
-            *cur = 0; *scroll = 0;
-        }
-    }
-
-    pub fn item_props_text_ctrl_e(&mut self) {
-        let len = if let Mode::ItemProps { edit_buf: Some((buf, _, _)), .. } = &self.mode {
-            buf.chars().count()
-        } else { return };
-        if let Mode::ItemProps { edit_buf: Some((_, cur, scroll)), .. } = &mut self.mode {
-            *cur = len; *scroll = len.saturating_sub(40);
-        }
-    }
-
     // ── CustomizeSubMode::EditHex ─────────────────────────────────────────────
-
-    pub fn customize_hex_ctrl_u(&mut self) {
-        let (new_buf, killed, new_cur) = if let Some(CustomizeState {
-            sub_mode: CustomizeSubMode::EditHex { buf, char_cur, .. }, .. }) = &self.customize_state
-        { kb_kill_to_start(buf, *char_cur) } else { return };
-        self.kill_buffer = killed;
-        if let Some(CustomizeState { sub_mode: CustomizeSubMode::EditHex { buf, char_cur, .. }, .. })
-            = &mut self.customize_state { *buf = new_buf; *char_cur = new_cur; }
-    }
-
-    pub fn customize_hex_ctrl_k(&mut self) {
-        let (new_buf, killed, new_cur) = if let Some(CustomizeState {
-            sub_mode: CustomizeSubMode::EditHex { buf, char_cur, .. }, .. }) = &self.customize_state
-        { kb_kill_to_end(buf, *char_cur) } else { return };
-        self.kill_buffer = killed;
-        if let Some(CustomizeState { sub_mode: CustomizeSubMode::EditHex { buf, char_cur, .. }, .. })
-            = &mut self.customize_state { *buf = new_buf; *char_cur = new_cur; }
-    }
-
-    pub fn customize_hex_ctrl_y(&mut self) {
-        let kill = self.kill_buffer.clone();
-        let (new_buf, new_cur) = if let Some(CustomizeState {
-            sub_mode: CustomizeSubMode::EditHex { buf, char_cur, .. }, .. }) = &self.customize_state
-        { kb_yank(buf, *char_cur, &kill) } else { return };
-        if let Some(CustomizeState { sub_mode: CustomizeSubMode::EditHex { buf, char_cur, .. }, .. })
-            = &mut self.customize_state { *buf = new_buf; *char_cur = new_cur; }
-    }
-
-    pub fn customize_hex_ctrl_a(&mut self) {
-        if let Some(CustomizeState { sub_mode: CustomizeSubMode::EditHex { char_cur, .. }, .. })
-            = &mut self.customize_state { *char_cur = 0; }
-    }
-
-    pub fn customize_hex_ctrl_e(&mut self) {
-        let len = if let Some(CustomizeState { sub_mode: CustomizeSubMode::EditHex { buf, .. }, .. })
-            = &self.customize_state { buf.chars().count() } else { return };
-        if let Some(CustomizeState { sub_mode: CustomizeSubMode::EditHex { char_cur, .. }, .. })
-            = &mut self.customize_state { *char_cur = len; }
-    }
 
     // ── item_search ───────────────────────────────────────────────────────────
 
-    pub fn search_ctrl_u(&mut self) {
-        let Some((buf, cur, fwd)) = &self.item_search else { return };
-        let (new_buf, killed, new_cur) = kb_kill_to_start(buf, *cur);
-        let fwd = *fwd;
-        self.kill_buffer = killed;
-        self.item_search = Some((new_buf, new_cur, fwd));
-    }
-
-    pub fn search_ctrl_k(&mut self) {
-        let Some((buf, cur, fwd)) = &self.item_search else { return };
-        let (new_buf, killed, new_cur) = kb_kill_to_end(buf, *cur);
-        let fwd = *fwd;
-        self.kill_buffer = killed;
-        self.item_search = Some((new_buf, new_cur, fwd));
-    }
-
-    pub fn search_ctrl_y(&mut self) {
-        let Some((buf, cur, fwd)) = &self.item_search else { return };
-        let kill = self.kill_buffer.clone();
-        let fwd = *fwd;
-        let (new_buf, new_cur) = kb_yank(buf, *cur, &kill);
-        self.item_search = Some((new_buf, new_cur, fwd));
-    }
-
-    pub fn search_ctrl_a(&mut self) {
-        if let Some((_, cur, _)) = &mut self.item_search { *cur = 0; }
-    }
-
-    pub fn search_ctrl_e(&mut self) {
-        if let Some((buf, cur, _)) = &mut self.item_search {
-            *cur = buf.chars().count();
-        }
-    }
 }
 
 // ── Customize helper functions ────────────────────────────────────────────────

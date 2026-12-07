@@ -1021,6 +1021,64 @@ def main():
     checks.check("and Ctrl+Z cannot make it rename another view",
                  props_through_undo([C_Z]), ["Initial View", "View3"])
 
+    # Three handlers used to hand-write the Ctrl+U/K/Y/A/E table instead of
+    # going through line_edit, and had drifted: the search bar's Char arm had
+    # no Ctrl/Alt guard, so any unclaimed chord typed its letter, and it had no
+    # Delete arm at all. The hex editor was missing Delete and word motion.
+    # All three resolve a TextField now and share the one editor.
+    checks.section("One text editor, not four")
+
+    C_A, C_W, C_Y = "\x01", "\x17", "\x19"
+    C_LEFT, LEFT = "\x1b[1;5D", "\x1b[D"
+    MENU_CUSTOMIZE = [F10] + [RGT]*5 + [ENTER, ENTER]
+
+    def search_bar(keys):
+        target = path("search.bwx")
+        out = app.run(target, ["o"] + list("hello world") + [ENTER, "/"] + keys)
+        for line in screen(out).split("\n"):
+            if line.strip().startswith("/:"):
+                return line.strip()
+        return ""
+
+    checks.check("a letter types into the search bar",
+                 search_bar(list("abcw")), "/: abcw")
+    checks.check("Ctrl+W does not", search_bar(list("abc") + [C_W]), "/: abc")
+    checks.check("Delete works there now",
+                 search_bar(list("abc") + [LEFT, DEL]), "/: ab")
+    checks.check("and Backspace still takes the other side",
+                 search_bar(list("abc") + [LEFT, "\x7f"]), "/: ac")
+
+    # F2 on a colour field opens the hex editor over the existing value with the
+    # cursor at the end, so typing appends and the whole buffer -- '#' included
+    # -- is what the keys act on.
+    def hex_field(keys):
+        target = path("hex.bwx")
+        out = app.run(target, MENU_CUSTOMIZE + ["j", F2] + keys)
+        for line in screen(out).split("\n"):
+            if "view_bg" in line:
+                return line.split(":")[1].split()[0]
+        return ""
+
+    checks.check("typing appends in the hex editor",
+                 hex_field(list("ff0000")), "#282828ff0000")
+    checks.check("Delete works there now",
+                 hex_field(list("ff0000") + [LEFT, DEL]), "#282828ff000")
+    checks.check("and Ctrl+Left is word motion, not one char",
+                 hex_field(list("ff0000") + [C_LEFT, DEL]), "282828ff0000")
+
+    # edit_text_field takes the kill ring out of App to hold it alongside a
+    # field that borrows App, and puts it back unconditionally. If it ever put
+    # it back only on Handled, a cancelled edit would swallow the ring.
+    def kill_ring(keys):
+        target = path("kill.bwx")
+        app.run(target, ["o"] + list("hello") + [C_A, C_K, ESC, "o"] + keys + [ENTER])
+        return [item["text"] for item in read_save(target)["items"]]
+
+    checks.check("the kill ring survives a cancelled edit",
+                 kill_ring([C_Y]), ["hello"])
+    checks.check("and nothing arrives without the yank",
+                 kill_ring(list("x")), ["x"])
+
     total = checks.passed + len(checks.failed)
     print("\n%d/%d passed" % (checks.passed, total))
     if checks.failed:

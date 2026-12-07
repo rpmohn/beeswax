@@ -113,6 +113,64 @@ fn line_edit(
     LineEditResult::Handled
 }
 
+/// A live single-line text field: its buffer, its cursor, and the optional
+/// horizontal scroll that has to be reset when the text changes.
+struct TextField<'a> {
+    buf:    &'a mut String,
+    cursor: &'a mut usize,
+    scroll: Option<&'a mut usize>,
+}
+
+impl<'a> TextField<'a> {
+    fn new(buf: &'a mut String, cursor: &'a mut usize) -> Self {
+        TextField { buf, cursor, scroll: None }
+    }
+
+    fn with_scroll(buf: &'a mut String, cursor: &'a mut usize, scroll: &'a mut usize) -> Self {
+        TextField { buf, cursor, scroll: Some(scroll) }
+    }
+}
+
+/// Picks out whichever field of a dialog is currently taking text, or `None`
+/// when none is. Which field that is depends on the dialog, so each writes its
+/// own; what happens to the field afterwards does not, which is the point.
+type FieldResolver = for<'a> fn(&'a mut App) -> Option<TextField<'a>>;
+
+/// Run `line_edit` over the field `resolve` picks out.
+///
+/// This is the half of text editing that is the same everywhere. It used to be
+/// written out at each call site -- clone the buffer and cursor out of the
+/// mode, clone the kill ring, call line_edit, then match the mode a second time
+/// to write all three back -- which came to 253 lines across ten sites, and
+/// three more handlers avoided the ritual by hand-writing the key table
+/// instead and drifted away from it.
+///
+/// The kill ring is taken rather than borrowed because the field borrows `app`
+/// and the ring is another of its fields; taking it is what lets both be held
+/// at once, and it goes back unconditionally so a cancelled edit cannot lose
+/// it.
+fn edit_text_field(app: &mut App, code: KeyCode, modifiers: KeyModifiers,
+                   resolve: FieldResolver) -> LineEditResult {
+    let mut kill = std::mem::take(&mut app.kill_buffer);
+    let result = match resolve(app) {
+        Some(field) => {
+            let r = line_edit(code, modifiers, field.buf, field.cursor, &mut kill);
+            if r == LineEditResult::Handled {
+                if let Some(scroll) = field.scroll { *scroll = 0; }
+            }
+            r
+        }
+        None => LineEditResult::Unhandled,
+    };
+    app.kill_buffer = kill;
+    result
+}
+
+fn item_search_field(app: &mut App) -> Option<TextField<'_>> {
+    let (buf, cursor, _forward) = app.item_search.as_mut()?;
+    Some(TextField::new(buf, cursor))
+}
+
 pub fn handle_event(app: &mut App, event: Event) {
     let Event::Key(KeyEvent { code, modifiers, kind, .. }) = event else { return };
 
@@ -219,27 +277,9 @@ pub fn handle_event(app: &mut App, event: Event) {
 
     // Item search bar takes priority when active
     if app.item_search.is_some() {
-        if modifiers.contains(KeyModifiers::CONTROL) {
-            match code {
-                KeyCode::Char('u') | KeyCode::Char('U') => { app.search_ctrl_u(); return; }
-                KeyCode::Char('k') | KeyCode::Char('K') => { app.search_ctrl_k(); return; }
-                KeyCode::Char('y') | KeyCode::Char('Y') => { app.search_ctrl_y(); return; }
-                KeyCode::Char('a') | KeyCode::Char('A') => { app.search_ctrl_a(); return; }
-                KeyCode::Char('e') | KeyCode::Char('E') => { app.search_ctrl_e(); return; }
-                KeyCode::Left                           => { app.search_word_left();  return; }
-                KeyCode::Right                          => { app.search_word_right(); return; }
-                _ => {}
-            }
-        }
-        match code {
-            KeyCode::Enter     => app.search_confirm(),
-            KeyCode::Esc       => app.search_cancel(),
-            KeyCode::Backspace => app.search_backspace(),
-            KeyCode::Left      => app.search_cursor_left(),
-            KeyCode::Right     => app.search_cursor_right(),
-            KeyCode::Home      => app.search_ctrl_a(),
-            KeyCode::End       => app.search_ctrl_e(),
-            KeyCode::Char(ch)  => app.search_char(ch),
+        match edit_text_field(app, code, modifiers, item_search_field) {
+            LineEditResult::Confirm => app.search_confirm(),
+            LineEditResult::Cancel  => app.search_cancel(),
             _ => {}
         }
         return;
@@ -592,6 +632,16 @@ fn handle_view_normal_vi(app: &mut App, ch: char) {
     }
 }
 
+/// Item text, and the only text editor in the app that is not single-line.
+///
+/// Deliberately not folded into `line_edit`. Item text wraps, so Home, End,
+/// `Ctrl+A` and `Ctrl+E` are *visual-line* operations here -- `edit_cursor_end`
+/// walks `wrap_lines_for_nav` to find the end of the displayed line and only
+/// falls back to the end of the buffer when wrapping is off. `line_edit`'s
+/// `Ctrl+E` is `*cursor = buf.chars().count()`. Sharing them would change what
+/// those four keys do while editing an item, which is a regression, not a
+/// cleanup. What it does share is the kill ring, through the same `kb_*`
+/// primitives every other field uses.
 fn handle_view_input(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     if modifiers.contains(KeyModifiers::CONTROL) {
         match code {
@@ -767,43 +817,26 @@ fn handle_catmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     }
 }
 
+/// None for the boolean and Note fields, which take no text.
+fn cat_props_field(app: &mut App) -> Option<TextField<'_>> {
+    let CatMode::Props { active_field, name_buf, name_cur, short_name_buf, short_name_cur,
+                         also_match_buf, also_match_cur, note_file_buf, note_file_cur, .. }
+        = &mut app.cat_state.mode else { return None };
+    Some(match active_field {
+        CatPropsField::Name      => TextField::new(name_buf,       name_cur),
+        CatPropsField::ShortName => TextField::new(short_name_buf, short_name_cur),
+        CatPropsField::AlsoMatch => TextField::new(also_match_buf, also_match_cur),
+        CatPropsField::NoteFile  => TextField::new(note_file_buf,  note_file_cur),
+        _ => return None,
+    })
+}
+
 fn handle_catmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
-    // Extract active text-field buf/cursor (None for boolean / Note fields).
-    let text_state = match &app.cat_state.mode {
-        CatMode::Props { active_field, name_buf, name_cur, short_name_buf, short_name_cur,
-                         also_match_buf, also_match_cur, note_file_buf, note_file_cur, .. } =>
-            match active_field {
-                CatPropsField::Name      => Some((name_buf.clone(),       *name_cur)),
-                CatPropsField::ShortName => Some((short_name_buf.clone(), *short_name_cur)),
-                CatPropsField::AlsoMatch => Some((also_match_buf.clone(), *also_match_cur)),
-                CatPropsField::NoteFile  => Some((note_file_buf.clone(),  *note_file_cur)),
-                _ => None,
-            },
-        _ => return,
-    };
-    if let Some((mut buf, mut cursor)) = text_state {
-        let mut kill = app.kill_buffer.clone();
-        match line_edit(code, modifiers, &mut buf, &mut cursor, &mut kill) {
-            LineEditResult::Confirm => { app.cat_props_confirm(); return; }
-            LineEditResult::Cancel  => { app.cat_props_cancel();  return; }
-            LineEditResult::Handled => {
-                if let CatMode::Props { active_field, name_buf, name_cur, short_name_buf, short_name_cur,
-                                        also_match_buf, also_match_cur, note_file_buf, note_file_cur, .. }
-                    = &mut app.cat_state.mode
-                {
-                    match active_field {
-                        CatPropsField::Name      => { *name_buf = buf;       *name_cur = cursor; }
-                        CatPropsField::ShortName => { *short_name_buf = buf; *short_name_cur = cursor; }
-                        CatPropsField::AlsoMatch => { *also_match_buf = buf; *also_match_cur = cursor; }
-                        CatPropsField::NoteFile  => { *note_file_buf = buf;  *note_file_cur = cursor; }
-                        _ => {}
-                    }
-                }
-                app.kill_buffer = kill;
-                return;
-            }
-            LineEditResult::Unhandled => {}
-        }
+    match edit_text_field(app, code, modifiers, cat_props_field) {
+        LineEditResult::Confirm   => { app.cat_props_confirm(); return; }
+        LineEditResult::Cancel    => { app.cat_props_cancel();  return; }
+        LineEditResult::Handled   => return,
+        LineEditResult::Unhandled => {}
     }
     // Navigation and non-text field keys (also handles Tab/Up/Down for text fields via Unhandled fall-through).
     match code {
@@ -833,25 +866,20 @@ fn handle_menu(app: &mut App, key: BareKey) {
     }
 }
 
-fn handle_catmgr_input(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
-    let (mut buf, mut cursor) = match &app.cat_state.mode {
-        CatMode::Edit   { buffer, cursor }     => (buffer.clone(), *cursor),
-        CatMode::Create { buffer, cursor, .. } => (buffer.clone(), *cursor),
-        _ => return,
-    };
-    let mut kill = app.kill_buffer.clone();
-    match line_edit(code, modifiers, &mut buf, &mut cursor, &mut kill) {
-        LineEditResult::Confirm   => { app.cat_confirm(); return; }
-        LineEditResult::Cancel    => { app.cat_cancel();  return; }
-        LineEditResult::Unhandled => return,
-        LineEditResult::Handled   => {}
-    }
+fn catmgr_input_field(app: &mut App) -> Option<TextField<'_>> {
     match &mut app.cat_state.mode {
-        CatMode::Edit   { buffer, cursor: c }     => { *buffer = buf; *c = cursor; }
-        CatMode::Create { buffer, cursor: c, .. } => { *buffer = buf; *c = cursor; }
+        CatMode::Edit   { buffer, cursor }     => Some(TextField::new(buffer, cursor)),
+        CatMode::Create { buffer, cursor, .. } => Some(TextField::new(buffer, cursor)),
+        _ => None,
+    }
+}
+
+fn handle_catmgr_input(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
+    match edit_text_field(app, code, modifiers, catmgr_input_field) {
+        LineEditResult::Confirm => app.cat_confirm(),
+        LineEditResult::Cancel  => app.cat_cancel(),
         _ => {}
     }
-    app.kill_buffer = kill;
 }
 
 fn handle_catmgr_move(app: &mut App, key: BareKey) {
@@ -870,6 +898,13 @@ fn handle_catmgr_move(app: &mut App, key: BareKey) {
 
 // ── Column form handler ───────────────────────────────────────────────────────
 
+fn col_form_width_field(app: &mut App) -> Option<TextField<'_>> {
+    match &mut app.col_mode {
+        ColMode::Form { width_buf, width_cur, .. } => Some(TextField::new(width_buf, width_cur)),
+        _ => None,
+    }
+}
+
 fn handle_col_form(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     let width_active = matches!(&app.col_mode, ColMode::Form { active_field: ColFormField::Width, .. });
     // A letter is not text in a digits-only field, so j / k skip the width
@@ -885,21 +920,10 @@ fn handle_col_form(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         {
             return;
         }
-        let (mut buf, mut cursor) = match &app.col_mode {
-            ColMode::Form { width_buf, width_cur, .. } => (width_buf.clone(), *width_cur),
-            _ => return,
-        };
-        let mut kill = app.kill_buffer.clone();
-        match line_edit(code, modifiers, &mut buf, &mut cursor, &mut kill) {
+        match edit_text_field(app, code, modifiers, col_form_width_field) {
             LineEditResult::Confirm   => { app.col_form_confirm(); return; }
             LineEditResult::Cancel    => { app.col_form_cancel();  return; }
-            LineEditResult::Handled   => {
-                if let ColMode::Form { width_buf, width_cur, .. } = &mut app.col_mode {
-                    *width_buf = buf; *width_cur = cursor;
-                }
-                app.kill_buffer = kill;
-                return;
-            }
+            LineEditResult::Handled   => return,
             LineEditResult::Unhandled => {}
         }
     }
@@ -1004,50 +1028,43 @@ fn handle_col_choices(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 
 // ── Column Properties handler ─────────────────────────────────────────────────
 
+/// None for every field but Head and Width, which are the two that take text.
+fn col_props_field(app: &mut App) -> Option<TextField<'_>> {
+    let ColMode::Props { active_field, head_buf, head_cur, width_buf, width_cur, .. }
+        = &mut app.col_mode else { return None };
+    Some(match active_field {
+        PropsField::Head  => TextField::new(head_buf,  head_cur),
+        PropsField::Width => TextField::new(width_buf, width_cur),
+        _ => return None,
+    })
+}
+
 fn handle_col_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
-    // Extract the active text-field buf/cursor, if the active field is Head or Width.
-    let text_state = match &app.col_mode {
-        ColMode::Props { active_field, head_buf, head_cur, width_buf, width_cur, .. } =>
-            match active_field {
-                PropsField::Head  => Some((false, head_buf.clone(),  *head_cur)),
-                PropsField::Width => Some((true,  width_buf.clone(), *width_cur)),
-                _ => None,
-            },
+    let active = match &app.col_mode {
+        ColMode::Props { active_field, .. } => *active_field,
         _ => return,
     };
+    let bare = !modifiers.contains(KeyModifiers::CONTROL)
+            && !modifiers.contains(KeyModifiers::ALT);
     // A letter is not text in the digits-only Width field, so j / k leave the
     // editor alone and reach the field navigation at the end.  h / l stay out
     // of this: on Width they would move the text cursor, not a field.
-    let text_state = match text_state {
-        Some((true, _, _)) if matches!(code, KeyCode::Char('j') | KeyCode::Char('k'))
-            && !modifiers.contains(KeyModifiers::CONTROL)
-            && !modifiers.contains(KeyModifiers::ALT) => None,
-        other => other,
+    let on_text = match active {
+        PropsField::Head  => true,
+        PropsField::Width => !(bare && matches!(code, KeyCode::Char('j') | KeyCode::Char('k'))),
+        _ => false,
     };
-    if let Some((digits_only, mut buf, mut cursor)) = text_state {
+    if on_text {
         // Width field only accepts ASCII digits; non-digit printable keys are no-ops.
-        if digits_only
-            && matches!(code, KeyCode::Char(ch) if !ch.is_ascii_digit())
-            && !modifiers.contains(KeyModifiers::CONTROL)
-            && !modifiers.contains(KeyModifiers::ALT)
+        if active == PropsField::Width
+            && bare && matches!(code, KeyCode::Char(ch) if !ch.is_ascii_digit())
         {
             return;
         }
-        let mut kill = app.kill_buffer.clone();
-        match line_edit(code, modifiers, &mut buf, &mut cursor, &mut kill) {
-            LineEditResult::Confirm => { app.col_props_confirm(); return; }
-            LineEditResult::Cancel  => { app.col_props_cancel();  return; }
-            LineEditResult::Handled => {
-                if let ColMode::Props { active_field, head_buf, head_cur, width_buf, width_cur, .. } = &mut app.col_mode {
-                    match active_field {
-                        PropsField::Head  => { *head_buf  = buf; *head_cur  = cursor; }
-                        PropsField::Width => { *width_buf = buf; *width_cur = cursor; }
-                        _ => {}
-                    }
-                }
-                app.kill_buffer = kill;
-                return;
-            }
+        match edit_text_field(app, code, modifiers, col_props_field) {
+            LineEditResult::Confirm   => { app.col_props_confirm(); return; }
+            LineEditResult::Cancel    => { app.col_props_cancel();  return; }
+            LineEditResult::Handled   => return,
             LineEditResult::Unhandled => {}
         }
     }
@@ -1221,33 +1238,20 @@ fn handle_col_set_time(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 
 // ── Item Properties modal handler ────────────────────────────────────────────
 
+/// The only field in the app that carries a horizontal scroll, which has to go
+/// back to zero whenever the text changes.
+fn item_props_text_field(app: &mut App) -> Option<TextField<'_>> {
+    let Mode::ItemProps { edit_buf: Some((buf, cursor, scroll)), .. } = &mut app.mode
+        else { return None };
+    Some(TextField::with_scroll(buf, cursor, scroll))
+}
+
 fn handle_item_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
-    // When in-place text editing is active, route to text-edit sub-handler.
-    let editing = matches!(&app.mode, Mode::ItemProps { edit_buf: Some(_), .. });
-    if editing {
-        if modifiers.contains(KeyModifiers::CONTROL) {
-            match code {
-                KeyCode::Char('u') | KeyCode::Char('U') => { app.item_props_text_ctrl_u(); return; }
-                KeyCode::Char('k') | KeyCode::Char('K') => { app.item_props_text_ctrl_k(); return; }
-                KeyCode::Char('y') | KeyCode::Char('Y') => { app.item_props_text_ctrl_y(); return; }
-                KeyCode::Char('a') | KeyCode::Char('A') => { app.item_props_text_ctrl_a(); return; }
-                KeyCode::Char('e') | KeyCode::Char('E') => { app.item_props_text_ctrl_e(); return; }
-                KeyCode::Left                           => { app.item_props_text_word_left();  return; }
-                KeyCode::Right                          => { app.item_props_text_word_right(); return; }
-                _ => {}
-            }
-        }
-        match code {
-            KeyCode::Enter                  => app.item_props_text_confirm(),
-            KeyCode::Esc                    => app.item_props_cancel(),
-            KeyCode::Left                   => app.item_props_text_cursor_left(),
-            KeyCode::Right                  => app.item_props_text_cursor_right(),
-            KeyCode::Home                   => app.item_props_text_ctrl_a(),
-            KeyCode::End                    => app.item_props_text_ctrl_e(),
-            KeyCode::Backspace              => app.item_props_text_backspace(),
-            KeyCode::Delete                 => app.item_props_text_delete(),
-            KeyCode::Char(ch) if !modifiers.contains(KeyModifiers::CONTROL)
-                              && !modifiers.contains(KeyModifiers::ALT) => app.item_props_text_input_char(ch),
+    // In-place text editing takes the key before the dialog's navigation.
+    if matches!(&app.mode, Mode::ItemProps { edit_buf: Some(_), .. }) {
+        match edit_text_field(app, code, modifiers, item_props_text_field) {
+            LineEditResult::Confirm => app.item_props_text_confirm(),
+            LineEditResult::Cancel  => app.item_props_cancel(),
             _ => {}
         }
         return;
@@ -1580,22 +1584,19 @@ fn handle_vmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     }
 }
 
+fn vmgr_rename_field(app: &mut App) -> Option<TextField<'_>> {
+    match &mut app.vmgr_state.mode {
+        ViewMgrMode::Rename { buffer, cursor } => Some(TextField::new(buffer, cursor)),
+        _ => None,
+    }
+}
+
 fn handle_vmgr_rename(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
-    let (mut buf, mut cursor) = match &app.vmgr_state.mode {
-        ViewMgrMode::Rename { buffer, cursor } => (buffer.clone(), *cursor),
-        _ => return,
-    };
-    let mut kill = app.kill_buffer.clone();
-    match line_edit(code, modifiers, &mut buf, &mut cursor, &mut kill) {
-        LineEditResult::Confirm   => { app.vmgr_rename_confirm(); return; }
-        LineEditResult::Cancel    => { app.vmgr_rename_cancel();  return; }
-        LineEditResult::Unhandled => return,
-        LineEditResult::Handled   => {}
+    match edit_text_field(app, code, modifiers, vmgr_rename_field) {
+        LineEditResult::Confirm => app.vmgr_rename_confirm(),
+        LineEditResult::Cancel  => app.vmgr_rename_cancel(),
+        _ => {}
     }
-    if let ViewMgrMode::Rename { buffer, cursor: c } = &mut app.vmgr_state.mode {
-        *buffer = buf; *c = cursor;
-    }
-    app.kill_buffer = kill;
 }
 
 fn handle_vmgr_delete(app: &mut App, key: BareKey) {
@@ -1607,25 +1608,24 @@ fn handle_vmgr_delete(app: &mut App, key: BareKey) {
     }
 }
 
+/// Only while the name is actually being edited -- the rest of the time the
+/// dialog's keys are navigation, not text.
+fn vmgr_props_name_field(app: &mut App) -> Option<TextField<'_>> {
+    match &mut app.vmgr_state.mode {
+        ViewMgrMode::Props { name_buf, name_cur, name_editing: true, .. } =>
+            Some(TextField::new(name_buf, name_cur)),
+        _ => None,
+    }
+}
+
 fn handle_vmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     // Name field text editing (when actively editing).
     let name_editing = matches!(&app.vmgr_state.mode, ViewMgrMode::Props { name_editing: true, .. });
     if name_editing {
-        let (mut buf, mut cursor) = match &app.vmgr_state.mode {
-            ViewMgrMode::Props { name_buf, name_cur, .. } => (name_buf.clone(), *name_cur),
-            _ => unreachable!(),
-        };
-        let mut kill = app.kill_buffer.clone();
-        match line_edit(code, modifiers, &mut buf, &mut cursor, &mut kill) {
+        match edit_text_field(app, code, modifiers, vmgr_props_name_field) {
             LineEditResult::Confirm => { app.vmgr_props_confirm(); return; }
             LineEditResult::Cancel  => { app.vmgr_props_cancel();  return; }
-            LineEditResult::Handled => {
-                if let ViewMgrMode::Props { name_buf, name_cur, .. } = &mut app.vmgr_state.mode {
-                    *name_buf = buf; *name_cur = cursor;
-                }
-                app.kill_buffer = kill;
-                return;
-            }
+            LineEditResult::Handled => return,
             LineEditResult::Unhandled => {
                 // Don't let Ctrl keys leak to the section-reorder block below.
                 if modifiers.contains(KeyModifiers::CONTROL) { return; }
@@ -1799,6 +1799,19 @@ fn handle_vmgr_filter_picker(app: &mut App, code: KeyCode, modifiers: KeyModifie
     }
 }
 
+/// Start or End, whichever the dialog is on; the Show and Range fields cycle
+/// fixed options rather than taking text.
+fn vmgr_filter_date_field(app: &mut App) -> Option<TextField<'_>> {
+    let ViewMgrMode::Props { filter_state: FilterState::DateFilter {
+        start_buf, start_cur, end_buf, end_cur, active_field, ..
+    }, .. } = &mut app.vmgr_state.mode else { return None };
+    match active_field {
+        DateFilterField::Start => Some(TextField::new(start_buf, start_cur)),
+        DateFilterField::End   => Some(TextField::new(end_buf,   end_cur)),
+        _ => None,
+    }
+}
+
 fn handle_vmgr_date_filter(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     // Help popup is the outermost layer: any key dismisses it.
     if matches!(&app.vmgr_state.mode,
@@ -1825,33 +1838,10 @@ fn handle_vmgr_date_filter(app: &mut App, code: KeyCode, modifiers: KeyModifiers
         _ => return,
     };
     if matches!(active, DateFilterField::Start | DateFilterField::End) {
-        let (mut buf, mut cursor) = match &app.vmgr_state.mode {
-            ViewMgrMode::Props { filter_state: FilterState::DateFilter {
-                start_buf, start_cur, end_buf, end_cur, active_field, ..
-            }, .. } => if *active_field == DateFilterField::Start {
-                (start_buf.clone(), *start_cur)
-            } else {
-                (end_buf.clone(), *end_cur)
-            },
-            _ => return,
-        };
-        let mut kill = app.kill_buffer.clone();
-        match line_edit(code, modifiers, &mut buf, &mut cursor, &mut kill) {
-            LineEditResult::Confirm => { app.vmgr_filter_date_confirm(); return; }
-            LineEditResult::Cancel  => { app.vmgr_filter_date_cancel();  return; }
-            LineEditResult::Handled => {
-                if let ViewMgrMode::Props { filter_state: FilterState::DateFilter {
-                    start_buf, start_cur, end_buf, end_cur, active_field, ..
-                }, .. } = &mut app.vmgr_state.mode {
-                    if *active_field == DateFilterField::Start {
-                        *start_buf = buf; *start_cur = cursor;
-                    } else {
-                        *end_buf = buf; *end_cur = cursor;
-                    }
-                }
-                app.kill_buffer = kill;
-                return;
-            }
+        match edit_text_field(app, code, modifiers, vmgr_filter_date_field) {
+            LineEditResult::Confirm   => { app.vmgr_filter_date_confirm(); return; }
+            LineEditResult::Cancel    => { app.vmgr_filter_date_cancel();  return; }
+            LineEditResult::Handled   => return,
             LineEditResult::Unhandled => {}
         }
     }
@@ -1946,6 +1936,14 @@ fn handle_sec_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     handle_sec_props_normal(app, code, modifiers);
 }
 
+fn sec_props_head_field(app: &mut App) -> Option<TextField<'_>> {
+    match &mut app.sec_mode {
+        SectionMode::Props { head_buf, head_cur, active_field: SecPropsField::Head, .. } =>
+            Some(TextField::new(head_buf, head_cur)),
+        _ => None,
+    }
+}
+
 fn handle_sec_props_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     let is_head = matches!(
         app.sec_mode,
@@ -1960,21 +1958,10 @@ fn handle_sec_props_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers
         SectionMode::Props { active_field: SecPropsField::Filter, .. }
     );
     if is_head {
-        let (mut buf, mut cursor) = match &app.sec_mode {
-            SectionMode::Props { head_buf, head_cur, .. } => (head_buf.clone(), *head_cur),
-            _ => unreachable!(),
-        };
-        let mut kill = app.kill_buffer.clone();
-        match line_edit(code, modifiers, &mut buf, &mut cursor, &mut kill) {
-            LineEditResult::Confirm => { app.sec_props_confirm(); return; }
-            LineEditResult::Cancel  => { app.sec_props_cancel();  return; }
-            LineEditResult::Handled => {
-                if let SectionMode::Props { head_buf, head_cur, .. } = &mut app.sec_mode {
-                    *head_buf = buf; *head_cur = cursor;
-                }
-                app.kill_buffer = kill;
-                return;
-            }
+        match edit_text_field(app, code, modifiers, sec_props_head_field) {
+            LineEditResult::Confirm   => { app.sec_props_confirm(); return; }
+            LineEditResult::Cancel    => { app.sec_props_cancel();  return; }
+            LineEditResult::Handled   => return,
             LineEditResult::Unhandled => {}
         }
     }
@@ -2011,6 +1998,17 @@ fn handle_sec_filter_picker(app: &mut App, code: KeyCode, modifiers: KeyModifier
     }
 }
 
+fn sec_filter_date_field(app: &mut App) -> Option<TextField<'_>> {
+    let SectionMode::Props { filter_state: FilterState::DateFilter {
+        start_buf, start_cur, end_buf, end_cur, active_field, ..
+    }, .. } = &mut app.sec_mode else { return None };
+    match active_field {
+        DateFilterField::Start => Some(TextField::new(start_buf, start_cur)),
+        DateFilterField::End   => Some(TextField::new(end_buf,   end_cur)),
+        _ => None,
+    }
+}
+
 fn handle_sec_date_filter(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     // Help popup is the outermost layer: any key dismisses it.
     if matches!(&app.sec_mode,
@@ -2036,33 +2034,10 @@ fn handle_sec_date_filter(app: &mut App, code: KeyCode, modifiers: KeyModifiers)
         _ => return,
     };
     if matches!(active, DateFilterField::Start | DateFilterField::End) {
-        let (mut buf, mut cursor) = match &app.sec_mode {
-            SectionMode::Props { filter_state: FilterState::DateFilter {
-                start_buf, start_cur, end_buf, end_cur, active_field, ..
-            }, .. } => if *active_field == DateFilterField::Start {
-                (start_buf.clone(), *start_cur)
-            } else {
-                (end_buf.clone(), *end_cur)
-            },
-            _ => return,
-        };
-        let mut kill = app.kill_buffer.clone();
-        match line_edit(code, modifiers, &mut buf, &mut cursor, &mut kill) {
-            LineEditResult::Confirm => { app.sec_filter_date_confirm(); return; }
-            LineEditResult::Cancel  => { app.sec_filter_date_cancel();  return; }
-            LineEditResult::Handled => {
-                if let SectionMode::Props { filter_state: FilterState::DateFilter {
-                    start_buf, start_cur, end_buf, end_cur, active_field, ..
-                }, .. } = &mut app.sec_mode {
-                    if *active_field == DateFilterField::Start {
-                        *start_buf = buf; *start_cur = cursor;
-                    } else {
-                        *end_buf = buf; *end_cur = cursor;
-                    }
-                }
-                app.kill_buffer = kill;
-                return;
-            }
+        match edit_text_field(app, code, modifiers, sec_filter_date_field) {
+            LineEditResult::Confirm   => { app.sec_filter_date_confirm(); return; }
+            LineEditResult::Cancel    => { app.sec_filter_date_cancel();  return; }
+            LineEditResult::Handled   => return,
             LineEditResult::Unhandled => {}
         }
     }
@@ -2192,28 +2167,27 @@ fn handle_customize_picker(app: &mut App, key: BareKey) {
     }
 }
 
+fn customize_hex_field(app: &mut App) -> Option<TextField<'_>> {
+    let CustomizeSubMode::EditHex { buf, char_cur, .. } = &mut app.customize_state.as_mut()?.sub_mode
+        else { return None };
+    Some(TextField::new(buf, char_cur))
+}
+
 fn handle_customize_hex(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
-    if modifiers.contains(KeyModifiers::CONTROL) {
-        match code {
-            KeyCode::Char('u') | KeyCode::Char('U') => { app.customize_hex_ctrl_u(); return; }
-            KeyCode::Char('k') | KeyCode::Char('K') => { app.customize_hex_ctrl_k(); return; }
-            KeyCode::Char('y') | KeyCode::Char('Y') => { app.customize_hex_ctrl_y(); return; }
-            KeyCode::Char('a') | KeyCode::Char('A') => { app.customize_hex_ctrl_a(); return; }
-            KeyCode::Char('e') | KeyCode::Char('E') => { app.customize_hex_ctrl_e(); return; }
-            _ => {}
-        }
-    }
-    match code {
-        KeyCode::Enter     => app.customize_hex_confirm(),
-        KeyCode::Esc       => app.customize_hex_cancel(),
-        KeyCode::Left      => app.customize_hex_left(),
-        KeyCode::Right     => app.customize_hex_right(),
-        KeyCode::Home      => app.customize_hex_ctrl_a(),
-        KeyCode::End       => app.customize_hex_ctrl_e(),
-        KeyCode::Backspace => app.customize_hex_backspace(),
-        KeyCode::Char(ch) if !modifiers.contains(KeyModifiers::CONTROL)
-                          && !modifiers.contains(KeyModifiers::ALT) => app.customize_hex_char(ch),
+    match edit_text_field(app, code, modifiers, customize_hex_field) {
+        LineEditResult::Confirm => app.customize_hex_confirm(),
+        LineEditResult::Cancel  => app.customize_hex_cancel(),
         _ => {}
+    }
+}
+
+fn file_props_desc_field(app: &mut App) -> Option<TextField<'_>> {
+    match &mut app.save_state {
+        SaveState::FileProps { desc_buf, desc_cursor,
+                               active_field: FilePropsField::Description,
+                               desc_editing: true, .. } =>
+            Some(TextField::new(desc_buf, desc_cursor)),
+        _ => None,
     }
 }
 
@@ -2241,21 +2215,10 @@ fn handle_file_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         SaveState::FileProps { active_field: FilePropsField::Description, desc_editing: true, .. });
 
     if desc_editing {
-        let (mut buf, mut cursor) = match &app.save_state {
-            SaveState::FileProps { desc_buf, desc_cursor, .. } => (desc_buf.clone(), *desc_cursor),
-            _ => unreachable!(),
-        };
-        let mut kill = app.kill_buffer.clone();
-        match line_edit(code, modifiers, &mut buf, &mut cursor, &mut kill) {
-            LineEditResult::Confirm => { app.file_props_confirm(); return; }
-            LineEditResult::Cancel  => { app.file_props_cancel();  return; }
-            LineEditResult::Handled => {
-                if let SaveState::FileProps { desc_buf, desc_cursor, .. } = &mut app.save_state {
-                    *desc_buf = buf; *desc_cursor = cursor;
-                }
-                app.kill_buffer = kill;
-                return;
-            }
+        match edit_text_field(app, code, modifiers, file_props_desc_field) {
+            LineEditResult::Confirm   => { app.file_props_confirm(); return; }
+            LineEditResult::Cancel    => { app.file_props_cancel();  return; }
+            LineEditResult::Handled   => return,
             LineEditResult::Unhandled => {}
         }
     }
