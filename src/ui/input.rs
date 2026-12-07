@@ -299,20 +299,6 @@ pub fn handle_event(app: &mut App, event: Event) {
         return;
     }
 
-    // Undo / Redo — Ctrl+Z / Ctrl+Y (universal); also u / r
-    // Ctrl+Y is only redo when NOT in an editing field (otherwise it yanks).
-    // Ctrl+PgDn/PgUp — cycle through views (universal, not in edit fields).
-    if modifiers.contains(KeyModifiers::CONTROL) {
-        match code {
-            KeyCode::Char('z') if !app.is_editing() => { app.undo(); return; }
-            KeyCode::Char('y') if !app.is_editing() => { app.redo(); return; }
-            KeyCode::Char('r') if !app.is_editing() => { app.redo(); return; }
-            KeyCode::PageDown  if !app.is_editing() => { app.cycle_view_next(); return; }
-            KeyCode::PageUp    if !app.is_editing() => { app.cycle_view_prev(); return; }
-            _ => {}
-        }
-    }
-
     // Utilities Customize dialog takes priority
     if app.customize_state.is_some() {
         handle_customize(app, code, modifiers);
@@ -329,6 +315,31 @@ pub fn handle_event(app: &mut App, event: Event) {
     if matches!(app.screen, AppScreen::ViewMgr) {
         handle_vmgr(app, code, modifiers);
         return;
+    }
+
+    // Undo / Redo — Ctrl+Z / Ctrl+Y / Ctrl+R; also bare u / r.
+    // Ctrl+PgDn/PgUp — cycle through views.
+    //
+    // Last of the chain on purpose.  These five are screen-level commands,
+    // not application-level ones like Ctrl+Q and Ctrl+S, so every dialog
+    // above gets the chord first and swallows it by not matching it.  The
+    // block used to sit higher up, which made the three branches below it
+    // — Customize, View Properties, the View Manager — unable to refuse:
+    // Ctrl+PgDn cycled the view behind an open modal, and Ctrl+Z restored a
+    // snapshot under a dialog whose cursor then meant a different view.
+    //
+    // The is_editing() guards still earn their keep: Mode::Edit and
+    // Mode::Create are dispatched below this, so without them Ctrl+Y would
+    // redo instead of yanking inside the item editor.
+    if modifiers.contains(KeyModifiers::CONTROL) {
+        match code {
+            KeyCode::Char('z') if !app.is_editing() => { app.undo(); return; }
+            KeyCode::Char('y') if !app.is_editing() => { app.redo(); return; }
+            KeyCode::Char('r') if !app.is_editing() => { app.redo(); return; }
+            KeyCode::PageDown  if !app.is_editing() => { app.cycle_view_next(); return; }
+            KeyCode::PageUp    if !app.is_editing() => { app.cycle_view_prev(); return; }
+            _ => {}
+        }
     }
 
     // Determine which handler to call without holding a borrow on app
@@ -1160,8 +1171,9 @@ fn cal_step_for(code: KeyCode, modifiers: KeyModifiers) -> Option<CalStep> {
     //
     // This is the whole table.  PgUp/PgDn and < / > used to spell month and
     // year a second time; one spelling each is enough, and dropping them took
-    // the box's hint line with them.  Ctrl+PgUp/PgDn was never reachable: the
-    // global block above this dispatch claims it for view cycling.
+    // the box's hint line with them.  Ctrl+PgUp/PgDn is not here either: it
+    // cycles views, and every calendar is dispatched ahead of that block, so
+    // an open calendar swallows it rather than cycling the view behind it.
     //
     // Safe in the Date Filter dialogs because this overlay is tested before
     // the Start/End line editor, so a bare letter here is navigation, never

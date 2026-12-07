@@ -971,6 +971,56 @@ def main():
     checks.check("l moves it back", col_move(["h", "l"]), ["Entry", "When"])
     checks.check("Ctrl+h does not move it", col_move([C_H]), ["Entry", "When"])
 
+    # The undo/redo/view-cycle chord block used to sit mid-chain, above the
+    # three branches that dispatch Customize, View Properties and the View
+    # Manager, so those three could not refuse it: Ctrl+PgDn cycled the view
+    # behind an open modal, and Ctrl+Z restored a snapshot under a dialog whose
+    # cursor then named a different view.  It is last in the chain now.  Each
+    # pair carries its own positive half, or a dead binding would pass.
+    checks.section("A dialog refuses a global Ctrl chord")
+
+    C_PGDN, C_Z = "\x1b[6;5~", "\x1a"
+    MENU_CUSTOMIZE = [F10] + [RGT]*5 + [ENTER, ENTER]
+
+    def current_view(keys):
+        target = path("cycle.bwx")
+        fixtures.make(target, views=3)
+        for line in screen(app.run(target, keys, keep=True)).split("\n"):
+            if "View:" in line:
+                return line[line.index("View:"):].split("  ")[0].strip()
+        return ""
+
+    checks.check("Ctrl+PgDn cycles the view", current_view([C_PGDN]), "View: View2")
+    checks.check("View Properties swallows it",
+                 current_view([F8, F6, C_PGDN]), "View: Initial View")
+    checks.check("the View Manager swallows it",
+                 current_view([F8, C_PGDN]), "View: Initial View")
+    checks.check("Customize swallows it",
+                 current_view(MENU_CUSTOMIZE + [C_PGDN]), "View: Initial View")
+
+    def undo_item(keys):
+        target = path("undo.bwx")
+        app.run(target, ["o"] + list("AAA") + [ENTER] + keys)
+        return [i["text"] for i in read_save(target)["items"]]
+
+    checks.check("Ctrl+Z undoes a new item", undo_item([C_Z]), [])
+    checks.check("and the item is there without it", undo_item([]), ["AAA"])
+
+    # The sharp one.  Delete a view, open Properties on another, then undo:
+    # the deleted view comes back, every ordered index after it shifts, and
+    # confirming the dialog wrote its name over whichever view had moved into
+    # the slot -- leaving two views called View3 and none called View2.
+    def props_through_undo(keys):
+        target = path("mistarget.bwx")
+        fixtures.make(target, views=3)
+        app.run(target, [F8, "j", "x", "y", F6] + keys + [ENTER], keep=True)
+        return [v["name"] for v in read_save(target)["views"]]
+
+    checks.check("confirming View Properties renames nothing by itself",
+                 props_through_undo([]), ["Initial View", "View3"])
+    checks.check("and Ctrl+Z cannot make it rename another view",
+                 props_through_undo([C_Z]), ["Initial View", "View3"])
+
     total = checks.passed + len(checks.failed)
     print("\n%d/%d passed" % (checks.passed, total))
     if checks.failed:

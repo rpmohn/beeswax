@@ -210,8 +210,9 @@ sideways is the shorter step in both tiers.
 
 That table is the whole of it. PgUp/PgDn and `<`/`>` used to spell month and
 year a second time; one spelling each is enough, and dropping them took the
-box's hint line with it. Ctrl+PgUp/PgDn was never a calendar key — the global
-view-cycling binding claims it before any dialog sees it.
+box's hint line with it. Ctrl+PgUp/PgDn is not a calendar key either — it
+cycles views, and an open calendar swallows it rather than letting the view
+behind the dialog change underneath you.
 
 The category pickers — the quick adds, and F3 on the Section Add form —
 manage categories in place: `/` searches (F7 / F8 step through the matches), Insert

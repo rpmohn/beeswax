@@ -2746,9 +2746,14 @@ impl App {
         self.sub_row        = snap.sub_row;
         self.next_id        = snap.next_id;
         // Cancel any in-progress UI state so it doesn't reference stale indices.
+        // All of it: a View Properties dialog left open across an undo kept a
+        // cursor that no longer named the same view, and confirming it wrote
+        // the dialog's properties to whichever view had moved into that slot.
         self.mode      = Mode::Normal;
         self.col_mode  = ColMode::Normal;
         self.sec_mode  = SectionMode::Normal;
+        self.vmgr_state.mode = ViewMgrMode::Normal;
+        self.customize_state = None;
         self.screen    = AppScreen::View;
         if self.file_path.is_some() { self.dirty = true; }
     }
