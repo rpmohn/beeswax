@@ -546,11 +546,12 @@ def main():
 
     C_F, C_B = "\x06", "\x02"
 
-    def cat_land(keys, rows):
+    def cat_land(keys, rows, enhanced=False):
         """Where the keys leave the Category Manager cursor, by renaming it."""
         target = path("page_cats.bwx")
         fixtures.cats(target, 40)
-        app.run(target, [F9] + keys + [F2, "Q", ENTER], keep=True, rows=rows)
+        app.run(target, [F9] + keys + [F2, "Q", ENTER], keep=True, rows=rows,
+                enhanced=enhanced)
         hit = [r.strip() for r in flat_categories(read_save(target)["categories"])
                if r.strip().startswith("Q")]
         return hit[0] if hit else "NONE"
@@ -589,6 +590,11 @@ def main():
     checks.check("View: a short window pages less than a tall one",
                  item_cursor(GG + [PGDN], 20) != item_cursor(GG + [PGDN], 40), True)
 
+    # A page is a count of screen rows, and the two only differ where the view
+    # has rows the cursor does not stop on. One section has none; four sections
+    # have three blank lines and four heads. Paging the same distance in both is
+    # what says the count is of rows -- counting cursor stops instead moved a
+    # window plus one row per section break crossed.
     checks.check("View Manager: Ctrl+F goes where PgDn goes",
                  pane([F8, C_F], 20, lambda t: fixtures.make(t, views=25)),
                  pane([F8, PGDN], 20, lambda t: fixtures.make(t, views=25)))
@@ -668,6 +674,33 @@ def main():
                  ip_land(["H"], 20), "(a fixed field)")
     checks.check("Item Props: L is the window, not the last row",
                  ip_land(["L"], 20) != ip_land(["L"], 40), True)
+
+    # Under REPORT_ALL_KEYS_AS_ESCAPE_CODES every key arrives as CSI-u, and a
+    # terminal may report either the base key with a shift modifier (CSI 103;2u
+    # for Shift+g) or, if asked for alternate keys, the shifted codepoint too
+    # (CSI 103:71;2u). beeswax asks for both now, and handle_vi_list folds Shift
+    # itself, so the vi motions work whichever spelling arrives. They did not:
+    # G set the `gg` pending state and H, M and L went unclaimed, which is why
+    # gg was the only one of them that worked.
+    checks.section("Shifted keys under the enhanced protocol")
+
+    def shifted(base, shift_to=None):
+        return "\x1b[%d;2u" % base if shift_to is None else "\x1b[%d:%d;2u" % (base, shift_to)
+
+    for name, base, upper in (("G", 103, 71), ("H", 104, 72), ("M", 109, 77), ("L", 108, 76)):
+        checks.check("CatMgr: %s works when the base key is reported" % name,
+                     cat_land([shifted(base)], 14, enhanced=True), cat_land([name], 14))
+        checks.check("CatMgr: %s works when the shifted key is too" % name,
+                     cat_land([shifted(base, upper)], 14, enhanced=True), cat_land([name], 14))
+
+    # >> and << are Shift+. and Shift+, -- shift_char only folds letters, so the
+    # alternate-key report is what carries these.
+    checks.check(">> demotes when the shifted key is reported",
+                 cats([F9] + GG + ["j", "j", shifted(46, 62), shifted(46, 62)],
+                      enhanced=True)[2], "    When")
+    checks.check("and << puts it back",
+                 cats([F9] + GG + ["j", "j", shifted(46, 62), shifted(44, 60)],
+                      enhanced=True)[2], "  When")
 
     # The column-head picker is the Choices overlay on the Column Add form. It
     # carries the affordances the retired quick-add picker had: search, inline

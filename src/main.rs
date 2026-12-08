@@ -119,7 +119,14 @@ fn main() -> io::Result<()> {
             stdout,
             PushKeyboardEnhancementFlags(
                 KeyboardEnhancementFlags::REPORT_EVENT_TYPES
-                    | KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES,
+                    | KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES
+                    // Without this the terminal reports the *base* key plus a
+                    // shift modifier -- CSI 103;2u for Shift+g -- and every
+                    // shifted binding arrives as its unshifted twin: G, H, M, L,
+                    // ?, {, }, << and >> all stopped working under the enhanced
+                    // protocol.  Asking for the alternate keys makes it send the
+                    // shifted codepoint too, which crossterm then reports.
+                    | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS,
             )
         );
     }

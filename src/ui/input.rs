@@ -703,6 +703,17 @@ struct ListNav<'a> {
 
 fn handle_vi_list(app: &mut App, code: KeyCode, modifiers: KeyModifiers,
                   nav: &ListNav) -> bool {
+    // Fold Shift into the letter, as the View screen and the Category Manager's
+    // own match already do.  This was the one place matching an uppercase letter
+    // with no lowercase twin, and it is the first handler every list key passes
+    // through, so a terminal that reports the base key with a shift modifier --
+    // CSI 103;2u for Shift+g -- turned G into the first half of `gg` and left
+    // H, M and L unclaimed.  main.rs now asks for the shifted key as well, which
+    // fixes it at the source; this makes the handler right on its own either way.
+    let code = match code {
+        KeyCode::Char(ch) => KeyCode::Char(shift_char(ch, modifiers)),
+        other             => other,
+    };
     let pending = app.vi_pending.take();   // always clear stale state
     if let Some('g') = pending {
         if code == KeyCode::Char('g') { (nav.home)(app); return true; }
@@ -710,8 +721,8 @@ fn handle_vi_list(app: &mut App, code: KeyCode, modifiers: KeyModifiers,
     }
     if modifiers.contains(KeyModifiers::CONTROL) {
         match code {
-            KeyCode::Char('f') => { (nav.pgdn)(app); return true; }
-            KeyCode::Char('b') => { (nav.pgup)(app); return true; }
+            KeyCode::Char('f') | KeyCode::Char('F') => { (nav.pgdn)(app); return true; }
+            KeyCode::Char('b') | KeyCode::Char('B') => { (nav.pgup)(app); return true; }
             _ => return false,
         }
     }
