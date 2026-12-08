@@ -258,6 +258,36 @@ class Fixtures:
         write_save(path, data)
         return data
 
+    def sections(self, path, nsec, nitem):
+        """nsec sections, each showing the same nitem items.
+
+        Paging is measured in screen rows, and a view with one section has no
+        rows the cursor does not stop on. The section heads and the blank line
+        between sections are exactly what a page has to count correctly, so a
+        fixture that has them is the only one that can tell the two apart.
+        """
+        data = self.item_base()
+        next_id = data["next_id"]
+        view = data["views"][0]
+        template = view["sections"][0]
+        for i in range(1, nsec):
+            section = json.loads(json.dumps(template))
+            section["id"] = next_id
+            next_id += 1
+            section["name"] = "Section%d" % (i + 1)
+            view["sections"].append(section)
+        out = []
+        for i in range(nitem):
+            item = json.loads(json.dumps(data["items"][0]))
+            item["id"] = next_id
+            next_id += 1
+            item["text"] = "I%02d" % i
+            out.append(item)
+        data["items"] = out
+        data["next_id"] = next_id
+        write_save(path, data)
+        return data
+
     def item_base(self):
         """A save holding one item, as the template for cloning many."""
         if self._item_base is None:
@@ -595,6 +625,35 @@ def main():
     # have three blank lines and four heads. Paging the same distance in both is
     # what says the count is of rows -- counting cursor stops instead moved a
     # window plus one row per section break crossed.
+    # Both fixtures must hold more than two windows of rows, or the cursor
+    # clamps at the end of the view and the two agree for the wrong reason.
+    CHROME, BARE = (8, 10), (1, 100)
+
+    def view_row(keys, rows, shape):
+        """The screen row the keys leave the cursor on, from the fixture's shape.
+
+        Each section is a head, then nitem items, then a blank line, so the head
+        of section s is on row s * (nitem + 2) and its item i is one below that.
+        """
+        nsec, nitem = shape
+        target = path("page_secs.bwx")
+        fixtures.sections(target, nsec, nitem)
+        app.run(target, keys, keep=True, rows=rows)
+        view = read_save(target)["views"][0]
+        sec, item = view["cursor_section"], view["cursor_item"]
+        base = sec * (nitem + 2)
+        return base if item is None else base + 1 + item
+
+    checks.check("View: a page is rows, not cursor stops",
+                 view_row(GG + [PGDN], 20, CHROME), view_row(GG + [PGDN], 20, BARE))
+    checks.check("View: and two pages are two windows of rows",
+                 view_row(GG + [PGDN, PGDN], 30, CHROME),
+                 view_row(GG + [PGDN, PGDN], 30, BARE))
+    checks.check("View: Ctrl+F counts rows the same way",
+                 view_row(GG + [C_F], 20, CHROME), view_row(GG + [PGDN], 20, CHROME))
+    checks.check("View: PgUp retraces PgDn across sections",
+                 view_row(GG + [PGDN, PGDN, PGUP, PGUP], 20, CHROME), 0)
+
     checks.check("View Manager: Ctrl+F goes where PgDn goes",
                  pane([F8, C_F], 20, lambda t: fixtures.make(t, views=25)),
                  pane([F8, PGDN], 20, lambda t: fixtures.make(t, views=25)))

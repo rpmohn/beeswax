@@ -13,7 +13,7 @@ pub enum AppScreen {
     ViewMgr,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CursorPos {
     SectionHead(usize),
     Item { section: usize, item: usize },
@@ -3268,15 +3268,49 @@ impl App {
         self.cursor = new_cursor;
     }
 
-    pub fn cursor_pgup(&mut self) {
+    /// PgUp/PgDn and Ctrl+B/Ctrl+F on the View screen -- one window, measured in
+    /// screen rows.
+    ///
+    /// Counting cursor stops is not the same as counting rows, and this used to
+    /// count stops: `body_height` calls to `cursor_down`. A section head is a row
+    /// and the cursor stops on it, but the blank line between two sections is a
+    /// row it never stops on, and an item whose text wraps or whose columns stack
+    /// is several rows for one stop. So a page travelled a window *plus* whatever
+    /// chrome lay in the way -- on four ten-item sections in a 20-row terminal it
+    /// moved 17 rows for a 16-row body, and two pages moved 34, scrolling content
+    /// past unread.
+    ///
+    /// `line_map` is the renderer's own answer to which row each stop is on, so
+    /// stepping until that row is a window away makes the keys agree with what is
+    /// on screen. Stepping rather than jumping keeps the sort-on-leaving-section
+    /// hook and the sub-row walk inside a tall item, which a direct assignment to
+    /// `self.cursor` would skip.
+    fn cursor_page(&mut self, down: bool) {
+        if !matches!(self.mode, Mode::Normal) { return; }
         let n = self.body_height.get().max(1);
-        for _ in 0..n { self.cursor_up(); }
+        let row = |me: &Self| {
+            let at = me.cursor;
+            me.line_map.borrow().iter()
+                .find(|(pos, _, _)| *pos == at)
+                .map(|(_, first, _)| *first)
+        };
+        let start = match row(self) { Some(r) => r, None => return };
+        loop {
+            let before = (self.cursor, self.sub_row);
+            if down { self.cursor_down(); } else { self.cursor_up(); }
+            if (self.cursor, self.sub_row) == before { return; }   // an end of the view
+            match row(self) {
+                // The first stop a window away, so the overshoot is at most the
+                // height of the item landed on and no row is ever skipped past.
+                Some(r) if down  => if r >= start + n { return; }
+                Some(r)          => if r + n <= start { return; }
+                None             => return,
+            }
+        }
     }
 
-    pub fn cursor_pgdn(&mut self) {
-        let n = self.body_height.get().max(1);
-        for _ in 0..n { self.cursor_down(); }
-    }
+    pub fn cursor_pgup(&mut self) { self.cursor_page(false); }
+    pub fn cursor_pgdn(&mut self) { self.cursor_page(true); }
 
     /// zz / z. — center scroll so the cursor row is in the middle of the body.
     pub fn scroll_center(&mut self) {
