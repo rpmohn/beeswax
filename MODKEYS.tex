@@ -20,7 +20,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
-\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 940d5c4}
+\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 7306960}
 \fancyfoot[R]{\scriptsize \thepage}
 
 \newcommand{\key}[1]{\texttt{#1}}
@@ -54,9 +54,9 @@ global key at all.}
 Emacs line editing & \key{Ctrl+U/K/Y/A/E}, \key{Ctrl+\textleftarrow/\textrightarrow} word-wise & Any live text field. One editor, \texttt{line\_edit}, reached through \texttt{edit\_text\_field} by all thirteen single-line fields. Item text is the exception: it wraps, so \texttt{handle\_view\_input} keeps its own \key{Home/End/Ctrl+A/Ctrl+E}\\\hline
 Screen verbs & \key{Ctrl+Z} undo, \key{Ctrl+Y}/\key{Ctrl+R} redo, \key{Ctrl+PgUp/PgDn} cycle view --- \textbf{plus \key{Ctrl+S} save and \key{Ctrl+Q} quit} & \texttt{handle\_event}. The four verbs sit \textit{last} in the chain and are gated on \texttt{!app.is\_editing()}; the whole-file pair sits first and is gated on nothing\\\hline
 Structural move & \key{Ctrl+h/l} move column; \key{Ctrl+h/l} promote/demote; \key{Ctrl+k/j} reorder & View, CatMgr, View Manager, View Properties Sections\\\hline
-Paging & \key{Ctrl+f/b} & View screen, \texttt{handle\_vi\_list}\\\hline
+Paging & \key{Ctrl+f/b} & The View screen and every scrolling list. One \texttt{ListNav} field with \key{PgDn/PgUp} since 307eef8, and one measured window --- they were separate code until then and had drifted ten rows apart\\\hline
 Calendar steps & \key{Ctrl+h/l} a month, \key{Ctrl+k/j} a year, arrows as twins & \texttt{cal\_step\_for}\\\hline
-Jump to ends & \key{Ctrl+Home/End} & View screen only\\\hline
+Jump to ends & \key{Ctrl+Home/End} & View screen only. All thirteen lists do the same job on \textit{bare} \key{Home/End} --- see F3\\\hline
 \end{tabular}
 
 {\footnotesize Six rows because the code puts them in six places.
@@ -167,6 +167,17 @@ Shift+Tab, and it is handled both ways.
 \texttt{line\_edit} first and returns \texttt{Handled}, so a letter reaches
 navigation only when no field claimed it.
 
+Where the two layers overlap they have to agree, and twice they did not.
+\key{Ctrl+F} paged ten rows while \key{PgDn} beside it paged a measured window,
+on thirteen lists, because the pair was implemented in two places: one in
+\texttt{handle\_vi\_list} and thirteen in the callers' own matches (307eef8).
+And \key{gg}/\key{G} shared one implementation with \key{H}/\key{M}/\key{L} on
+three screens, which cannot be right for both --- in the Category Manager the
+pair was window-relative, so \key{G} could not reach the end of a scrolled
+list, while the View Manager and Item Properties had it list-absolute, so
+\key{H} and \key{L} were twins of \key{gg} and \key{G} (7306960). Both were
+invisible until paging a window at a time made these lists scroll.
+
 Layer 2 had one hole until 940d5c4: the Category Manager's \key{Enter} renamed
 rather than moved, and \key{Shift+Enter} renamed with it, the arm having no
 SHIFT guard. The View Manager keeps \key{Enter} as select --- the same shape,
@@ -192,6 +203,19 @@ reader may be unable to use, and the only place a modifier silently does
 something other than what this document says. \texttt{README.md} and
 \texttt{KEYS.tex} say so next to the binding as of 940d5c4. Open against the
 terminal.
+
+\vspace{4pt}\hrule height 0.4pt
+
+\finding{F3}{One job, \key{Ctrl} on one screen and bare on thirteen}
+\key{Ctrl+Home/End} jumps to the ends of the view. All thirteen scrolling lists
+do that same job on bare \key{Home/End}, and \key{Ctrl+Home} is not bound in any
+of them. The reason is sound: bare \key{Home} on the View screen already means
+``this section's head'', and only the View screen has sections. But a reader
+arriving from a list finds \key{Home} doing something else, and one arriving
+from the View screen finds the \key{Ctrl} unnecessary --- \key{gg}/\key{G} is
+the only spelling that means the same thing on every screen. Recorded, not
+proposed: the choices are to bind \key{Ctrl+Home/End} in the lists as a second
+spelling, or to leave it and let \key{gg}/\key{G} be the portable one.
 
 \vspace{18pt}\hrule
 \vspace{6pt}
