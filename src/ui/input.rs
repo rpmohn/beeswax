@@ -795,9 +795,9 @@ fn handle_catmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         down: &|a| a.cat_cursor_down(), up:   &|a| a.cat_cursor_up(),
         pgdn: &|a| a.cat_cursor_pgdn(), pgup: &|a| a.cat_cursor_pgup(),
         end:  &|a| a.cat_cursor_end(),  home: &|a| a.cat_cursor_home(),
-        top:  &|a| a.cat_cursor_home(),
-        mid:  &|a| a.cat_cursor_middle(),
-        bot:  &|a| a.cat_cursor_end(),
+        top:  &|a| a.cat_cursor_screen_top(),
+        mid:  &|a| a.cat_cursor_screen_mid(),
+        bot:  &|a| a.cat_cursor_screen_bot(),
     }) { return; }
     match code {
         KeyCode::Up       => app.cat_cursor_up(),
@@ -1280,9 +1280,9 @@ fn handle_item_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         down: &|a| a.item_props_cursor_down(), up:   &|a| a.item_props_cursor_up(),
         pgdn: &|a| a.item_props_cursor_pgdn(), pgup: &|a| a.item_props_cursor_pgup(),
         end:  &|a| a.item_props_cursor_end(),  home: &|a| a.item_props_cursor_home(),
-        top:  &|a| a.item_props_cursor_home(),
-        mid:  &|a| a.item_props_cursor_middle(),
-        bot:  &|a| a.item_props_cursor_end(),
+        top:  &|a| a.item_props_cursor_screen_top(),
+        mid:  &|a| a.item_props_cursor_screen_mid(),
+        bot:  &|a| a.item_props_cursor_screen_bot(),
     }) { return; }
     match code {
         KeyCode::Esc                        => app.item_props_cancel(),
@@ -1583,9 +1583,9 @@ fn handle_vmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         down: &|a| a.vmgr_cursor_down(), up:   &|a| a.vmgr_cursor_up(),
         pgdn: &|a| a.vmgr_cursor_pgdn(), pgup: &|a| a.vmgr_cursor_pgup(),
         end:  &|a| a.vmgr_cursor_end(),  home: &|a| a.vmgr_cursor_home(),
-        top:  &|a| a.vmgr_cursor_home(),
-        mid:  &|a| a.vmgr_cursor_middle(),
-        bot:  &|a| a.vmgr_cursor_end(),
+        top:  &|a| a.vmgr_cursor_screen_top(),
+        mid:  &|a| a.vmgr_cursor_screen_mid(),
+        bot:  &|a| a.vmgr_cursor_screen_bot(),
     }) { return; }
     match code {
         KeyCode::Up       => app.vmgr_cursor_up(),

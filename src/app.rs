@@ -4059,22 +4059,47 @@ impl App {
         }
     }
 
+    /// gg, Ctrl+Home -- Item text, the first field.
     pub fn item_props_cursor_home(&mut self) {
         if let Mode::ItemProps { cursor, .. } = &mut self.mode { *cursor = 0; }
     }
-    pub fn item_props_cursor_middle(&mut self) {
-        let (gi, max) = match &self.mode {
-            Mode::ItemProps { gi, .. } => (*gi, self.item_props_max_cursor(*gi)),
-            _ => return,
-        };
-        let _ = gi;
-        if let Mode::ItemProps { cursor, .. } = &mut self.mode { *cursor = max / 2; }
-    }
 
+    /// G, Ctrl+End -- the last assigned category, or Statistics if there are none.
     pub fn item_props_cursor_end(&mut self) {
         let gi = match &self.mode { Mode::ItemProps { gi, .. } => *gi, _ => return };
         let max = self.item_props_max_cursor(gi);
         if let Mode::ItemProps { cursor, .. } = &mut self.mode { *cursor = max; }
+    }
+
+    /// Every cursor position the dialog is showing, in order, for H/M/L. The
+    /// fixed fields are always drawn; the assigned list below them contributes
+    /// whichever slice its scroll offset has brought into view, so once that
+    /// list scrolls the visible set has a gap in it and is not a range.
+    ///
+    /// H/M/L shared the list-absolute home/end until this commit, so they were
+    /// twins of gg and G rather than keys about the window.
+    fn item_props_visible(&self) -> Vec<usize> {
+        let gi = match &self.mode { Mode::ItemProps { gi, .. } => *gi, _ => return Vec::new() };
+        let max    = self.item_props_max_cursor(gi);
+        let fixed  = ITEM_PROPS_FIXED_FIELDS;
+        let list_h = self.list_view.rows().saturating_sub(fixed);
+        let off    = self.list_view.offset();
+        let mut v: Vec<usize> = (0..fixed).filter(|&c| c <= max).collect();
+        v.extend((off..off + list_h).map(|i| fixed + i).filter(|&c| c <= max));
+        v
+    }
+    pub fn item_props_cursor_screen_top(&mut self) {
+        let c = self.item_props_visible().first().copied();
+        if let (Some(c), Mode::ItemProps { cursor, .. }) = (c, &mut self.mode) { *cursor = c; }
+    }
+    pub fn item_props_cursor_screen_mid(&mut self) {
+        let v = self.item_props_visible();
+        let c = v.get(v.len() / 2).copied();
+        if let (Some(c), Mode::ItemProps { cursor, .. }) = (c, &mut self.mode) { *cursor = c; }
+    }
+    pub fn item_props_cursor_screen_bot(&mut self) {
+        let c = self.item_props_visible().last().copied();
+        if let (Some(c), Mode::ItemProps { cursor, .. }) = (c, &mut self.mode) { *cursor = c; }
     }
 
     pub fn item_props_cursor_pgup(&mut self) {
@@ -7051,28 +7076,41 @@ impl App {
         self.cat_state.cursor = (self.cat_state.cursor + page).min(flat.len() - 1);
     }
 
+    /// gg, Ctrl+Home -- the first category, wherever the window happens to be.
     pub fn cat_cursor_home(&mut self) {
         if !matches!(self.cat_state.mode, CatMode::Normal) { return; }
-        let off = self.cat_state.scroll_offset.get();
-        self.cat_state.cursor = off;
+        self.cat_state.cursor = 0;
     }
-    pub fn cat_cursor_middle(&mut self) {
-        if !matches!(self.cat_state.mode, CatMode::Normal) { return; }
-        let flat = flatten_cats(&self.categories);
-        if flat.is_empty() { return; }
-        let off = self.cat_state.scroll_offset.get();
-        let body_h = self.cat_state.body_height.get();
-        let last_vis = (off + body_h).saturating_sub(1).min(flat.len() - 1);
-        self.cat_state.cursor = (off + last_vis) / 2;
-    }
+    /// G, Ctrl+End -- the last category. These two were window-relative until
+    /// this commit, and also served H and L, so once the list scrolled far
+    /// enough neither key could reach an end of it.
     pub fn cat_cursor_end(&mut self) {
         if !matches!(self.cat_state.mode, CatMode::Normal) { return; }
-        let flat = flatten_cats(&self.categories);
-        if flat.is_empty() { return; }
-        let off = self.cat_state.scroll_offset.get();
-        let body_h = self.cat_state.body_height.get();
-        let last_vis = (off + body_h).saturating_sub(1).min(flat.len() - 1);
-        self.cat_state.cursor = last_vis;
+        let len = flatten_cats(&self.categories).len();
+        if len == 0 { return; }
+        self.cat_state.cursor = len - 1;
+    }
+
+    /// The first and last categories on screen, for H/M/L. In Normal mode one
+    /// category is one line, so the renderer's scroll offset is a row index.
+    fn cat_window(&self) -> Option<(usize, usize)> {
+        let len = flatten_cats(&self.categories).len();
+        if len == 0 { return None; }
+        let off    = self.cat_state.scroll_offset.get();
+        let body_h = self.cat_state.body_height.get().max(1);
+        Some((off.min(len - 1), (off + body_h - 1).min(len - 1)))
+    }
+    pub fn cat_cursor_screen_top(&mut self) {
+        if !matches!(self.cat_state.mode, CatMode::Normal) { return; }
+        if let Some((top, _)) = self.cat_window() { self.cat_state.cursor = top; }
+    }
+    pub fn cat_cursor_screen_mid(&mut self) {
+        if !matches!(self.cat_state.mode, CatMode::Normal) { return; }
+        if let Some((top, bot)) = self.cat_window() { self.cat_state.cursor = (top + bot) / 2; }
+    }
+    pub fn cat_cursor_screen_bot(&mut self) {
+        if !matches!(self.cat_state.mode, CatMode::Normal) { return; }
+        if let Some((_, bot)) = self.cat_window() { self.cat_state.cursor = bot; }
     }
 
     // ── CatMgr buffer cursor ──────────────────────────────────────────────────
@@ -8287,16 +8325,34 @@ impl App {
         let count = 1 + self.inactive_views.len();
         if count > 0 { self.vmgr_state.cursor = (self.vmgr_state.cursor + page).min(count - 1); }
     }
+    /// gg, Ctrl+Home -- the first view.
     pub fn vmgr_cursor_home(&mut self) {
         self.vmgr_state.cursor = 0;
     }
-    pub fn vmgr_cursor_middle(&mut self) {
-        let count = 1 + self.inactive_views.len();
-        self.vmgr_state.cursor = count / 2;
-    }
+    /// G, Ctrl+End -- the last view.
     pub fn vmgr_cursor_end(&mut self) {
         let count = 1 + self.inactive_views.len();
-        if count > 0 { self.vmgr_state.cursor = count - 1; }
+        self.vmgr_state.cursor = count - 1;
+    }
+
+    /// The first and last views on screen, for H/M/L. These three shared the
+    /// list-absolute home/end until this commit, which made H and L twins of
+    /// gg and G and left no way to say "the row at the top of the popup".
+    fn vmgr_window(&self) -> (usize, usize) {
+        let count = 1 + self.inactive_views.len();
+        let off   = self.list_view.offset();
+        let rows  = self.list_view.rows();
+        (off.min(count - 1), (off + rows - 1).min(count - 1))
+    }
+    pub fn vmgr_cursor_screen_top(&mut self) {
+        self.vmgr_state.cursor = self.vmgr_window().0;
+    }
+    pub fn vmgr_cursor_screen_mid(&mut self) {
+        let (top, bot) = self.vmgr_window();
+        self.vmgr_state.cursor = (top + bot) / 2;
+    }
+    pub fn vmgr_cursor_screen_bot(&mut self) {
+        self.vmgr_state.cursor = self.vmgr_window().1;
     }
 
     pub fn vmgr_move_up(&mut self) {

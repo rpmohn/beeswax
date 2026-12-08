@@ -596,6 +596,79 @@ def main():
                  pane([alt("l"), C_F], 20, lambda t: fixtures.cats(t, 40)),
                  pane([alt("l"), PGDN], 20, lambda t: fixtures.cats(t, 40)))
 
+    # gg/G and H/M/L were the same two methods on these three screens, which was
+    # invisible while the lists barely scrolled. Now that a page is a window and
+    # they do, the pair has to be two things: gg/G the ends of the list, H/M/L
+    # the ends of what is on screen.
+    checks.section("gg/G are the list; H/M/L are the window")
+
+    def vmgr_land(keys, rows, views=25):
+        """Where the keys leave the View Manager cursor, by renaming that view."""
+        target = path("page_views.bwx")
+        fixtures.make(target, views=views)
+        app.run(target, [F8] + keys + [F2, "Q", ENTER], keep=True, rows=rows)
+        hit = [v["name"] for v in read_save(target)["views"] if v["name"].startswith("Q")]
+        return hit[0] if hit else "NONE"
+
+    def ip_land(keys, rows, n=30):
+        """Which assignment the keys land on, read by deleting it with x.
+
+        The Item Properties cursor runs through four fixed fields and then into
+        the assigned list, so landing on a fixed field deletes nothing -- which
+        is itself the answer for H and gg.
+        """
+        target = path("page_props.bwx")
+        data = fixtures.item_base()
+        next_id = data["next_id"]
+        kids = data["categories"][0]["children"]
+        template = kids[0]
+        for i in range(n):
+            cat = json.loads(json.dumps(template))
+            cat["id"] = next_id
+            next_id += 1
+            cat["name"] = "C%02d" % i
+            cat["kind"] = "Standard"
+            cat["children"] = []
+            kids.append(cat)
+            data["items"][0]["values"][str(cat["id"])] = ""
+        data["next_id"] = next_id
+        write_save(target, data)
+        before = set(data["items"][0]["values"])
+        app.run(target, [F6] + keys + ["x"], keep=True, rows=rows)
+        gone = before - set(read_save(target)["items"][0]["values"])
+        names = {str(c["id"]): c["name"] for c in kids}
+        names["3"] = "Entry"
+        names["6"] = "Initial Section"
+        return ",".join(sorted(names.get(i, i) for i in gone)) or "(a fixed field)"
+
+    # 45 categories: MAIN, Entry, When, Done, Initial Section, C00..C39.
+    checks.check("CatMgr: G reaches the end of a scrolled list",
+                 cat_land(["G"], 14), "QC39")
+    checks.check("CatMgr: gg comes back to the start after paging",
+                 cat_land(GG + [PGDN, PGDN] + GG, 14), "QMAIN")
+    checks.check("CatMgr: L at the end of the list is the end",
+                 cat_land(["G", "L"], 14), "QC39")
+    checks.check("CatMgr: H is the window's top, not the list's",
+                 cat_land(["G", "H"], 14) != "QMAIN", True)
+    checks.check("CatMgr: a short window puts L higher",
+                 cat_land(GG + ["L"], 14) != cat_land(GG + ["L"], 40), True)
+
+    checks.check("View Manager: G reaches the last view",
+                 vmgr_land(["G"], 20), "QView25")
+    checks.check("View Manager: L is the last view when all fit",
+                 vmgr_land(["L"], 40), "QView25")
+    checks.check("View Manager: and is higher when they do not",
+                 vmgr_land(["L"], 20) != vmgr_land(["L"], 40), True)
+
+    checks.check("Item Props: G reaches the last assignment",
+                 ip_land(["G"], 20), "Initial Section")
+    checks.check("Item Props: gg goes to Item text, deleting nothing",
+                 ip_land(GG, 20), "(a fixed field)")
+    checks.check("Item Props: H stays on the always-visible fields",
+                 ip_land(["H"], 20), "(a fixed field)")
+    checks.check("Item Props: L is the window, not the last row",
+                 ip_land(["L"], 20) != ip_land(["L"], 40), True)
+
     # The column-head picker is the Choices overlay on the Column Add form. It
     # carries the affordances the retired quick-add picker had: search, inline
     # create, rename, properties, delete.
