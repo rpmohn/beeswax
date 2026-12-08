@@ -1191,11 +1191,15 @@ pub fn render(frame: &mut Frame, app: &App) {
             ])
         };
 
-        // Scroll offset for the assigned list (only when cursor >= 4).
-        let list_cursor = cursor.saturating_sub(4);
-        let list_offset = if cursor >= 4 && list_cursor >= list_h {
+        // Scroll offset for the assigned list (only once the cursor is in it).
+        let fixed = crate::app::ITEM_PROPS_FIXED_FIELDS;
+        let list_cursor = cursor.saturating_sub(fixed);
+        let list_offset = if cursor >= fixed && list_cursor >= list_h {
             list_cursor - list_h + 1
         } else { 0 };
+        // The window a page steps by is every row the cursor can be on at
+        // once: the four fixed fields above the list, plus the list itself.
+        app.list_view.publish(fixed + list_h, list_offset);
 
         // Helper: compact date format MM/DD/YY H:MMam/pm from stored YYYY-MM-DD HH:MM:SS.
         let fmt_date = |stored: &str| -> String {
@@ -1240,7 +1244,7 @@ pub fn render(frame: &mut Frame, app: &App) {
                 } else {
                     format!("  {}", name)
                 };
-                let highlighted = cursor >= 4 && i == list_cursor;
+                let highlighted = cursor >= fixed && i == list_cursor;
                 let entry: String = entry.chars().take(iw.saturating_sub(2)).collect();
                 lines.push(Line::from(vec![
                     Span::raw("  "),

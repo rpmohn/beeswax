@@ -35,6 +35,11 @@ pub fn render(frame: &mut Frame, app: &App) {
     frame.render_widget(block.clone(), popup_rect);
     let inner = block.inner(popup_rect);
 
+    // The window the paging keys step by. One padding line sits above the list,
+    // and the list itself does not scroll: the popup grows to the view count and
+    // is clamped only when that will not fit, so the offset is always 0.
+    app.list_view.publish((inner.height as usize).saturating_sub(1), 0);
+
     // ── View list ─────────────────────────────────────────────────────────────
     let cursor = app.vmgr_state.cursor;
     let voi    = app.view_order_idx;

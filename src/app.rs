@@ -721,9 +721,11 @@ pub struct App {
 
 // ── Lazy-scroll helpers ───────────────────────────────────────────────────────
 
-/// Compute the lazy-scroll start row.
-/// `stored` is the stored scroll field; `cursor` is the current cursor; `visible` is the window size.
-/// This is the renderer formula: clamp stored so cursor stays visible.
+/// Rows above the assigned list in the Item Properties dialog -- Item text,
+/// Note, Note file, Statistics. The cursor runs through these and then into the
+/// list, so they count towards the window a page steps by.
+pub const ITEM_PROPS_FIXED_FIELDS: usize = 4;
+
 /// What the renderer last drew for whichever scrolling list is open: how many
 /// rows it can show, and the scroll offset it actually used.
 ///
@@ -750,6 +752,9 @@ impl ListView {
     pub fn offset(&self) -> usize { self.offset.get() }
 }
 
+/// Compute the lazy-scroll start row.
+/// `stored` is the stored scroll field; `cursor` is the current cursor; `visible` is the window size.
+/// This is the renderer formula: clamp stored so cursor stays visible.
 pub fn stored_scroll_start(stored: usize, cursor: usize, visible: usize) -> usize {
     stored.min(cursor).max(cursor.saturating_sub(visible.saturating_sub(1)))
 }
@@ -1062,11 +1067,6 @@ fn clamp_list_cursor(cursor: &mut usize, scroll: &mut usize, count: usize, visib
 const FILTER_VIS: usize = 2;
 /// Number of Sections rows in the View Properties dialog.
 const SEC_VIS: usize = 6;
-
-
-/// Page size meaning "one screenful". The picker clamps it to however many rows
-/// are really visible, which only it can work out, so callers need not care.
-pub const PAGE_FULL: usize = usize::MAX;
 
 
 /// Opening position for the filter picker: the category the Filter list cursor is
@@ -3268,11 +3268,13 @@ impl App {
         self.cursor = new_cursor;
     }
 
-    pub fn cursor_pgup(&mut self, n: usize) {
+    pub fn cursor_pgup(&mut self) {
+        let n = self.body_height.get().max(1);
         for _ in 0..n { self.cursor_up(); }
     }
 
-    pub fn cursor_pgdn(&mut self, n: usize) {
+    pub fn cursor_pgdn(&mut self) {
+        let n = self.body_height.get().max(1);
         for _ in 0..n { self.cursor_down(); }
     }
 
@@ -4036,8 +4038,8 @@ impl App {
 
     pub fn item_props_max_cursor(&self, gi: usize) -> usize {
         let n = self.item_props_assigned(gi).len();
-        // 4 fixed fields + assigned list; min cursor max is 3 (Statistics)
-        if n == 0 { 3 } else { 3 + n }
+        let last_fixed = ITEM_PROPS_FIXED_FIELDS - 1;   // Statistics
+        if n == 0 { last_fixed } else { last_fixed + n }
     }
 
     pub fn item_props_cursor_up(&mut self) {
@@ -4075,13 +4077,15 @@ impl App {
         if let Mode::ItemProps { cursor, .. } = &mut self.mode { *cursor = max; }
     }
 
-    pub fn item_props_cursor_pgup(&mut self, page: usize) {
+    pub fn item_props_cursor_pgup(&mut self) {
+        let page = self.list_view.rows();
         if let Mode::ItemProps { cursor, .. } = &mut self.mode {
             *cursor = cursor.saturating_sub(page);
         }
     }
 
-    pub fn item_props_cursor_pgdn(&mut self, page: usize) {
+    pub fn item_props_cursor_pgdn(&mut self) {
+        let page = self.list_view.rows();
         let (gi, cur) = match &self.mode {
             Mode::ItemProps { gi, cursor, .. } => (*gi, *cursor),
             _ => return,
@@ -4347,19 +4351,18 @@ impl App {
         }
     }
 
-    pub fn col_quick_add_pgup(&mut self, page: usize) {
-        // A page is a screenful, so never more than what is actually visible.
-        let page = page.min(self.list_view.rows());
+    pub fn col_quick_add_pgup(&mut self) {
+        let page = self.list_view.rows();
         if let ColMode::QuickAdd { picker_cursor, picker_scroll, .. } = &mut self.col_mode {
             *picker_cursor = picker_cursor.saturating_sub(page);
             *picker_scroll = picker_scroll.saturating_sub(page);
         }
     }
 
-    pub fn col_quick_add_pgdn(&mut self, page: usize) {
+    pub fn col_quick_add_pgdn(&mut self) {
+        let page = self.list_view.rows();
+        let vis  = page;
         let len = flatten_cats(&self.categories).len();
-        let vis = self.list_view.rows();
-        let page = page.min(vis);
         if let ColMode::QuickAdd { picker_cursor, picker_scroll, .. } = &mut self.col_mode {
             if len > 0 {
                 *picker_cursor = (*picker_cursor + page).min(len - 1);
@@ -4634,18 +4637,17 @@ impl App {
             }
         }
     }
-    pub fn col_choices_pgup(&mut self, page: usize) {
-        // A page is a screenful, so never more than what is actually visible.
-        let page = page.min(self.list_view.rows());
+    pub fn col_choices_pgup(&mut self) {
+        let page = self.list_view.rows();
         if let ColMode::Choices { picker_cursor, picker_scroll, .. } = &mut self.col_mode {
             *picker_cursor = picker_cursor.saturating_sub(page);
             *picker_scroll = picker_scroll.saturating_sub(page);
         }
     }
-    pub fn col_choices_pgdn(&mut self, page: usize) {
+    pub fn col_choices_pgdn(&mut self) {
+        let page = self.list_view.rows();
+        let vis  = page;
         let list_len = self.col_choices_len();
-        let vis = self.list_view.rows();
-        let page = page.min(vis);
         if let ColMode::Choices { picker_cursor, picker_scroll, .. } = &mut self.col_mode {
             if list_len > 0 {
                 *picker_cursor = (*picker_cursor + page).min(list_len - 1);
@@ -5081,15 +5083,17 @@ impl App {
         }
     }
 
-    pub fn assign_cursor_pgup(&mut self, page: usize) {
+    pub fn assign_cursor_pgup(&mut self) {
+        let page = self.list_view.rows();
         if let AssignMode::Profile { cursor, scroll, .. } = &mut self.assign_mode {
             *cursor = cursor.saturating_sub(page);
             *scroll = scroll.saturating_sub(page);
         }
     }
 
-    pub fn assign_cursor_pgdn(&mut self, page: usize) {
-        let vis = self.list_view.rows();
+    pub fn assign_cursor_pgdn(&mut self) {
+        let page = self.list_view.rows();
+        let vis  = page;
         let gi = match &self.assign_mode {
             AssignMode::Profile { gi, .. } => *gi,
             AssignMode::Normal => return,
@@ -5685,14 +5689,16 @@ impl App {
             }
         }
     }
-    pub fn sec_choices_pgup(&mut self, page: usize) {
+    pub fn sec_choices_pgup(&mut self) {
+        let page = self.list_view.rows();
         if let SectionMode::Choices { picker_cursor, picker_scroll, .. } = &mut self.sec_mode {
             *picker_cursor = picker_cursor.saturating_sub(page);
             *picker_scroll = picker_scroll.saturating_sub(page);
         }
     }
-    pub fn sec_choices_pgdn(&mut self, page: usize) {
-        let vis = self.list_view.rows();
+    pub fn sec_choices_pgdn(&mut self) {
+        let page = self.list_view.rows();
+        let vis  = page;
         let len = flatten_cats(&self.categories).len();
         if let SectionMode::Choices { picker_cursor, picker_scroll, .. } = &mut self.sec_mode {
             if len > 0 {
@@ -5921,15 +5927,17 @@ impl App {
         }
     }
 
-    pub fn sec_filter_picker_pgup(&mut self, n: usize) {
+    pub fn sec_filter_picker_pgup(&mut self) {
+        let n = self.list_view.rows();
         if let SectionMode::Props { filter_state: FilterState::Open { cursor, scroll, .. }, .. } = &mut self.sec_mode {
             *cursor = cursor.saturating_sub(n);
             *scroll = scroll.saturating_sub(n);
         }
     }
 
-    pub fn sec_filter_picker_pgdn(&mut self, n: usize) {
-        let vis = self.list_view.rows();
+    pub fn sec_filter_picker_pgdn(&mut self) {
+        let n   = self.list_view.rows();
+        let vis = n;
         let count = flatten_cats(&self.categories).len();
         if let SectionMode::Props { filter_state: FilterState::Open { cursor, scroll, .. }, .. } = &mut self.sec_mode {
             *cursor = (*cursor + n).min(count.saturating_sub(1));
@@ -6074,15 +6082,17 @@ impl App {
         }
     }
 
-    pub fn vmgr_filter_picker_pgup(&mut self, n: usize) {
+    pub fn vmgr_filter_picker_pgup(&mut self) {
+        let n = self.list_view.rows();
         if let ViewMgrMode::Props { filter_state: FilterState::Open { cursor, scroll, .. }, .. } = &mut self.vmgr_state.mode {
             *cursor = cursor.saturating_sub(n);
             *scroll = scroll.saturating_sub(n);
         }
     }
 
-    pub fn vmgr_filter_picker_pgdn(&mut self, n: usize) {
-        let vis = self.list_view.rows();
+    pub fn vmgr_filter_picker_pgdn(&mut self) {
+        let n   = self.list_view.rows();
+        let vis = n;
         let count = flatten_cats(&self.categories).len();
         if let ViewMgrMode::Props { filter_state: FilterState::Open { cursor, scroll, .. }, .. } = &mut self.vmgr_state.mode {
             *cursor = (*cursor + n).min(count.saturating_sub(1));
@@ -6852,7 +6862,8 @@ impl App {
             }
         }
     }
-    pub fn sec_sort_picker_pgup(&mut self, page: usize) {
+    pub fn sec_sort_picker_pgup(&mut self) {
+        let page = self.list_view.rows();
         if let SectionMode::Props {
             sort_state: SortState::Dialog { ref mut picker, .. }, ..
         } = self.sec_mode {
@@ -6862,8 +6873,9 @@ impl App {
             }
         }
     }
-    pub fn sec_sort_picker_pgdn(&mut self, page: usize) {
-        let vis = self.list_view.rows();
+    pub fn sec_sort_picker_pgdn(&mut self) {
+        let page = self.list_view.rows();
+        let vis  = page;
         let max = self.sec_sort_picker_len();
         if let SectionMode::Props {
             sort_state: SortState::Dialog { ref mut picker, .. }, ..
@@ -7025,12 +7037,14 @@ impl App {
         }
     }
 
-    pub fn cat_cursor_pgup(&mut self, page: usize) {
+    pub fn cat_cursor_pgup(&mut self) {
+        let page = self.cat_state.body_height.get().max(1);
         if !matches!(self.cat_state.mode, CatMode::Normal) { return; }
         self.cat_state.cursor = self.cat_state.cursor.saturating_sub(page);
     }
 
-    pub fn cat_cursor_pgdn(&mut self, page: usize) {
+    pub fn cat_cursor_pgdn(&mut self) {
+        let page = self.cat_state.body_height.get().max(1);
         if !matches!(self.cat_state.mode, CatMode::Normal) { return; }
         let flat = flatten_cats(&self.categories);
         if flat.is_empty() { return; }
@@ -7609,18 +7623,20 @@ impl App {
             }
         }
     }
-    pub fn col_sub_pick_pgup(&mut self, page: usize) {
+    pub fn col_sub_pick_pgup(&mut self) {
+        let page = self.list_view.rows();
         if let ColMode::SubPick { picker_cursor, picker_scroll, .. } = &mut self.col_mode {
             *picker_cursor = picker_cursor.saturating_sub(page);
             *picker_scroll = picker_scroll.saturating_sub(page);
         }
     }
-    pub fn col_sub_pick_pgdn(&mut self, page: usize) {
+    pub fn col_sub_pick_pgdn(&mut self) {
+        let page = self.list_view.rows();
+        let vis  = page;
         let len = match &self.col_mode {
             ColMode::SubPick { col_idx, .. } => self.col_sub_cat_list(*col_idx).len(),
             _ => return,
         };
-        let vis = self.list_view.rows();
         if let ColMode::SubPick { picker_cursor, picker_scroll, .. } = &mut self.col_mode {
             if len > 0 {
                 *picker_cursor = (*picker_cursor + page).min(len - 1);
@@ -8262,10 +8278,12 @@ impl App {
         let count = 1 + self.inactive_views.len();
         if self.vmgr_state.cursor + 1 < count { self.vmgr_state.cursor += 1; }
     }
-    pub fn vmgr_cursor_pgup(&mut self, page: usize) {
+    pub fn vmgr_cursor_pgup(&mut self) {
+        let page = self.list_view.rows();
         self.vmgr_state.cursor = self.vmgr_state.cursor.saturating_sub(page);
     }
-    pub fn vmgr_cursor_pgdn(&mut self, page: usize) {
+    pub fn vmgr_cursor_pgdn(&mut self) {
+        let page = self.list_view.rows();
         let count = 1 + self.inactive_views.len();
         if count > 0 { self.vmgr_state.cursor = (self.vmgr_state.cursor + page).min(count - 1); }
     }
@@ -8837,20 +8855,19 @@ impl App {
         }
     }
 
-    pub fn vmgr_sec_pick_pgup(&mut self, page: usize) {
-        // A page is a screenful, so never more than what is actually visible.
-        let page = page.min(self.list_view.rows());
+    pub fn vmgr_sec_pick_pgup(&mut self) {
+        let page = self.list_view.rows();
         if let ViewMgrMode::Props { sec_add_picker: Some((cursor, scroll)), .. } = &mut self.vmgr_state.mode {
             *cursor = cursor.saturating_sub(page);
             *scroll = scroll.saturating_sub(page);
         }
     }
 
-    pub fn vmgr_sec_pick_pgdn(&mut self, page: usize) {
+    pub fn vmgr_sec_pick_pgdn(&mut self) {
+        let page = self.list_view.rows();
+        let vis  = page;
         let cats_len = flatten_cats(&self.categories).len();
         let max = cats_len.saturating_sub(1);
-        let vis = self.list_view.rows();
-        let page = page.min(vis);
         if let ViewMgrMode::Props { sec_add_picker: Some((cursor, scroll)), .. } = &mut self.vmgr_state.mode {
             *cursor = (*cursor + page).min(max);
             if *cursor >= *scroll + vis { *scroll = *cursor + 1 - vis; }
@@ -9287,7 +9304,8 @@ impl App {
             }
         }
     }
-    pub fn vmgr_sort_picker_pgup(&mut self, n: usize) {
+    pub fn vmgr_sort_picker_pgup(&mut self) {
+        let n = self.list_view.rows();
         if let ViewMgrMode::Props { sort_state: SortState::Dialog { ref mut picker, .. }, .. } = self.vmgr_state.mode {
             if let Some(p) = picker {
                 p.cursor = p.cursor.saturating_sub(n);
@@ -9295,8 +9313,9 @@ impl App {
             }
         }
     }
-    pub fn vmgr_sort_picker_pgdn(&mut self, n: usize) {
-        let vis = self.list_view.rows();
+    pub fn vmgr_sort_picker_pgdn(&mut self) {
+        let n   = self.list_view.rows();
+        let vis = n;
         let max = self.vmgr_sort_picker_len();
         if let ViewMgrMode::Props { sort_state: SortState::Dialog { ref mut picker, .. }, .. } = self.vmgr_state.mode {
             if let Some(p) = picker {

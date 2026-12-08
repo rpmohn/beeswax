@@ -1,5 +1,5 @@
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use crate::app::{App, AppScreen, AskChoice, AssignMode, CalStep, ChoicesKind, PAGE_FULL, CatInsert, CatMode, CatPropsField, ColMode, ColFormField, ColPos, CursorPos, CustomizeSubMode, DateFilterField, FilePropsField, FilterState, MenuState, Mode, PropsField, SaveState, SecPropsField, SectionInsert, SectionMode, SortState, ViewMgrMode, ViewPropsField};
+use crate::app::{App, AppScreen, AskChoice, AssignMode, CalStep, ChoicesKind, CatInsert, CatMode, CatPropsField, ColMode, ColFormField, ColPos, CursorPos, CustomizeSubMode, DateFilterField, FilePropsField, FilterState, MenuState, Mode, PropsField, SaveState, SecPropsField, SectionInsert, SectionMode, SortState, ViewMgrMode, ViewPropsField};
 
 // ── Keys with no chord held ──────────────────────────────────────────────────
 
@@ -465,14 +465,8 @@ fn handle_view_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 
     if modifiers.contains(KeyModifiers::CONTROL) {
         match code {
-            KeyCode::Char('f') | KeyCode::Char('F') => {
-                app.cursor_pgdn(app.body_height.get().max(1));
-                return;
-            }
-            KeyCode::Char('b') | KeyCode::Char('B') => {
-                app.cursor_pgup(app.body_height.get().max(1));
-                return;
-            }
+            KeyCode::Char('f') | KeyCode::Char('F') => { app.cursor_pgdn(); return; }
+            KeyCode::Char('b') | KeyCode::Char('B') => { app.cursor_pgup(); return; }
             // Move the column under the cursor.  Alt+direction adds one instead.
             KeyCode::Char('h') | KeyCode::Left  => { app.col_move_left();  return; }
             KeyCode::Char('l') | KeyCode::Right => { app.col_move_right(); return; }
@@ -503,8 +497,8 @@ fn handle_view_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     match code {
         KeyCode::Up       => app.cursor_up(),
         KeyCode::Down     => app.cursor_down(),
-        KeyCode::PageUp   => app.cursor_pgup(app.body_height.get().max(1)),
-        KeyCode::PageDown => app.cursor_pgdn(app.body_height.get().max(1)),
+        KeyCode::PageUp   => app.cursor_pgup(),
+        KeyCode::PageDown => app.cursor_pgdn(),
         KeyCode::Home if modifiers.contains(KeyModifiers::CONTROL) => app.cursor_first(),
         KeyCode::End  if modifiers.contains(KeyModifiers::CONTROL) => app.cursor_last(),
         KeyCode::Home if modifiers.contains(KeyModifiers::SHIFT)   => app.cursor_section_prev(),
@@ -685,38 +679,52 @@ fn handle_view_input(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 /// Handles vi navigation keys (j/k/G/gg/H/M/L) for list-style pickers.
 /// Returns `true` if `code` was consumed so the caller can return early.
 /// Always clears `vi_pending` so stale state doesn't leak across handlers.
-fn handle_vi_list(
-    app:        &mut App,
-    code:       KeyCode,
-    modifiers:  KeyModifiers,
-    down:       &dyn Fn(&mut App),
-    up:         &dyn Fn(&mut App),
-    list_end:   &dyn Fn(&mut App),   // G  — absolute last item
-    list_home:  &dyn Fn(&mut App),   // gg — absolute first item
-    screen_top: &dyn Fn(&mut App),   // H  — top of visible window
-    screen_mid: &dyn Fn(&mut App),   // M  — middle of visible window
-    screen_bot: &dyn Fn(&mut App),   // L  — bottom of visible window
-) -> bool {
+/// What a scrolling list can do with a navigation key.
+///
+/// Named fields rather than nine positional closures, because the positional
+/// form is what let the paging keys drift apart: `Ctrl+F` was implemented here
+/// as ten calls to `down`, since a single-step closure was all this function
+/// was ever handed, while `PgDn` stayed behind in each caller's own match and
+/// stepped a measured window.  Ten rows, on every list, whatever its height.
+///
+/// Both keys now come through `pgdn`/`pgup`, so there is one answer per list to
+/// what a page is, and no screen can answer it twice.
+struct ListNav<'a> {
+    down: &'a dyn Fn(&mut App),
+    up:   &'a dyn Fn(&mut App),
+    pgdn: &'a dyn Fn(&mut App),   // PgDn and Ctrl+F — one window
+    pgup: &'a dyn Fn(&mut App),   // PgUp and Ctrl+B
+    end:  &'a dyn Fn(&mut App),   // G  — absolute last item
+    home: &'a dyn Fn(&mut App),   // gg — absolute first item
+    top:  &'a dyn Fn(&mut App),   // H  — top of visible window
+    mid:  &'a dyn Fn(&mut App),   // M  — middle of visible window
+    bot:  &'a dyn Fn(&mut App),   // L  — bottom of visible window
+}
+
+fn handle_vi_list(app: &mut App, code: KeyCode, modifiers: KeyModifiers,
+                  nav: &ListNav) -> bool {
     let pending = app.vi_pending.take();   // always clear stale state
     if let Some('g') = pending {
-        if code == KeyCode::Char('g') { list_home(app); return true; }
+        if code == KeyCode::Char('g') { (nav.home)(app); return true; }
         // Unknown two-key sequence — fall through with pending cleared.
     }
     if modifiers.contains(KeyModifiers::CONTROL) {
         match code {
-            KeyCode::Char('f') => { for _ in 0..10 { down(app); } return true; }
-            KeyCode::Char('b') => { for _ in 0..10 { up(app);   } return true; }
+            KeyCode::Char('f') => { (nav.pgdn)(app); return true; }
+            KeyCode::Char('b') => { (nav.pgup)(app); return true; }
             _ => return false,
         }
     }
     match code {
-        KeyCode::Char('j') => { down(app);       true }
-        KeyCode::Char('k') => { up(app);         true }
-        KeyCode::Char('G') => { list_end(app);   true }
+        KeyCode::Char('j') => { (nav.down)(app); true }
+        KeyCode::Char('k') => { (nav.up)(app);   true }
+        KeyCode::PageDown  => { (nav.pgdn)(app); true }
+        KeyCode::PageUp    => { (nav.pgup)(app); true }
+        KeyCode::Char('G') => { (nav.end)(app);  true }
         KeyCode::Char('g') => { app.vi_pending = Some('g'); true }
-        KeyCode::Char('H') => { screen_top(app); true }
-        KeyCode::Char('M') => { screen_mid(app); true }
-        KeyCode::Char('L') => { screen_bot(app); true }
+        KeyCode::Char('H') => { (nav.top)(app);  true }
+        KeyCode::Char('M') => { (nav.mid)(app);  true }
+        KeyCode::Char('L') => { (nav.bot)(app);  true }
         _ => false
     }
 }
@@ -783,15 +791,17 @@ fn handle_catmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             _ => {}
         }
     }
-    if handle_vi_list(app, code, modifiers,
-        &|a| a.cat_cursor_down(),   &|a| a.cat_cursor_up(),
-        &|a| a.cat_cursor_end(),    &|a| a.cat_cursor_home(),
-        &|a| a.cat_cursor_home(),   &|a| a.cat_cursor_middle(), &|a| a.cat_cursor_end()) { return; }
+    if handle_vi_list(app, code, modifiers, &ListNav {
+        down: &|a| a.cat_cursor_down(), up:   &|a| a.cat_cursor_up(),
+        pgdn: &|a| a.cat_cursor_pgdn(), pgup: &|a| a.cat_cursor_pgup(),
+        end:  &|a| a.cat_cursor_end(),  home: &|a| a.cat_cursor_home(),
+        top:  &|a| a.cat_cursor_home(),
+        mid:  &|a| a.cat_cursor_middle(),
+        bot:  &|a| a.cat_cursor_end(),
+    }) { return; }
     match code {
         KeyCode::Up       => app.cat_cursor_up(),
         KeyCode::Down     => app.cat_cursor_down(),
-        KeyCode::PageUp   => app.cat_cursor_pgup(app.cat_state.body_height.get().max(1)),
-        KeyCode::PageDown => app.cat_cursor_pgdn(app.cat_state.body_height.get().max(1)),
         KeyCode::Home     => app.cat_cursor_home(),
         KeyCode::End      => app.cat_cursor_end(),
         KeyCode::Insert   => app.cat_begin_create(CatInsert::Below),
@@ -991,15 +1001,17 @@ fn handle_col_choices(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             _ => { app.cat_search_clear(); }
         }
     }
-    if handle_vi_list(app, code, modifiers,
-        &|a| a.col_choices_down(),   &|a| a.col_choices_up(),
-        &|a| a.col_choices_end(),    &|a| a.col_choices_home(),
-        &|a| a.col_choices_screen_top(), &|a| a.col_choices_screen_mid(), &|a| a.col_choices_screen_bot()) { return; }
+    if handle_vi_list(app, code, modifiers, &ListNav {
+        down: &|a| a.col_choices_down(), up:   &|a| a.col_choices_up(),
+        pgdn: &|a| a.col_choices_pgdn(), pgup: &|a| a.col_choices_pgup(),
+        end:  &|a| a.col_choices_end(),  home: &|a| a.col_choices_home(),
+        top:  &|a| a.col_choices_screen_top(),
+        mid:  &|a| a.col_choices_screen_mid(),
+        bot:  &|a| a.col_choices_screen_bot(),
+    }) { return; }
     match code {
         KeyCode::Up       => app.col_choices_up(),
         KeyCode::Down     => app.col_choices_down(),
-        KeyCode::PageUp   => app.col_choices_pgup(PAGE_FULL),
-        KeyCode::PageDown => app.col_choices_pgdn(PAGE_FULL),
         KeyCode::Home     => app.col_choices_home(),
         KeyCode::End      => app.col_choices_end(),
         KeyCode::Enter    => app.col_choices_confirm(),
@@ -1137,15 +1149,17 @@ fn handle_col_quick_add(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             _ => { app.cat_search_clear(); }
         }
     }
-    if handle_vi_list(app, code, modifiers,
-        &|a| a.col_quick_add_down(),   &|a| a.col_quick_add_up(),
-        &|a| a.col_quick_add_end(),    &|a| a.col_quick_add_home(),
-        &|a| a.col_quick_add_screen_top(), &|a| a.col_quick_add_screen_mid(), &|a| a.col_quick_add_screen_bot()) { return; }
+    if handle_vi_list(app, code, modifiers, &ListNav {
+        down: &|a| a.col_quick_add_down(), up:   &|a| a.col_quick_add_up(),
+        pgdn: &|a| a.col_quick_add_pgdn(), pgup: &|a| a.col_quick_add_pgup(),
+        end:  &|a| a.col_quick_add_end(),  home: &|a| a.col_quick_add_home(),
+        top:  &|a| a.col_quick_add_screen_top(),
+        mid:  &|a| a.col_quick_add_screen_mid(),
+        bot:  &|a| a.col_quick_add_screen_bot(),
+    }) { return; }
     match code {
         KeyCode::Up       => app.col_quick_add_up(),
         KeyCode::Down     => app.col_quick_add_down(),
-        KeyCode::PageUp   => app.col_quick_add_pgup(PAGE_FULL),
-        KeyCode::PageDown => app.col_quick_add_pgdn(PAGE_FULL),
         KeyCode::Home     => app.col_quick_add_home(),
         KeyCode::End      => app.col_quick_add_end(),
         KeyCode::Enter    => app.col_quick_add_confirm(),
@@ -1262,10 +1276,14 @@ fn handle_item_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         }
         return;
     }
-    if handle_vi_list(app, code, modifiers,
-        &|a| a.item_props_cursor_down(),   &|a| a.item_props_cursor_up(),
-        &|a| a.item_props_cursor_end(),    &|a| a.item_props_cursor_home(),
-        &|a| a.item_props_cursor_home(),   &|a| a.item_props_cursor_middle(), &|a| a.item_props_cursor_end()) { return; }
+    if handle_vi_list(app, code, modifiers, &ListNav {
+        down: &|a| a.item_props_cursor_down(), up:   &|a| a.item_props_cursor_up(),
+        pgdn: &|a| a.item_props_cursor_pgdn(), pgup: &|a| a.item_props_cursor_pgup(),
+        end:  &|a| a.item_props_cursor_end(),  home: &|a| a.item_props_cursor_home(),
+        top:  &|a| a.item_props_cursor_home(),
+        mid:  &|a| a.item_props_cursor_middle(),
+        bot:  &|a| a.item_props_cursor_end(),
+    }) { return; }
     match code {
         KeyCode::Esc                        => app.item_props_cancel(),
         KeyCode::Enter | KeyCode::F(2)      => app.item_props_edit(),
@@ -1274,8 +1292,6 @@ fn handle_item_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Down                       => app.item_props_cursor_down(),
         KeyCode::Home                       => app.item_props_cursor_home(),
         KeyCode::End                        => app.item_props_cursor_end(),
-        KeyCode::PageUp                     => app.item_props_cursor_pgup(10),
-        KeyCode::PageDown                   => app.item_props_cursor_pgdn(10),
         KeyCode::Delete                     => app.item_props_remove(),
         KeyCode::Char('i') => app.item_props_edit(),
         KeyCode::Char('x') => app.item_props_remove(),
@@ -1349,15 +1365,17 @@ fn handle_col_sub_pick(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             _ => { app.cat_search_clear(); }  // navigation key: cancel search, then handle
         }
     }
-    if handle_vi_list(app, code, modifiers,
-        &|a| a.col_sub_pick_down(),   &|a| a.col_sub_pick_up(),
-        &|a| a.col_sub_pick_end(),    &|a| a.col_sub_pick_home(),
-        &|a| a.col_sub_pick_screen_top(), &|a| a.col_sub_pick_screen_mid(), &|a| a.col_sub_pick_screen_bot()) { return; }
+    if handle_vi_list(app, code, modifiers, &ListNav {
+        down: &|a| a.col_sub_pick_down(), up:   &|a| a.col_sub_pick_up(),
+        pgdn: &|a| a.col_sub_pick_pgdn(), pgup: &|a| a.col_sub_pick_pgup(),
+        end:  &|a| a.col_sub_pick_end(),  home: &|a| a.col_sub_pick_home(),
+        top:  &|a| a.col_sub_pick_screen_top(),
+        mid:  &|a| a.col_sub_pick_screen_mid(),
+        bot:  &|a| a.col_sub_pick_screen_bot(),
+    }) { return; }
     match code {
         KeyCode::Up              => app.col_sub_pick_up(),
         KeyCode::Down            => app.col_sub_pick_down(),
-        KeyCode::PageUp          => app.col_sub_pick_pgup(16),
-        KeyCode::PageDown        => app.col_sub_pick_pgdn(16),
         KeyCode::Home            => app.col_sub_pick_home(),
         KeyCode::End             => app.col_sub_pick_end(),
         KeyCode::Char(' ')       => app.col_sub_pick_toggle(),
@@ -1448,15 +1466,17 @@ fn handle_sec_choices(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         }
         return;
     }
-    if handle_vi_list(app, code, modifiers,
-        &|a| a.sec_choices_down(),   &|a| a.sec_choices_up(),
-        &|a| a.sec_choices_end(),    &|a| a.sec_choices_home(),
-        &|a| a.sec_choices_screen_top(), &|a| a.sec_choices_screen_mid(), &|a| a.sec_choices_screen_bot()) { return; }
+    if handle_vi_list(app, code, modifiers, &ListNav {
+        down: &|a| a.sec_choices_down(), up:   &|a| a.sec_choices_up(),
+        pgdn: &|a| a.sec_choices_pgdn(), pgup: &|a| a.sec_choices_pgup(),
+        end:  &|a| a.sec_choices_end(),  home: &|a| a.sec_choices_home(),
+        top:  &|a| a.sec_choices_screen_top(),
+        mid:  &|a| a.sec_choices_screen_mid(),
+        bot:  &|a| a.sec_choices_screen_bot(),
+    }) { return; }
     match code {
         KeyCode::Up       => app.sec_choices_up(),
         KeyCode::Down     => app.sec_choices_down(),
-        KeyCode::PageUp   => app.sec_choices_pgup(12),
-        KeyCode::PageDown => app.sec_choices_pgdn(12),
         KeyCode::Home     => app.sec_choices_home(),
         KeyCode::End      => app.sec_choices_end(),
         KeyCode::Enter    => app.sec_choices_confirm(),
@@ -1508,15 +1528,17 @@ fn handle_assign_profile(app: &mut App, code: KeyCode, modifiers: KeyModifiers) 
             _ => { app.cat_search_clear(); }  // navigation key: cancel search, then handle
         }
     }
-    if handle_vi_list(app, code, modifiers,
-        &|a| a.assign_cursor_down(),   &|a| a.assign_cursor_up(),
-        &|a| a.assign_cursor_end(),    &|a| a.assign_cursor_home(),
-        &|a| a.assign_cursor_screen_top(), &|a| a.assign_cursor_screen_mid(), &|a| a.assign_cursor_screen_bot()) { return; }
+    if handle_vi_list(app, code, modifiers, &ListNav {
+        down: &|a| a.assign_cursor_down(), up:   &|a| a.assign_cursor_up(),
+        pgdn: &|a| a.assign_cursor_pgdn(), pgup: &|a| a.assign_cursor_pgup(),
+        end:  &|a| a.assign_cursor_end(),  home: &|a| a.assign_cursor_home(),
+        top:  &|a| a.assign_cursor_screen_top(),
+        mid:  &|a| a.assign_cursor_screen_mid(),
+        bot:  &|a| a.assign_cursor_screen_bot(),
+    }) { return; }
     match code {
         KeyCode::Up       => app.assign_cursor_up(),
         KeyCode::Down     => app.assign_cursor_down(),
-        KeyCode::PageUp   => app.assign_cursor_pgup(16),
-        KeyCode::PageDown => app.assign_cursor_pgdn(16),
         KeyCode::Home     => app.assign_cursor_home(),
         KeyCode::End      => app.assign_cursor_end(),
         KeyCode::F(2)     => app.assign_begin_edit(),
@@ -1557,15 +1579,17 @@ fn handle_vmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             _ => {}
         }
     }
-    if handle_vi_list(app, code, modifiers,
-        &|a| a.vmgr_cursor_down(),   &|a| a.vmgr_cursor_up(),
-        &|a| a.vmgr_cursor_end(),    &|a| a.vmgr_cursor_home(),
-        &|a| a.vmgr_cursor_home(),   &|a| a.vmgr_cursor_middle(), &|a| a.vmgr_cursor_end()) { return; }
+    if handle_vi_list(app, code, modifiers, &ListNav {
+        down: &|a| a.vmgr_cursor_down(), up:   &|a| a.vmgr_cursor_up(),
+        pgdn: &|a| a.vmgr_cursor_pgdn(), pgup: &|a| a.vmgr_cursor_pgup(),
+        end:  &|a| a.vmgr_cursor_end(),  home: &|a| a.vmgr_cursor_home(),
+        top:  &|a| a.vmgr_cursor_home(),
+        mid:  &|a| a.vmgr_cursor_middle(),
+        bot:  &|a| a.vmgr_cursor_end(),
+    }) { return; }
     match code {
         KeyCode::Up       => app.vmgr_cursor_up(),
         KeyCode::Down     => app.vmgr_cursor_down(),
-        KeyCode::PageUp   => app.vmgr_cursor_pgup(10),
-        KeyCode::PageDown => app.vmgr_cursor_pgdn(10),
         KeyCode::Home     => app.vmgr_cursor_home(),
         KeyCode::End      => app.vmgr_cursor_end(),
         KeyCode::Enter    => app.vmgr_select(),
@@ -1683,17 +1707,19 @@ fn handle_vmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         ViewMgrMode::Props { sec_add_picker: Some(_), .. }
     );
     if has_sec_add_picker {
-        if handle_vi_list(app, code, modifiers,
-            &|a| a.vmgr_sec_pick_down(),       &|a| a.vmgr_sec_pick_up(),
-            &|a| a.vmgr_sec_pick_end(),        &|a| a.vmgr_sec_pick_home(),
-            &|a| a.vmgr_sec_pick_screen_top(), &|a| a.vmgr_sec_pick_screen_mid(), &|a| a.vmgr_sec_pick_screen_bot()) { return; }
+        if handle_vi_list(app, code, modifiers, &ListNav {
+            down: &|a| a.vmgr_sec_pick_down(), up:   &|a| a.vmgr_sec_pick_up(),
+            pgdn: &|a| a.vmgr_sec_pick_pgdn(), pgup: &|a| a.vmgr_sec_pick_pgup(),
+            end:  &|a| a.vmgr_sec_pick_end(),  home: &|a| a.vmgr_sec_pick_home(),
+            top:  &|a| a.vmgr_sec_pick_screen_top(),
+            mid:  &|a| a.vmgr_sec_pick_screen_mid(),
+            bot:  &|a| a.vmgr_sec_pick_screen_bot(),
+        }) { return; }
         match code {
             KeyCode::Enter    => app.vmgr_sec_pick_confirm(),
             KeyCode::Esc      => app.vmgr_sec_pick_cancel(),
             KeyCode::Up       => app.vmgr_sec_pick_up(),
             KeyCode::Down     => app.vmgr_sec_pick_down(),
-            KeyCode::PageUp   => app.vmgr_sec_pick_pgup(PAGE_FULL),
-            KeyCode::PageDown => app.vmgr_sec_pick_pgdn(PAGE_FULL),
             KeyCode::Home     => app.vmgr_sec_pick_home(),
             KeyCode::End      => app.vmgr_sec_pick_end(),
             KeyCode::Char(' ') => app.vmgr_sec_pick_toggle(),
@@ -1786,15 +1812,17 @@ fn handle_vmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 }
 
 fn handle_vmgr_filter_picker(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
-    if handle_vi_list(app, code, modifiers,
-        &|a| a.vmgr_filter_picker_down(),   &|a| a.vmgr_filter_picker_up(),
-        &|a| a.vmgr_filter_picker_end(),    &|a| a.vmgr_filter_picker_home(),
-        &|a| a.vmgr_filter_picker_screen_top(), &|a| a.vmgr_filter_picker_screen_mid(), &|a| a.vmgr_filter_picker_screen_bot()) { return; }
+    if handle_vi_list(app, code, modifiers, &ListNav {
+        down: &|a| a.vmgr_filter_picker_down(), up:   &|a| a.vmgr_filter_picker_up(),
+        pgdn: &|a| a.vmgr_filter_picker_pgdn(), pgup: &|a| a.vmgr_filter_picker_pgup(),
+        end:  &|a| a.vmgr_filter_picker_end(),  home: &|a| a.vmgr_filter_picker_home(),
+        top:  &|a| a.vmgr_filter_picker_screen_top(),
+        mid:  &|a| a.vmgr_filter_picker_screen_mid(),
+        bot:  &|a| a.vmgr_filter_picker_screen_bot(),
+    }) { return; }
     match code {
         KeyCode::Up       => app.vmgr_filter_picker_up(),
         KeyCode::Down     => app.vmgr_filter_picker_down(),
-        KeyCode::PageUp   => app.vmgr_filter_picker_pgup(20),
-        KeyCode::PageDown => app.vmgr_filter_picker_pgdn(20),
         KeyCode::Home     => app.vmgr_filter_picker_home(),
         KeyCode::End      => app.vmgr_filter_picker_end(),
         KeyCode::Char(' ') => app.vmgr_filter_picker_toggle(),
@@ -1894,15 +1922,17 @@ fn handle_vmgr_sort_dialog(app: &mut App, key: BareKey) {
 }
 
 fn handle_vmgr_sort_picker(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
-    if handle_vi_list(app, code, modifiers,
-        &|a| a.vmgr_sort_picker_down(),   &|a| a.vmgr_sort_picker_up(),
-        &|a| a.vmgr_sort_picker_end(),    &|a| a.vmgr_sort_picker_home(),
-        &|a| a.vmgr_sort_picker_screen_top(), &|a| a.vmgr_sort_picker_screen_mid(), &|a| a.vmgr_sort_picker_screen_bot()) { return; }
+    if handle_vi_list(app, code, modifiers, &ListNav {
+        down: &|a| a.vmgr_sort_picker_down(), up:   &|a| a.vmgr_sort_picker_up(),
+        pgdn: &|a| a.vmgr_sort_picker_pgdn(), pgup: &|a| a.vmgr_sort_picker_pgup(),
+        end:  &|a| a.vmgr_sort_picker_end(),  home: &|a| a.vmgr_sort_picker_home(),
+        top:  &|a| a.vmgr_sort_picker_screen_top(),
+        mid:  &|a| a.vmgr_sort_picker_screen_mid(),
+        bot:  &|a| a.vmgr_sort_picker_screen_bot(),
+    }) { return; }
     match code {
         KeyCode::Up       => app.vmgr_sort_picker_up(),
         KeyCode::Down     => app.vmgr_sort_picker_down(),
-        KeyCode::PageUp   => app.vmgr_sort_picker_pgup(10),
-        KeyCode::PageDown => app.vmgr_sort_picker_pgdn(10),
         KeyCode::Home     => app.vmgr_sort_picker_home(),
         KeyCode::End      => app.vmgr_sort_picker_end(),
         KeyCode::Enter    => app.vmgr_sort_picker_confirm(),
@@ -1985,15 +2015,17 @@ fn handle_sec_props_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers
 }
 
 fn handle_sec_filter_picker(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
-    if handle_vi_list(app, code, modifiers,
-        &|a| a.sec_filter_picker_down(),   &|a| a.sec_filter_picker_up(),
-        &|a| a.sec_filter_picker_end(),    &|a| a.sec_filter_picker_home(),
-        &|a| a.sec_filter_picker_screen_top(), &|a| a.sec_filter_picker_screen_mid(), &|a| a.sec_filter_picker_screen_bot()) { return; }
+    if handle_vi_list(app, code, modifiers, &ListNav {
+        down: &|a| a.sec_filter_picker_down(), up:   &|a| a.sec_filter_picker_up(),
+        pgdn: &|a| a.sec_filter_picker_pgdn(), pgup: &|a| a.sec_filter_picker_pgup(),
+        end:  &|a| a.sec_filter_picker_end(),  home: &|a| a.sec_filter_picker_home(),
+        top:  &|a| a.sec_filter_picker_screen_top(),
+        mid:  &|a| a.sec_filter_picker_screen_mid(),
+        bot:  &|a| a.sec_filter_picker_screen_bot(),
+    }) { return; }
     match code {
         KeyCode::Up       => app.sec_filter_picker_up(),
         KeyCode::Down     => app.sec_filter_picker_down(),
-        KeyCode::PageUp   => app.sec_filter_picker_pgup(20),
-        KeyCode::PageDown => app.sec_filter_picker_pgdn(20),
         KeyCode::Home     => app.sec_filter_picker_home(),
         KeyCode::End      => app.sec_filter_picker_end(),
         KeyCode::Char(' ') => app.sec_filter_picker_toggle(),
@@ -2073,15 +2105,17 @@ fn handle_sec_sort_dialog(app: &mut App, key: BareKey) {
 }
 
 fn handle_sec_sort_picker(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
-    if handle_vi_list(app, code, modifiers,
-        &|a| a.sec_sort_picker_down(),   &|a| a.sec_sort_picker_up(),
-        &|a| a.sec_sort_picker_end(),    &|a| a.sec_sort_picker_home(),
-        &|a| a.sec_sort_picker_screen_top(), &|a| a.sec_sort_picker_screen_mid(), &|a| a.sec_sort_picker_screen_bot()) { return; }
+    if handle_vi_list(app, code, modifiers, &ListNav {
+        down: &|a| a.sec_sort_picker_down(), up:   &|a| a.sec_sort_picker_up(),
+        pgdn: &|a| a.sec_sort_picker_pgdn(), pgup: &|a| a.sec_sort_picker_pgup(),
+        end:  &|a| a.sec_sort_picker_end(),  home: &|a| a.sec_sort_picker_home(),
+        top:  &|a| a.sec_sort_picker_screen_top(),
+        mid:  &|a| a.sec_sort_picker_screen_mid(),
+        bot:  &|a| a.sec_sort_picker_screen_bot(),
+    }) { return; }
     match code {
         KeyCode::Up       => app.sec_sort_picker_up(),
         KeyCode::Down     => app.sec_sort_picker_down(),
-        KeyCode::PageUp   => app.sec_sort_picker_pgup(10),
-        KeyCode::PageDown => app.sec_sort_picker_pgdn(10),
         KeyCode::Home     => app.sec_sort_picker_home(),
         KeyCode::End      => app.sec_sort_picker_end(),
         KeyCode::Enter    => app.sec_sort_picker_confirm(),

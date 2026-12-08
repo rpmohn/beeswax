@@ -54,6 +54,8 @@ F3 = "\x1b[13~"
 F6 = "\x1b[17~"
 INS = "\x1b[2~"
 DEL = "\x1b[3~"
+PGUP = "\x1b[5~"
+PGDN = "\x1b[6~"
 DOWN = "\x1b[B"
 F8 = "\x1b[19~"
 F9 = "\x1b[20~"
@@ -81,8 +83,13 @@ class Beeswax:
     def __init__(self, binary):
         self.binary = binary
 
-    def run(self, path, keys, enhanced=False, keep=False, delay=0.10, boot=0.5):
-        """Send `keys`, save, and kill. Returns the raw terminal output."""
+    def run(self, path, keys, enhanced=False, keep=False, delay=0.10, boot=0.5,
+            rows=40, cols=140):
+        """Send `keys`, save, and kill. Returns the raw terminal output.
+
+        `rows`/`cols` size the pty. A page is one window, so anything that
+        pages can only be checked against a window of a known height.
+        """
         if os.path.exists(path) and not keep:
             os.remove(path)
         pid, fd = pty.fork()
@@ -93,7 +100,7 @@ class Beeswax:
             except OSError as exc:                      # pragma: no cover
                 os.write(2, str(exc).encode())
                 os._exit(1)
-        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 140, 0, 0))
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
         chunks = []
         stop = threading.Event()
@@ -199,6 +206,7 @@ class Fixtures:
         self.app = app
         self.workdir = workdir
         self._base = None
+        self._item_base = None
 
     def base(self):
         if self._base is None:
@@ -224,6 +232,57 @@ class Fixtures:
             next_id += 1
             extra["name"] = "View%d" % (i + 1)
             data["views"].append(extra)
+        data["next_id"] = next_id
+        write_save(path, data)
+        return data
+
+    def cats(self, path, n):
+        """The default tree plus n flat children of MAIN, C00..C(n-1).
+
+        Appended rather than substituted: the view's sections name category
+        ids, so replacing MAIN's children leaves them pointing at nothing.
+        """
+        data = self.base()
+        next_id = data["next_id"]
+        kids = data["categories"][0]["children"]
+        template = kids[0]
+        for i in range(n):
+            cat = json.loads(json.dumps(template))
+            cat["id"] = next_id
+            next_id += 1
+            cat["name"] = "C%02d" % i
+            cat["kind"] = "Standard"
+            cat["children"] = []
+            kids.append(cat)
+        data["next_id"] = next_id
+        write_save(path, data)
+        return data
+
+    def item_base(self):
+        """A save holding one item, as the template for cloning many."""
+        if self._item_base is None:
+            path = os.path.join(self.workdir, "_item.bwx")
+            self.app.run(path, ["o", "I", ENTER])
+            self._item_base = read_save(path)
+        return json.loads(json.dumps(self._item_base))
+
+    def items(self, path, n):
+        """n items in the first section, named I00..I(n-1).
+
+        Typing them would cost a second a piece; paging needs more items than
+        fit on a screen, so they are cloned into the save instead.
+        """
+        data = self.item_base()
+        next_id = data["next_id"]
+        template = data["items"][0]
+        out = []
+        for i in range(n):
+            item = json.loads(json.dumps(template))
+            item["id"] = next_id
+            next_id += 1
+            item["text"] = "I%02d" % i
+            out.append(item)
+        data["items"] = out
         data["next_id"] = next_id
         write_save(path, data)
         return data
@@ -480,6 +539,63 @@ def main():
     checks.check("View: Shift+Enter moves up",
                  cursor_after(["k", S_ENTER], enhanced=True), (0, 0))
 
+    # Ctrl+F was ten calls to the single-step closure, on every list, whatever
+    # the window held: handle_vi_list was only ever handed `down`/`up`, and
+    # PgDn lived in each caller's own match. Both go through `pgdn` now.
+    checks.section("A page is one window, on every list")
+
+    C_F, C_B = "\x06", "\x02"
+
+    def cat_land(keys, rows):
+        """Where the keys leave the Category Manager cursor, by renaming it."""
+        target = path("page_cats.bwx")
+        fixtures.cats(target, 40)
+        app.run(target, [F9] + keys + [F2, "Q", ENTER], keep=True, rows=rows)
+        hit = [r.strip() for r in flat_categories(read_save(target)["categories"])
+               if r.strip().startswith("Q")]
+        return hit[0] if hit else "NONE"
+
+    def item_cursor(keys, rows):
+        target = path("page_items.bwx")
+        fixtures.items(target, 40)
+        app.run(target, keys, keep=True, rows=rows)
+        view = read_save(target)["views"][0]
+        return (view["cursor_section"], view["cursor_item"])
+
+    def pane(keys, rows, build):
+        target = path("page_pane.bwx")
+        build(target)
+        return screen(app.run(target, keys, keep=True, rows=rows), rows=rows)
+
+    # Expected is what the page key itself does, so these say "the two agree"
+    # rather than naming a row, and survive a change to the chrome.
+    checks.check("CatMgr: Ctrl+F goes where PgDn goes",
+                 cat_land(GG + [C_F], 40), cat_land(GG + [PGDN], 40))
+    checks.check("CatMgr: and in a 14-row window too",
+                 cat_land(GG + [C_F], 14), cat_land(GG + [PGDN], 14))
+    checks.check("CatMgr: Ctrl+B goes where PgUp goes",
+                 cat_land(["G", C_B], 40), cat_land(["G", PGUP], 40))
+    # The whole point: the distance is the window, not a number. Without this
+    # the pair above would still pass if both were hardcoded to the same number.
+    checks.check("CatMgr: a short window pages less than a tall one",
+                 cat_land(GG + [PGDN], 14) != cat_land(GG + [PGDN], 40), True)
+    checks.check("CatMgr: j ten times is still ten rows, not a page",
+                 cat_land(GG + ["j"] * 10, 40), "QC05")
+
+    checks.check("View: Ctrl+F goes where PgDn goes",
+                 item_cursor(GG + [C_F], 40), item_cursor(GG + [PGDN], 40))
+    checks.check("View: and in a 20-row window too",
+                 item_cursor(GG + [C_F], 20), item_cursor(GG + [PGDN], 20))
+    checks.check("View: a short window pages less than a tall one",
+                 item_cursor(GG + [PGDN], 20) != item_cursor(GG + [PGDN], 40), True)
+
+    checks.check("View Manager: Ctrl+F goes where PgDn goes",
+                 pane([F8, C_F], 20, lambda t: fixtures.make(t, views=25)),
+                 pane([F8, PGDN], 20, lambda t: fixtures.make(t, views=25)))
+    checks.check("Column-head picker: Ctrl+F goes where PgDn goes",
+                 pane([alt("l"), C_F], 20, lambda t: fixtures.cats(t, 40)),
+                 pane([alt("l"), PGDN], 20, lambda t: fixtures.cats(t, 40)))
+
     # The column-head picker is the Choices overlay on the Column Add form. It
     # carries the affordances the retired quick-add picker had: search, inline
     # create, rename, properties, delete.
@@ -700,7 +816,7 @@ def main():
     C_H, C_J, C_K, C_L = "\x08", "\x0a", "\x0b", "\x0c"
     C_LEFT, C_RIGHT = "\x1b[1;5D", "\x1b[1;5C"
     C_UP, C_DOWN = "\x1b[1;5A", "\x1b[1;5B"
-    PGUP, PGDN, C_PGDN = "\x1b[5~", "\x1b[6~", "\x1b[6;5~"
+    C_PGDN = "\x1b[6;5~"
 
     checks.check("the calendar opens on today", cal_date([]), off(0))
 

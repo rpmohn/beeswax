@@ -199,6 +199,10 @@ Add, Section Select, and the sort and filter dialogs — takes the same keys:
 | i / o / x / u | Rename / create / delete / undo, where the list supports it |
 | Enter / Esc | Confirm / cancel |
 
+A page is one window — whatever the list is showing at that moment, not a fixed
+number of rows — so it is shorter in a short terminal and the same in every
+list. PgDn and Ctrl+F are the same key, as are PgUp and Ctrl+B.
+
 Enter means *confirm* in a dialog or a picker, where there is something to
 confirm. On the two full screens in that list there is not, so Enter moves
 instead: in the Category Manager Enter and Shift+Enter go down and up, the same
