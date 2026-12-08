@@ -51,6 +51,7 @@ ESC = "\x1b"
 TAB = "\t"
 F2 = "\x1b[12~"
 F3 = "\x1b[13~"
+F5 = "\x1b[15~"
 F6 = "\x1b[17~"
 INS = "\x1b[2~"
 DEL = "\x1b[3~"
@@ -760,6 +761,44 @@ def main():
     checks.check("and << puts it back",
                  cats([F9] + GG + ["j", "j", shifted(46, 62), shifted(44, 60)],
                       enhanced=True)[2], "  When")
+
+    # The flags beeswax pushes are the only part of the enhanced protocol this
+    # harness can check. The flags tell a real terminal how to encode its keys,
+    # and here the harness is the thing choosing the encoding -- so it can read
+    # what beeswax asks for, but never observe the effect of having asked.
+    checks.section("Keyboard-enhancement flags")
+
+    # Kitty protocol bits, as crossterm names them.
+    DISAMBIGUATE, EVENT_TYPES, ALTERNATE_KEYS = 1, 2, 4
+    ALL_KEYS_AS_ESCAPE_CODES = 8
+    WANTED = EVENT_TYPES | ALTERNATE_KEYS | ALL_KEYS_AS_ESCAPE_CODES
+
+    def pushes(keys):
+        """Every flag set beeswax asks the terminal for, in order.
+
+        EDITOR is a command that returns at once, so F5 completes its round trip
+        through the editor and the app re-pushes on the way back in.
+        """
+        target = path("flags.bwx")
+        write_save(target, fixtures.item_base())
+        os.environ["EDITOR"] = "/bin/true"
+        try:
+            raw = app.run(target, keys, keep=True, enhanced=True, delay=0.6)
+        finally:
+            os.environ.pop("EDITOR", None)
+        return [int(n) for n in re.findall(rb"\x1b\[>(\d+)u", raw)]
+
+    checks.check("startup asks for the three the app needs",
+                 pushes([]), [WANTED])
+    # Two sites push these, and a flag missing from one leaves the terminal in a
+    # different mode for the rest of the session -- which is what happened to
+    # ALTERNATE_KEYS, so the resume path dropped it and the shifted punctuation
+    # stopped working after the first note edit.
+    after_editor = pushes([F5])
+    checks.check("F5 round-trips through $EDITOR and pushes again",
+                 len(after_editor), 2)
+    checks.check("and asks for exactly the same flags both times",
+                 after_editor, [WANTED, WANTED])
 
     # The column-head picker is the Choices overlay on the Column Add form. It
     # carries the affordances the retired quick-add picker had: search, inline

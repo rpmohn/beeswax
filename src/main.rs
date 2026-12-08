@@ -26,6 +26,24 @@ use ratatui::{backend::CrosstermBackend, Terminal};
 use app::App;
 use ui::{input::handle_event, render::render};
 
+/// The keyboard-enhancement flags the app runs with.
+///
+/// One definition because there are two places that push them -- startup, and
+/// the return from $EDITOR after F5 -- and a flag missing from either leaves the
+/// terminal in a different mode for the rest of the session. That is how
+/// REPORT_ALTERNATE_KEYS came to be absent from the resume path while the
+/// startup path had it.
+///
+/// REPORT_ALTERNATE_KEYS is what makes a shifted key legible. Without it the
+/// terminal reports the *base* key plus a shift modifier -- CSI 103;2u for
+/// Shift+g -- so every shifted binding arrives as its unshifted twin, and
+/// `G`, `H`, `M`, `L`, `?`, `{`, `}`, `<<` and `>>` all stop working. With it
+/// the shifted codepoint comes too (CSI 103:71;2u), which crossterm reads.
+const KEYBOARD_FLAGS: KeyboardEnhancementFlags =
+    KeyboardEnhancementFlags::REPORT_EVENT_TYPES
+        .union(KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES)
+        .union(KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS);
+
 fn main() -> io::Result<()> {
     // ── CLI arg parsing ───────────────────────────────────────────────────────
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -115,20 +133,7 @@ fn main() -> io::Result<()> {
     // Enable enhanced keyboard protocol if the terminal supports it.
     let enhanced = supports_keyboard_enhancement().unwrap_or(false);
     if enhanced {
-        let _ = execute!(
-            stdout,
-            PushKeyboardEnhancementFlags(
-                KeyboardEnhancementFlags::REPORT_EVENT_TYPES
-                    | KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES
-                    // Without this the terminal reports the *base* key plus a
-                    // shift modifier -- CSI 103;2u for Shift+g -- and every
-                    // shifted binding arrives as its unshifted twin: G, H, M, L,
-                    // ?, {, }, << and >> all stopped working under the enhanced
-                    // protocol.  Asking for the alternate keys makes it send the
-                    // shifted codepoint too, which crossterm then reports.
-                    | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS,
-            )
-        );
+        let _ = execute!(stdout, PushKeyboardEnhancementFlags(KEYBOARD_FLAGS));
     }
 
     let backend = CrosstermBackend::new(stdout);
@@ -196,13 +201,8 @@ fn main() -> io::Result<()> {
             enable_raw_mode()?;
             execute!(terminal.backend_mut(), EnterAlternateScreen)?;
             if enhanced {
-                let _ = execute!(
-                    terminal.backend_mut(),
-                    PushKeyboardEnhancementFlags(
-                        KeyboardEnhancementFlags::REPORT_EVENT_TYPES
-                            | KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES,
-                    )
-                );
+                let _ = execute!(terminal.backend_mut(),
+                                 PushKeyboardEnhancementFlags(KEYBOARD_FLAGS));
             }
             terminal.clear()?;
 
