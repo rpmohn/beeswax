@@ -12,15 +12,17 @@ use crate::app::{App, AppScreen, AskChoice, AssignMode, CatInsert, CatMode, Choi
                  cat_note_indicator, col_autocomplete_match, flatten_cats,
                  format_date_value, stored_scroll_start, today, visible_item_indices};
 use crate::doc;
-use crate::model::{FilterOp, SortNewItems, SortOn, SortOrder, SortSeq};
-use crate::model::ColFormat;
-use crate::model::{CategoryKind, Column, DateDisplay, Clock, DateFmtCode};
-use super::{catmgr, centered_rect, cursor_split, fkeys, menu, pad_or_trunc, title_bar_top};
+use crate::text::word_wrap_lines;
 
+// The page has its own, in ASCII: see print.rs.
 const SECTION_PREFIX:    &str = " ";
 const ITEM_PREFIX:       &str = "    \u{2022} ";   // bullet  •
 const ITEM_NOTE_PREFIX:  &str = "    \u{266A} ";   // musical eighth note ♪ (single note indicator)
 const ITEM_DONE_PREFIX:  &str = "    \u{203C} ";   // double exclamation mark ‼
+use crate::model::{FilterOp, SortNewItems, SortOn, SortOrder, SortSeq};
+use crate::model::ColFormat;
+use crate::model::{CategoryKind, Column, DateDisplay, Clock, DateFmtCode};
+use super::{catmgr, centered_rect, cursor_split, fkeys, menu, pad_or_trunc, title_bar_top};
 
 pub fn render(frame: &mut Frame, app: &App) {
     let area = frame.area();
@@ -1786,53 +1788,6 @@ pub fn render(frame: &mut Frame, app: &App) {
 
 }
 
-/// Word-wrap `text` to lines of at most `width` chars, tracking char offsets.
-/// Breaks at the last space within each line; hard-breaks words longer than `width`.
-/// Returns `(lines, starts)` where `starts[i]` is the char index in `text` where line i begins.
-/// Always returns at least one element.
-fn word_wrap_lines(text: &str, width: usize) -> (Vec<String>, Vec<usize>) {
-    if width == 0 { return (vec![String::new()], vec![0]); }
-    let chars: Vec<char> = text.chars().collect();
-    let total = chars.len();
-    let mut lines:  Vec<String> = Vec::new();
-    let mut starts: Vec<usize>  = Vec::new();
-    let mut pos = 0usize; // char index into chars
-    while pos < total {
-        // Skip leading spaces (only on lines after the first)
-        if !lines.is_empty() {
-            while pos < total && chars[pos] == ' ' { pos += 1; }
-            if pos >= total { break; }
-        }
-        let line_start = pos;
-        // Find the furthest break point within [pos, pos+width)
-        let end = (pos + width).min(total);
-        // Look for last space in [pos, end)
-        let last_space = chars[pos..end].iter().rposition(|&c| c == ' ');
-        let break_at = if end == total {
-            // Reached end of text — take everything
-            end
-        } else if let Some(sp) = last_space {
-            pos + sp
-        } else {
-            // No space found → hard break
-            end
-        };
-        let line: String = chars[pos..break_at].iter().collect();
-        // Trim trailing spaces except on the last segment, where trailing spaces
-        // are intentionally typed by the user and must be preserved for cursor rendering.
-        let is_last = break_at == total;
-        let line = if is_last { line } else { line.trim_end_matches(' ').to_string() };
-        lines.push(line);
-        starts.push(line_start);
-        pos = break_at;
-    }
-    if lines.is_empty() {
-        lines.push(String::new());
-        starts.push(0);
-    }
-    (lines, starts)
-}
-
 /// Given wrap starts and cursor char position, return `(line_idx, col_within_line)`.
 fn find_cursor_in_wrapped(starts: &[usize], lines: &[String], cursor: usize) -> (usize, usize) {
     let line_idx = starts.partition_point(|&s| s <= cursor).saturating_sub(1).min(lines.len().saturating_sub(1));
@@ -1908,7 +1863,7 @@ fn col_cells(
 
 /// Spans for a column cell in edit mode: scrolling window + cursor-highlighted char.
 /// `hint` is an optional dim autocomplete suffix shown after typed text.
-fn cell_edit_spans(buffer: &str, cursor: usize, width: usize, hint: Option<&str>, text_style: Style, cursor_style: Style) -> Vec<Span<'static>> {
+pub fn cell_edit_spans(buffer: &str, cursor: usize, width: usize, hint: Option<&str>, text_style: Style, cursor_style: Style) -> Vec<Span<'static>> {
     let chars: Vec<char> = buffer.chars().collect();
     let cur   = cursor.min(chars.len());
     // Scroll the window left so the cursor is always visible.

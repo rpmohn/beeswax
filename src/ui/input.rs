@@ -1,5 +1,5 @@
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use crate::app::{App, AppScreen, AskChoice, AssignMode, CalStep, ChoicesKind, CatInsert, CatMode, CatPropsField, ColMode, ColFormField, ColPos, CursorPos, CustomizeSubMode, DateFilterField, FilePropsField, FilterState, MenuState, Mode, PropsField, SaveState, SecPropsField, SectionInsert, SectionMode, SortState, ViewMgrMode, ViewPropsField};
+use crate::app::{App, AppScreen, AskChoice, AssignMode, CalStep, ChoicesKind, CatInsert, CatMode, CatPropsField, ColMode, ColFormField, ColPos, CursorPos, CustomizeSubMode, PrintField, PrintMode, DateFilterField, FilePropsField, FilterState, MenuState, Mode, PropsField, SaveState, SecPropsField, SectionInsert, SectionMode, SortState, ViewMgrMode, ViewPropsField};
 
 // ── Keys with no chord held ──────────────────────────────────────────────────
 
@@ -166,6 +166,44 @@ fn edit_text_field(app: &mut App, code: KeyCode, modifiers: KeyModifiers,
     result
 }
 
+/// The Print Final box's File field, when that is the field it is on.
+fn print_file_field(app: &mut App) -> Option<TextField<'_>> {
+    match &mut app.print_mode {
+        PrintMode::Final { field: PrintField::File, file_buf, file_cur, .. } =>
+            Some(TextField::new(file_buf, file_cur)),
+        _ => None,
+    }
+}
+
+/// Print Final, and the message that reports what it did.
+fn handle_print(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
+    // The message is only a message: anything at all dismisses it.
+    if matches!(app.print_mode, PrintMode::Done { .. }) {
+        app.print_cancel();
+        return;
+    }
+    // The File field takes text, so the shared editor sees the key first and
+    // the verbs below are what it leaves: a space belongs in a filename, and
+    // Left and Right move along it rather than changing a setting.
+    if matches!(&app.print_mode, PrintMode::Final { field: PrintField::File, .. }) {
+        match edit_text_field(app, code, modifiers, print_file_field) {
+            LineEditResult::Handled   => return,
+            LineEditResult::Confirm   => { app.print_confirm(); return; }
+            LineEditResult::Cancel    => { app.print_cancel();  return; }
+            LineEditResult::Unhandled => {}
+        }
+    }
+    BareKey::dispatch(code, modifiers, app, |app, key| match key.code() {
+        KeyCode::Up | KeyCode::BackTab      => app.print_field_prev(),
+        KeyCode::Down | KeyCode::Tab        => app.print_field_next(),
+        KeyCode::Char(' ') | KeyCode::Right => app.print_cycle_field(),
+        KeyCode::Left                       => app.print_cycle_field(),
+        KeyCode::Enter                      => app.print_confirm(),
+        KeyCode::Esc                        => app.print_cancel(),
+        _ => {}
+    });
+}
+
 fn item_search_field(app: &mut App) -> Option<TextField<'_>> {
     let (buf, cursor, _forward) = app.item_search.as_mut()?;
     Some(TextField::new(buf, cursor))
@@ -212,6 +250,12 @@ pub fn handle_event(app: &mut App, event: Event) {
     // File Properties dialog takes priority
     if matches!(app.save_state, SaveState::FileProps { .. }) {
         handle_file_props(app, code, modifiers);
+        return;
+    }
+
+    // The printing dialogs take priority
+    if !matches!(app.print_mode, PrintMode::Normal) {
+        handle_print(app, code, modifiers);
         return;
     }
 

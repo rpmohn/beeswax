@@ -452,6 +452,33 @@ pub enum SortState {
     },
 }
 
+/// Which field the Print Final box is on.
+#[derive(Clone, Copy, PartialEq)]
+pub enum PrintField {
+    What,
+    Include,
+    File,
+}
+
+/// The printing dialogs.
+///
+/// The settings are edited in `Final` and copied to `print_settings` on ENTER,
+/// so ESC leaves nothing behind.
+pub enum PrintMode {
+    Normal,
+    Final {
+        field:    PrintField,
+        what:     crate::print::PrintWhat,
+        include:  crate::print::PrintInclude,
+        file_buf: String,
+        file_cur: usize,
+    },
+    /// What came of it, shown until a key is pressed.
+    Done {
+        message: String,
+    },
+}
+
 pub enum SectionMode {
     Normal,
     AutoRemoveError,
@@ -676,6 +703,12 @@ pub struct App {
     pub last_search_forward: bool,
     // Section
     pub sec_mode:    SectionMode,
+    // Print
+    pub print_mode:     PrintMode,
+    /// The Print Final settings, remembered for the session.  Agenda kept them
+    /// in the file; named print sets are the place to do that here, so until
+    /// those exist these start at their defaults every run.
+    pub print_settings: crate::print::PrintSettings,
     // Menu
     pub menu:        MenuState,
     // Note
@@ -2600,6 +2633,8 @@ impl App {
             last_search: None,
             last_search_forward: true,
             sec_mode:    SectionMode::Normal,
+            print_mode:     PrintMode::Normal,
+            print_settings: crate::print::PrintSettings::default(),
             menu:         MenuState::Closed,
             pending_note: None,
             file_path:        None,
@@ -2656,6 +2691,8 @@ impl App {
             last_search: None,
             last_search_forward: true,
             sec_mode:    SectionMode::Normal,
+            print_mode:     PrintMode::Normal,
+            print_settings: crate::print::PrintSettings::default(),
             menu:         MenuState::Closed,
             pending_note: None,
             file_path:        path,
@@ -3075,6 +3112,7 @@ impl App {
             MenuAction::ViewProperties   => self.open_view_props(),
             MenuAction::FileSave                => { self.handle_file_save(); }
             MenuAction::FileProperties          => { self.open_file_props(); }
+            MenuAction::PrintFinal              => { self.print_open_final(); }
             MenuAction::Customize => { self.open_customize(); return; }
             MenuAction::Noop => {}
         }
@@ -8268,6 +8306,77 @@ impl App {
     }
 
 
+
+    // ── Printing ──────────────────────────────────────────────────────────────
+
+    /// File > Print > Final.
+    pub fn print_open_final(&mut self) {
+        let file_buf = self.print_settings.file.clone();
+        self.print_mode = PrintMode::Final {
+            field:    PrintField::What,
+            what:     self.print_settings.what,
+            include:  self.print_settings.include,
+            file_cur: file_buf.chars().count(),
+            file_buf,
+        };
+    }
+
+    /// Any key dismisses the result message; ESC closes the Print Final box.
+    pub fn print_cancel(&mut self) {
+        self.print_mode = PrintMode::Normal;
+    }
+
+    pub fn print_field_next(&mut self) {
+        if let PrintMode::Final { field, .. } = &mut self.print_mode {
+            *field = match *field {
+                PrintField::What    => PrintField::Include,
+                PrintField::Include => PrintField::File,
+                PrintField::File    => PrintField::What,
+            };
+        }
+    }
+
+    pub fn print_field_prev(&mut self) {
+        if let PrintMode::Final { field, .. } = &mut self.print_mode {
+            *field = match *field {
+                PrintField::What    => PrintField::File,
+                PrintField::Include => PrintField::What,
+                PrintField::File    => PrintField::Include,
+            };
+        }
+    }
+
+    /// SPACE on a choice field steps to its next choice.
+    pub fn print_cycle_field(&mut self) {
+        if let PrintMode::Final { field, what, include, .. } = &mut self.print_mode {
+            match *field {
+                PrintField::What    => *what    = what.next(),
+                PrintField::Include => *include = include.next(),
+                PrintField::File    => {}
+            }
+        }
+    }
+
+    /// ENTER in the Print Final box: keep the settings and write the file.
+    pub fn print_confirm(&mut self) {
+        let PrintMode::Final { what, include, file_buf, .. } = &self.print_mode else { return };
+        self.print_settings = crate::print::PrintSettings {
+            what:    *what,
+            include: *include,
+            file:    file_buf.trim().to_string(),
+        };
+        let path  = crate::print::resolve_file(&self.print_settings, self.file_path.as_deref());
+        let pages = crate::print::text_pages(self, &self.print_settings);
+        let text  = crate::print::pages_to_text(&pages);
+        let message = match std::fs::write(&path, text.as_bytes()) {
+            Ok(())  => format!("{} page{} written to {}",
+                               pages.len(),
+                               if pages.len() == 1 { "" } else { "s" },
+                               path.display()),
+            Err(e)  => format!("Could not write {}: {}", path.display(), e),
+        };
+        self.print_mode = PrintMode::Done { message };
+    }
 
     // ── File Properties dialog ────────────────────────────────────────────────
 

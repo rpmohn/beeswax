@@ -17,6 +17,7 @@ pub enum MenuAction {
     FileSave,
     FileProperties,
     Customize,
+    PrintFinal,
 }
 
 pub struct SubSubItem {
@@ -83,7 +84,7 @@ static VIEW_SUB: &[SubItem] = &[
 ];
 
 static PRINT_SUB: &[SubItem] = &[
-    SubItem { label: "Final",       description: "Print final output to printer",           action: MenuAction::Noop, children: None },
+    SubItem { label: "Final",       description: "Print final output to printer",           action: MenuAction::PrintFinal, children: None },
     SubItem { label: "Preview",     description: "Preview print output on screen",          action: MenuAction::Noop, children: None },
     SubItem { label: "Layout",      description: "Edit the print layout",                   action: MenuAction::Noop, children: None },
     SubItem { label: "Setup",       description: "Edit print setup options",                action: MenuAction::Noop, children: None },

@@ -1,0 +1,131 @@
+//! The printing dialogs: the Print Final box and the message that follows it.
+
+use ratatui::Frame;
+use ratatui::layout::{Alignment, Rect};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+
+use crate::app::{App, PrintField, PrintMode};
+use crate::print;
+use super::{centered_rect, dlabel_style, pad_or_trunc};
+use super::view::cell_edit_spans;
+
+/// Both printing dialogs, drawn over whatever screen is up.
+pub fn render_overlay(frame: &mut Frame, app: &App, area: Rect) {
+    match &app.print_mode {
+        PrintMode::Normal => {}
+        PrintMode::Final { field, what, include, file_buf, file_cur } =>
+            render_final(frame, app, area, *field, *what, *include, file_buf, *file_cur),
+        PrintMode::Done { message } => render_done(frame, app, area, message),
+    }
+}
+
+fn render_final(
+    frame: &mut Frame, app: &App, area: Rect,
+    field: PrintField,
+    what: print::PrintWhat,
+    include: print::PrintInclude,
+    file_buf: &str,
+    file_cur: usize,
+) {
+    let dlg = centered_rect(60, 11, area);
+    frame.render_widget(Clear, dlg);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Double)
+        .title_top(Line::from(" Print Final ").alignment(Alignment::Center))
+        .title_bottom(
+            Line::from(" SPACE to change, ENTER to print, ESC to cancel ")
+                .alignment(Alignment::Center),
+        )
+        .style(app.theme.dialog_border);
+    frame.render_widget(block.clone(), dlg);
+    let inner = block.inner(dlg);
+
+    let dlabel  = app.theme.dialog_label;
+    let dsel    = app.theme.dialog_label_sel;
+    let rev     = app.theme.item_selected_field;
+    let label_w = 14usize;
+    let field_w = (inner.width as usize).saturating_sub(label_w + 1);
+
+    // A choice field: its value is highlighted when the field is on.
+    let choice = |label: &str, value: &str, active: bool| {
+        Line::from(vec![
+            Span::styled(format!("{:<w$}", label, w = label_w), dlabel_style(active, dlabel, dsel)),
+            Span::raw(" "),
+            Span::styled(
+                pad_or_trunc(value, field_w.saturating_sub(1)),
+                if active { rev } else { app.theme.view_item },
+            ),
+        ])
+    };
+
+    let file_active = field == PrintField::File;
+    let file_spans: Vec<Span> = {
+        let label = Span::styled(
+            format!("{:<w$}", "  File:", w = label_w),
+            dlabel_style(file_active, dlabel, dsel),
+        );
+        if file_active {
+            let mut spans = vec![label, Span::raw(" ")];
+            spans.extend(cell_edit_spans(
+                file_buf, file_cur, field_w.saturating_sub(1), None,
+                app.theme.view_item, rev,
+            ));
+            spans
+        } else if file_buf.trim().is_empty() {
+            // Empty means the default, so show what that is rather than nothing.
+            let def = print::resolve_file(
+                &print::PrintSettings::default(),
+                app.file_path.as_deref(),
+            );
+            let name = def.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            vec![label, Span::raw(" "),
+                 Span::styled(pad_or_trunc(&name, field_w.saturating_sub(1)), dlabel)]
+        } else {
+            vec![label, Span::raw(" "),
+                 Span::styled(pad_or_trunc(file_buf, field_w.saturating_sub(1)), app.theme.view_item)]
+        }
+    };
+
+    let lines = vec![
+        Line::from(""),
+        choice("  Print:",   what.label(),    field == PrintField::What),
+        Line::from(""),
+        choice("  Include:", include.label(), field == PrintField::Include),
+        Line::from(""),
+        Line::from(file_spans),
+        Line::from(""),
+        Line::from(Span::styled(
+            format!("  Text file, {} by {} characters a page.", print::PAGE_COLS, print::PAGE_LINES),
+            dlabel,
+        )),
+    ];
+    frame.render_widget(Paragraph::new(lines).style(app.theme.dialog), inner);
+}
+
+fn render_done(frame: &mut Frame, app: &App, area: Rect, message: &str) {
+    let w = (message.chars().count() + 6).clamp(30, area.width.saturating_sub(4) as usize) as u16;
+    let dlg = centered_rect(w, 7, area);
+    frame.render_widget(Clear, dlg);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Plain)
+        .title_top(Line::from(" Print ").alignment(Alignment::Center))
+        .title_bottom(Line::from(" Press any key to continue ").alignment(Alignment::Center))
+        .style(app.theme.dialog_border);
+    frame.render_widget(block.clone(), dlg);
+    let inner = block.inner(dlg);
+
+    let iw   = inner.width as usize;
+    let text: String = message.chars().take(iw).collect();
+    let pad  = (iw.saturating_sub(text.chars().count())) / 2;
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::from(""),
+            Line::from(Span::raw(format!("{}{}", " ".repeat(pad), text))),
+            Line::from(""),
+        ]).style(app.theme.dialog),
+        inner,
+    );
+}

@@ -59,6 +59,8 @@ DEL = "\x1b[3~"
 PGUP = "\x1b[5~"
 PGDN = "\x1b[6~"
 DOWN = "\x1b[B"
+RIGHT = "\x1b[C"
+F10 = "\x1b[21~"
 F8 = "\x1b[19~"
 F9 = "\x1b[20~"
 CTRL_S = "\x13"
@@ -1788,6 +1790,94 @@ def main():
                  kill_ring([C_Y]), ["hello"])
     checks.check("and nothing arrives without the yank",
                  kill_ring(list("x")), ["x"])
+
+    # ── Printing ──────────────────────────────────────────────────────────
+    # Print > Final writes a text file. The page is 65 columns by 54 lines and
+    # not yet adjustable, so these read the file rather than the screen: what
+    # is on paper is the thing being checked.
+    checks.section("Printing writes what the view shows")
+
+    PRINT_MENU = [F10] + [RIGHT] * 4 + [ENTER, ENTER]   # Print > Final
+
+    def printed(keys, note=None, name="print.bwx"):
+        """Run Print > Final with `keys` in the box; return the file's lines.
+
+        save=False because the box is the last thing up and a save would
+        confirm nothing; the print itself is what writes to disk.
+        """
+        target = path(name)
+        fixtures.sections(target, 2, 3)
+        data = read_save(target)
+        data["items"][0]["text"] = ("Call the plumber about the kitchen tap, "
+                                    "which has been dripping since Tuesday")
+        if note:
+            data["items"][0]["note"] = note
+        write_save(target, data)
+        out = target[:-4] + ".prt"
+        if os.path.exists(out):
+            os.remove(out)
+        app.run(target, PRINT_MENU + keys, keep=True, save=False)
+        if not os.path.exists(out):
+            return None
+        with open(out) as fh:
+            return fh.read().split("\n")
+
+    NOTE = "Rang twice, no answer. Try the mobile on the card."
+
+    checks.check("ENTER prints beside the .bwx file",
+                 printed([ENTER]) is not None, True)
+    checks.check("ESC prints nothing",
+                 printed([ESC]), None)
+
+    def heads(lines):
+        """Section heads only: a head is indented one space, an item four."""
+        return [l for l in lines if l.startswith(" ") and not l.startswith("  ")]
+
+    lines = printed([ENTER])
+    checks.check("the section heads are on the page",
+                 heads(lines),
+                 [" Initial Section", " Section2"])
+    checks.check("and so is every item, in order",
+                 [l for l in lines if l.startswith("    ")][:4],
+                 ["    - Call the plumber about the kitchen tap, which has been",
+                  "      dripping since Tuesday",
+                  "    - I01",
+                  "    - I02"])
+    checks.check("nothing reaches past the page width",
+                 max(len(l) for l in lines) <= 65, True)
+    # A printed file is read by a printer or an editor that chose its own
+    # codepage, so the page says what it has to say in ASCII.
+    checks.check("and nothing on the page is outside ASCII",
+                 max(ord(c) for l in printed([TAB, " ", ENTER], note=NOTE) + lines
+                     for c in l) < 128, True)
+
+    # TAB walks What -> Include -> File, so one TAB then SPACE steps Include.
+    noted = printed([TAB, " ", ENTER], note=NOTE)
+    checks.check("Items & notes indents the note under its item",
+                 [l for l in noted if "Rang twice" in l],
+                 ["     Rang twice, no answer. Try the mobile on the card."] * 2)
+    only = printed([TAB, " ", " ", ENTER], note=NOTE)
+    checks.check("Notes only leaves the item text out",
+                 ("Rang twice" in "\n".join(only), "plumber" in "\n".join(only)),
+                 (True, False))
+
+    # SPACE on the first field steps Print: View -> Section -> Current item.
+    checks.check("Section prints one section",
+                 heads(printed([" ", ENTER])),
+                 [" Initial Section"])
+    checks.check("and Current item prints the item alone",
+                 [l for l in printed([" ", " ", ENTER]) if l.strip()],
+                 ["    - Call the plumber about the kitchen tap, which has been",
+                  "      dripping since Tuesday"])
+
+    # The File field takes text, and a bare name belongs beside the .bwx file
+    # rather than in whatever directory beeswax was started from.
+    target = path("named.bwx")
+    fixtures.sections(target, 1, 1)
+    app.run(target, PRINT_MENU + [TAB, TAB] + list("out.txt") + [ENTER],
+            keep=True, save=False)
+    checks.check("a typed File name is used, beside the .bwx",
+                 os.path.exists(path("out.txt")), True)
 
     total = checks.passed + len(checks.failed)
     print("\n%d/%d passed" % (checks.passed, total))

@@ -4,6 +4,8 @@ mod doc;
 mod menu;
 mod model;
 mod persist;
+mod print;
+mod text;
 mod theme;
 mod ui;
 

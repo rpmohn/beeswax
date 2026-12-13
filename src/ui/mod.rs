@@ -3,6 +3,7 @@ pub mod customize;
 pub mod fkeys;
 pub mod input;
 pub mod menu;
+pub mod print;
 pub mod render;
 pub mod view;
 pub mod viewmgr;
@@ -25,14 +26,7 @@ pub fn dlabel_style(active: bool, normal: ratatui::style::Style, selected: ratat
 }
 
 /// Pad `s` to width `w` with spaces, or truncate it to `w` chars.
-pub fn pad_or_trunc(s: &str, w: usize) -> String {
-    let len = s.chars().count();
-    if len >= w {
-        s.chars().take(w).collect()
-    } else {
-        format!("{}{}", s, " ".repeat(w - len))
-    }
-}
+pub use crate::text::pad_or_trunc;
 
 /// Build a centered Yes/No button line for confirmation dialogs.
 /// `inner_w` is the available inner width. `yes_active` selects which button is reversed.
