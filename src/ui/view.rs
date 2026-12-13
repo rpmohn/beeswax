@@ -9,8 +9,9 @@ use crate::app::{App, AppScreen, AskChoice, AssignMode, CatInsert, CatMode, Choi
                  CursorPos, FilePropsField, FilePropsPasswordSub, FilterState, MenuState, Mode,
                  PropsField, SUB_PICK_ROWS, SaveState, SecPropsField, SectionFormField, SectionInsert,
                  SectionMode, SortField, SortState, TimeField, cat_is_date,
-                 cat_note_indicator, col_autocomplete_match, col_display_values, flatten_cats,
+                 cat_note_indicator, col_autocomplete_match, flatten_cats,
                  format_date_value, stored_scroll_start, today, visible_item_indices};
+use crate::doc;
 use crate::model::{FilterOp, SortNewItems, SortOn, SortOrder, SortSeq};
 use crate::model::ColFormat;
 use crate::model::{CategoryKind, Column, DateDisplay, Clock, DateFmtCode};
@@ -100,9 +101,6 @@ pub fn render(frame: &mut Frame, app: &App) {
         None
     };
 
-    let done_cat_id: Option<usize> = flatten_cats(&app.categories)
-        .iter().find(|c| c.name == "Done").map(|c| c.id);
-
     let body_h = body_inner.height as usize;
     let mut lines: Vec<Line> = Vec::new();
     let mut cursor_first_line: usize = 0;
@@ -110,24 +108,20 @@ pub fn render(frame: &mut Frame, app: &App) {
     let mut cursor_line_found  = false;
     let mut lmap: Vec<(CursorPos, usize, usize)> = Vec::new();
 
-    // Precompute which sections are visible (non-empty when hide_empty_sections is on).
-    let visible_sections: Vec<usize> = if app.view.hide_empty_sections {
-        (0..app.view.sections.len())
-            .filter(|&s| !visible_item_indices(&app.items, &app.view, s, &app.categories).is_empty())
-            .collect()
-    } else {
-        (0..app.view.sections.len()).collect()
-    };
+    // What the view holds, resolved once.  Which sections and items are visible,
+    // the note indicators, the Done flag and the column values all used to be
+    // worked out here, in among the spans; `doc::view_doc` answers all of it and
+    // the printer asks the same questions of it.
+    let doc = doc::view_doc(app);
 
-    for (display_pos, &s_idx) in visible_sections.iter().enumerate() {
-        let section = &app.view.sections[s_idx];
+    for (display_pos, sec) in doc.sections.iter().enumerate() {
+        let s_idx = sec.idx;
         let cursor_on_head = matches!(&app.cursor, CursorPos::SectionHead(i) if *i == s_idx);
 
         // ── Section head row ─────────────────────────────────────────────
         // Note indicator: leading space replaced with ♪/♬ when backing category has a note/file.
-        let sec_note_ind = cat_note_indicator(&app.categories, section.cat_id);
-        let sec_prefix = if !sec_note_ind.is_empty() { sec_note_ind } else { SECTION_PREFIX };
-        let sec_display_name = format!("{}{}", section.name, app.section_filter_notation(s_idx));
+        let sec_prefix = if !sec.note_ind.is_empty() { sec.note_ind } else { SECTION_PREFIX };
+        let sec_display_name = &sec.name;
 
         // Left column header cells
         let head_col_text_style = if cursor_on_head && matches!(app.mode, Mode::Normal) {
@@ -246,9 +240,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         lmap.push((CursorPos::SectionHead(s_idx), head_first, lines.len() - 1));
 
         // ── Item rows ────────────────────────────────────────────────────
-        let sec_item_indices = visible_item_indices(&app.items, &app.view, s_idx, &app.categories);
-        for (i_idx, &gi) in sec_item_indices.iter().enumerate() {
-            let item = &app.items[gi];
+        for (i_idx, it) in sec.items.iter().enumerate() {
             let cursor_on_item = matches!(
                 &app.cursor,
                 CursorPos::Item { section: si, item: ii } if *si == s_idx && *ii == i_idx
@@ -257,8 +249,9 @@ pub fn render(frame: &mut Frame, app: &App) {
             // item should lose its selection highlight immediately.
             let show_selected = cursor_on_item && !matches!(app.mode, Mode::Create { .. });
 
-            let is_done    = done_cat_id.map(|id| item.values.contains_key(&id)).unwrap_or(false);
-            let item_pfx   = if is_done { ITEM_DONE_PREFIX } else if item.note.is_empty() { ITEM_PREFIX } else { ITEM_NOTE_PREFIX };
+            let item_pfx   = if it.done { ITEM_DONE_PREFIX }
+                             else if !it.has_note() { ITEM_PREFIX }
+                             else { ITEM_NOTE_PREFIX };
             let pfx_w      = item_pfx.chars().count();
             let max_text_w = main_col_w.saturating_sub(pfx_w);
 
@@ -268,25 +261,16 @@ pub fn render(frame: &mut Frame, app: &App) {
             // Determine the text source for wrapping: buffer when editing col=0, else item.text.
             let editing_text = cursor_on_item && matches!(&app.mode, Mode::Edit { col, .. } if *col == 0);
             let wrap_src = if editing_text {
-                if let Mode::Edit { buffer, .. } = &app.mode { buffer.as_str() } else { item.text.as_str() }
+                if let Mode::Edit { buffer, .. } = &app.mode { buffer.as_str() } else { it.text.as_str() }
             } else {
-                item.text.as_str()
+                it.text.as_str()
             };
             let (wrapped_lines, wrap_starts) = word_wrap_lines(wrap_src, max_text_w);
             let n_text_rows = wrapped_lines.len();
 
-            // Multi-line column values: Vec<Vec<String>> (outer=columns, inner=assignments).
-            // Date columns always produce one entry; standard columns may produce multiple.
-            let all_vals_lines: Vec<Vec<String>> = app.view.columns.iter()
-                .map(|c| {
-                    if c.date_fmt.is_some() {
-                        let v = item.values.get(&c.cat_id).cloned().unwrap_or_default();
-                        vec![v]   // col_cells formats via date_fmt
-                    } else {
-                        col_display_values(&item.values, c.cat_id, c.format, &app.categories)
-                    }
-                })
-                .collect();
+            // Column values, outer per column and inner per assignment.  A date
+            // column holds the one raw string; col_cells formats it via date_fmt.
+            let all_vals_lines = &it.cells;
 
             // How many display rows does this item need?
             let n_col_rows = all_vals_lines.iter().map(|v| v.len().max(1)).max().unwrap_or(1);
@@ -527,7 +511,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         }
 
         // Blank line between sections
-        if display_pos + 1 < visible_sections.len() {
+        if display_pos + 1 < doc.sections.len() {
             lines.push(Line::from(""));
         }
     }

@@ -1,5 +1,6 @@
 mod app;
 mod config;
+mod doc;
 mod menu;
 mod model;
 mod persist;
