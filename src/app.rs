@@ -1782,35 +1782,13 @@ pub fn cat_note_for_id(cats: &[Category], id: usize) -> String {
 
 // ── Datetime helpers ──────────────────────────────────────────────────────────
 
+/// Now, as `YYYY-MM-DD HH:MM:SS` on the local clock -- the Entry and Done stamps.
+///
+/// Local, like `today`, and for the same reason.  The format is unchanged: a
+/// .bwx file stores a date as a bare civil string with no zone, and that is not
+/// something a bug fix gets to change.
 fn now_datetime_string() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let days   = (secs / 86400) as i64;
-    let rem    = secs % 86400;
-    let hour   = (rem / 3600) as u32;
-    let minute = ((rem % 3600) / 60) as u32;
-    let second = (rem % 60) as u32;
-    let (year, month, day) = civil_from_days(days);
-    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", year, month, day, hour, minute, second)
-}
-
-/// Convert days-since-Unix-epoch to (year, month, day).
-/// Algorithm: https://howardhinnant.github.io/date_algorithms.html
-fn civil_from_days(z: i64) -> (i32, u32, u32) {
-    let z   = z + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = (z - era * 146097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y   = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp  = (5 * doy + 2) / 153;
-    let d   = doy - (153 * mp + 2) / 5 + 1;
-    let m   = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y   = if m <= 2 { y + 1 } else { y };
-    (y as i32, m as u32, d as u32)
+    chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
 /// Parse `YYYY-MM-DD HH:MM:SS`, `YYYY-MM-DD HH:MM`, or `YYYY-MM-DD`.
@@ -2460,13 +2438,25 @@ fn cycle_date_sep_prev(c: char) -> char {
     match c { '/' => ' ', '-' => '/', '.' => '-', ' ' => '.', _ => '/' }
 }
 
-fn today() -> (i32, u32, u32) {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    civil_from_days((secs / 86400) as i64)
+/// Today's date on the local clock.
+///
+/// Local, not UTC, because every date in a .bwx file is a civil date: the one
+/// the user typed, or the one their wall clock read when the item was entered.
+/// Nothing converts a stored date on the way back out -- `format_date_value`
+/// reprints the same numbers in another layout -- so a date written by one
+/// clock and read by another is simply wrong by the difference between them.
+///
+/// This and `now_datetime_string` read epoch seconds straight, with no zone
+/// offset, until this commit, while the date filters read `Local::now`.  So in
+/// EST, between 7pm and midnight, an item was stamped with tomorrow's date, the
+/// calendar opened on tomorrow, "tomorrow" in a date field meant the day after
+/// -- and a filter for "entered today" did not match the item just entered.
+///
+/// `pub` because the calendar renderer needs it too; it had a copy of the body.
+pub fn today() -> (i32, u32, u32) {
+    use chrono::Datelike;
+    let d = chrono::Local::now().date_naive();
+    (d.year(), d.month(), d.day())
 }
 
 // ── Calendar cursor movement ─────────────────────────────────────────────────

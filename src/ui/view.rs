@@ -10,7 +10,7 @@ use crate::app::{App, AppScreen, AskChoice, AssignMode, CatInsert, CatMode, Choi
                  PropsField, SUB_PICK_ROWS, SaveState, SecPropsField, SectionFormField, SectionInsert,
                  SectionMode, SortField, SortState, TimeField, cat_is_date,
                  cat_note_indicator, col_autocomplete_match, col_display_values, flatten_cats,
-                 format_date_value, stored_scroll_start, visible_item_indices};
+                 format_date_value, stored_scroll_start, today, visible_item_indices};
 use crate::model::{FilterOp, SortNewItems, SortOn, SortOrder, SortSeq};
 use crate::model::ColFormat;
 use crate::model::{CategoryKind, Column, DateDisplay, Clock, DateFmtCode};
@@ -1973,7 +1973,10 @@ pub fn render_calendar(
     frame: &mut Frame, app: &App, area: Rect,
     cal_year: i32, cal_month: u32, cal_day: u32, time: Option<(u32, u32, u32)>,
 ) {
-    let (today_y, today_m, today_d) = cal_today();
+    // The same today the rest of the app uses; this had its own copy of the
+    // epoch arithmetic, which read UTC, so the day the calendar marked as today
+    // was tomorrow for the last hours of the day in any zone behind UTC.
+    let (today_y, today_m, today_d) = today();
     let dim   = cal_days_in_month(cal_year, cal_month);
     let start = cal_first_dow(cal_year, cal_month) as usize;
     let mname = CAL_MONTH_NAMES[(cal_month as usize).saturating_sub(1)];
@@ -2037,25 +2040,6 @@ static CAL_MONTH_NAMES: [&str; 12] = [
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December",
 ];
-
-fn cal_today() -> (i32, u32, u32) {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let z   = (secs / 86400) as i64 + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = (z - era * 146097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y   = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp  = (5 * doy + 2) / 153;
-    let d   = doy - (153 * mp + 2) / 5 + 1;
-    let m   = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y   = if m <= 2 { y + 1 } else { y };
-    (y as i32, m as u32, d as u32)
-}
 
 fn cal_days_in_month(year: i32, month: u32) -> u32 {
     match month {

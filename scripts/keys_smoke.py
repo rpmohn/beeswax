@@ -42,6 +42,7 @@ import tempfile
 import termios
 import threading
 import time
+import zoneinfo
 
 SCHEMA_VERSION = 3
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -85,8 +86,12 @@ class Beeswax:
         self.binary = binary
 
     def run(self, path, keys, enhanced=False, keep=False, delay=0.10, boot=0.5,
-            rows=40, cols=140, save=True, fresh=False):
+            rows=40, cols=140, save=True, fresh=False, tz=None):
         """Send `keys`, save, and kill. Returns the raw terminal output.
+
+        `tz` sets TZ for the app only, in the child after the fork, so the
+        parent's own idea of the date is left alone. chrono reads TZ, so this
+        is how a check pins the clock the app is reading to a known zone.
 
         `rows`/`cols` size the pty. A page is one window, so anything that
         pages can only be checked against a window of a known height.
@@ -106,6 +111,8 @@ class Beeswax:
         pid, fd = pty.fork()
         if pid == 0:                                    # child
             os.environ["TERM"] = "xterm-256color"
+            if tz:
+                os.environ["TZ"] = tz
             try:
                 os.execv(self.binary, [self.binary, path])
             except OSError as exc:                      # pragma: no cover
@@ -1380,6 +1387,55 @@ def main():
     # are flow-control bytes in a cooked terminal -- Ctrl+Q is XON (0x11) and
     # Ctrl+S is XOFF (0x13) -- so raw mode clearing IXON is what lets either
     # one arrive.  This check is really about that as much as the binding.
+    # One clock, and it is the local one.  `today`, `now_datetime_string` and
+    # the calendar's own copy of `today` all read epoch seconds with no zone
+    # offset -- UTC -- while the date filters read the local clock.  So in any
+    # zone behind UTC, for the last hours of the day, an item was stamped with
+    # tomorrow's date, the calendar opened on tomorrow, "tomorrow" in a cell
+    # meant the day after, and a filter for "entered today" did not match the
+    # item just entered.
+    #
+    # Pinned to two zones a day apart, because UTC can agree with at most one of
+    # them.  The calendar checks above use the machine's own zone, so they only
+    # go red during the window; these go red at every hour of every day.
+    checks.section("Dates come from the local clock")
+
+    ZONES = ["Pacific/Kiritimati", "Pacific/Midway"]     # UTC+14 and UTC-11
+
+    def zone_today(tz):
+        return datetime.datetime.now(zoneinfo.ZoneInfo(tz)).date()
+
+    def entry_stamp(tz):
+        """The date a brand-new item's Entry category is stamped with."""
+        target = path("tz_entry.bwx")
+        app.run(target, ["o"] + list("AAA") + [ENTER], tz=tz)
+        data  = read_save(target)
+        entry = next(c["id"] for c in data["categories"][0]["children"]
+                     if c["name"] == "Entry")
+        return data["items"][0]["values"].get(str(entry), "(unset)")[:10]
+
+    def zone_col_value(tz, keys):
+        """What the date column ends up holding after `keys`."""
+        target = path("tz_col.bwx")
+        app.run(target, keys, tz=tz)
+        data = read_save(target)
+        cat  = str(data["views"][0]["columns"][1]["cat_id"])
+        return data["items"][0]["values"].get(cat, "(unset)")[:10]
+
+    for tz in ZONES:
+        want = zone_today(tz)
+        checks.check("%s: Entry is stamped today" % tz,
+                     entry_stamp(tz), want.isoformat())
+        # CAL_OPEN ends with the F3 that opens the calendar; ENTER accepts the
+        # day it opened on.  Dropping the F3 leaves the cursor on the cell, so
+        # F2 edits it and a typed date goes through parse_date_input instead.
+        checks.check("%s: the calendar opens on today" % tz,
+                     zone_col_value(tz, CAL_OPEN + [ENTER]), want.isoformat())
+        checks.check("%s: \"tomorrow\" means tomorrow" % tz,
+                     zone_col_value(tz, CAL_OPEN[:-1] + [F2]
+                                        + list("tomorrow") + [ENTER]),
+                     (want + datetime.timedelta(days=1)).isoformat())
+
     checks.section("Quit")
 
     ASK = "Save changes before quitting?"
