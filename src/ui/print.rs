@@ -14,8 +14,8 @@ use super::view::cell_edit_spans;
 pub fn render_overlay(frame: &mut Frame, app: &App, area: Rect) {
     match &app.print_mode {
         PrintMode::Normal => {}
-        PrintMode::Final { field, what, include, file_buf, file_cur } =>
-            render_final(frame, app, area, *field, *what, *include, file_buf, *file_cur),
+        PrintMode::Final { field, what, include, dest, file_buf, file_cur } =>
+            render_final(frame, app, area, *field, *what, *include, *dest, file_buf, *file_cur),
         PrintMode::Done { message } => render_done(frame, app, area, message),
     }
 }
@@ -25,10 +25,11 @@ fn render_final(
     field: PrintField,
     what: print::PrintWhat,
     include: print::PrintInclude,
+    dest: print::PrintDest,
     file_buf: &str,
     file_cur: usize,
 ) {
-    let dlg = centered_rect(60, 11, area);
+    let dlg = centered_rect(60, 13, area);
     frame.render_widget(Clear, dlg);
     let block = Block::default()
         .borders(Borders::ALL)
@@ -75,8 +76,10 @@ fn render_final(
             spans
         } else if file_buf.trim().is_empty() {
             // Empty means the default, so show what that is rather than nothing.
+            // The destination decides the extension, so the name shown has to
+            // follow the field above it rather than the default setting.
             let def = print::resolve_file(
-                &print::PrintSettings::default(),
+                &print::PrintSettings { dest, ..print::PrintSettings::default() },
                 app.file_path.as_deref(),
             );
             let name = def.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -94,10 +97,17 @@ fn render_final(
         Line::from(""),
         choice("  Include:", include.label(), field == PrintField::Include),
         Line::from(""),
+        choice("  Print to:", dest.label(), field == PrintField::Dest),
+        Line::from(""),
         Line::from(file_spans),
         Line::from(""),
         Line::from(Span::styled(
-            format!("  Text file, {} by {} characters a page.", print::PAGE_COLS, print::PAGE_LINES),
+            match dest {
+                print::PrintDest::TextFile =>
+                    format!("  {} by {} characters a page.", print::PAGE_COLS, print::PAGE_LINES),
+                print::PrintDest::HtmlFile =>
+                    "  One page that scrolls, with the notes folded away.".to_string(),
+            },
             dlabel,
         )),
     ];

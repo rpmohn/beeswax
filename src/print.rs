@@ -88,6 +88,38 @@ impl PrintWhat {
     }
 }
 
+/// Where the output goes -- Agenda's "Print to" setting, as far as it goes.
+///
+/// A printer destination is phase 6's; both of these write a file, and what
+/// the user does with it afterwards is their own business.
+#[derive(Clone, Copy, PartialEq)]
+pub enum PrintDest {
+    TextFile,
+    HtmlFile,
+}
+
+impl PrintDest {
+    pub fn label(self) -> &'static str {
+        match self {
+            PrintDest::TextFile => "Text file",
+            PrintDest::HtmlFile => "HTML file",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            PrintDest::TextFile => PrintDest::HtmlFile,
+            PrintDest::HtmlFile => PrintDest::TextFile,
+        }
+    }
+    /// What a file of this kind is called when the File setting is empty.
+    fn extension(self) -> &'static str {
+        match self {
+            PrintDest::TextFile => "prt",
+            PrintDest::HtmlFile => "html",
+        }
+    }
+}
+
 /// Whether notes come too -- Agenda's Include setting.
 #[derive(Clone, Copy, PartialEq)]
 pub enum PrintInclude {
@@ -123,6 +155,7 @@ impl PrintInclude {
 pub struct PrintSettings {
     pub what:    PrintWhat,
     pub include: PrintInclude,
+    pub dest:    PrintDest,
     /// Where to write. Empty means "beside the .bwx file, named after it".
     pub file:    String,
 }
@@ -132,17 +165,18 @@ impl Default for PrintSettings {
         PrintSettings {
             what:    PrintWhat::View,
             include: PrintInclude::Items,
+            dest:    PrintDest::TextFile,
             file:    String::new(),
         }
     }
 }
 
-/// The file a blank File setting means: the .bwx path with a .prt extension,
-/// which is what Agenda named a text print of FILENAME.
-pub fn default_file(bwx: Option<&Path>) -> PathBuf {
+/// The file a blank File setting means: the .bwx path with the destination's
+/// extension, which is how Agenda named a text print of FILENAME.
+pub fn default_file(bwx: Option<&Path>, dest: PrintDest) -> PathBuf {
     match bwx {
-        Some(p) => p.with_extension("prt"),
-        None    => PathBuf::from("beeswax.prt"),
+        Some(p) => p.with_extension(dest.extension()),
+        None    => PathBuf::from(format!("beeswax.{}", dest.extension())),
     }
 }
 
@@ -152,7 +186,7 @@ pub fn default_file(bwx: Option<&Path>) -> PathBuf {
 pub fn resolve_file(set: &PrintSettings, bwx: Option<&Path>) -> PathBuf {
     let name = set.file.trim();
     if name.is_empty() {
-        return default_file(bwx);
+        return default_file(bwx, set.dest);
     }
     let p = Path::new(name);
     if p.is_absolute() || p.components().count() > 1 {
@@ -239,14 +273,12 @@ fn head_cells_text(app: &App, cols: std::ops::Range<usize>) -> String {
     out
 }
 
-/// Every line of the document, before it is cut into pages.
-fn view_lines(app: &App, doc: &ViewDoc, set: &PrintSettings) -> Vec<String> {
-    let (main_w, right_gap) = band_widths(app);
-    let lc    = app.view.left_count.min(app.view.columns.len());
-    let n_col = app.view.columns.len();
-
-    // Which sections and items the Print setting asks for.
-    let (want_sec, want_item): (Option<usize>, Option<usize>) = match (set.what, &app.cursor) {
+/// Which section and item the Print setting asks for; `None` means all of them.
+///
+/// Both output formats ask this, and they have to answer it the same way or
+/// Preview would show one thing and Final print another.
+fn selection(app: &App, set: &PrintSettings) -> (Option<usize>, Option<usize>) {
+    match (set.what, &app.cursor) {
         (PrintWhat::View, _) => (None, None),
         (PrintWhat::Section, CursorPos::SectionHead(s)) => (Some(*s), None),
         (PrintWhat::Section, CursorPos::Item { section, .. }) => (Some(*section), None),
@@ -254,7 +286,15 @@ fn view_lines(app: &App, doc: &ViewDoc, set: &PrintSettings) -> Vec<String> {
         // The cursor is on a section head, so there is no current item; its
         // section is the nearest thing to what was asked for.
         (PrintWhat::CurrentItem, CursorPos::SectionHead(s)) => (Some(*s), None),
-    };
+    }
+}
+
+/// Every line of the document, before it is cut into pages.
+fn view_lines(app: &App, doc: &ViewDoc, set: &PrintSettings) -> Vec<String> {
+    let (main_w, right_gap) = band_widths(app);
+    let lc    = app.view.left_count.min(app.view.columns.len());
+    let n_col = app.view.columns.len();
+    let (want_sec, want_item) = selection(app, set);
 
     let mut out: Vec<String> = Vec::new();
     for sec in doc.sections.iter() {
@@ -340,4 +380,173 @@ fn note_lines(
             out.push(line);
         }
     }
+}
+
+// ── HTML ─────────────────────────────────────────────────────────────────────
+
+/// The markers an HTML page uses: the screen's, not the ASCII the text file
+/// settles for.  An HTML file says what encoding it is in and is read by
+/// something that believes it, so the bullet and the quavers survive the trip.
+const H_ITEM: &str = "\u{2022}";
+const H_NOTE: &str = "\u{266A}";
+const H_DONE: &str = "\u{203C}";
+
+/// Text as HTML can hold it.  Items, notes and category names are whatever the
+/// user typed, so every one of them goes through here.
+fn esc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&'  => out.push_str("&amp;"),
+            '<'  => out.push_str("&lt;"),
+            '>'  => out.push_str("&gt;"),
+            '"'  => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _    => out.push(ch),
+        }
+    }
+    out
+}
+
+/// One stylesheet, inline, with no script and nothing fetched from anywhere.
+///
+/// The page has to be readable on a phone, which rules a table out: a view's
+/// columns become a short labelled list under each item instead, so a narrow
+/// screen never has to be scrolled sideways.  It also has to work from a file://
+/// URL and from a web server that knows nothing about beeswax, which is why
+/// there is no asset to go missing.
+const STYLE: &str = r#"<style>
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto; padding: 1.5rem 1.25rem 4rem; max-width: 46rem;
+  font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #1a1a1a; background: #fdfdfc;
+}
+h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+.stamp { margin: 0 0 2rem; font-size: .8rem; opacity: .6; }
+h2 {
+  font-size: 1.05rem; margin: 2rem 0 .5rem; padding-bottom: .3rem;
+  border-bottom: 1px solid currentColor; opacity: .95;
+}
+.item { margin: 0 0 .9rem; }
+.text { margin: 0; display: flex; gap: .55rem; align-items: baseline; }
+.mark { flex: none; opacity: .55; font-size: .9em; }
+.done .body { text-decoration: line-through; opacity: .6; }
+.cells {
+  margin: .25rem 0 0 1.5rem; display: grid; gap: 0 .6rem;
+  grid-template-columns: max-content 1fr; font-size: .85rem;
+}
+.cells dt { opacity: .55; }
+.cells dd { margin: 0; }
+.note { margin: .3rem 0 0 1.5rem; font-size: .9rem; }
+.note summary { cursor: pointer; opacity: .6; }
+.note p { margin: .4rem 0 0; white-space: pre-wrap; }
+.empty { opacity: .5; font-style: italic; }
+@media (prefers-color-scheme: dark) {
+  body { color: #e8e6e3; background: #1b1b1a; }
+}
+@media print {
+  body { max-width: none; color: #000; background: #fff; }
+  .note[open] summary { display: none; }
+}
+</style>
+"#;
+
+/// The view as one self-contained HTML page.
+///
+/// Unpaginated on purpose: a page scrolls, and cutting it into 54-line pages
+/// would be inventing a paper size for something nobody is printing.
+pub fn html_document(app: &App, set: &PrintSettings) -> String {
+    let doc = crate::doc::view_doc(app);
+    let (want_sec, want_item) = selection(app, set);
+    let notes_only = set.include == PrintInclude::NotesOnly;
+
+    let mut out = String::new();
+    out.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
+    out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+    out.push_str(&format!("<title>{}</title>\n", esc(&app.view.name)));
+    out.push_str(STYLE);
+    out.push_str("</head>\n<body>\n");
+    out.push_str(&format!("<h1>{}</h1>\n", esc(&app.view.name)));
+    out.push_str(&format!("<p class=\"stamp\">Printed {}</p>\n",
+                          esc(&crate::app::now_datetime_string())));
+
+    let mut any = false;
+    for sec in doc.sections.iter() {
+        if want_sec.is_some_and(|s| s != sec.idx) {
+            continue;
+        }
+        let items: Vec<(usize, &DocItem)> = sec.items.iter().enumerate()
+            .filter(|(i, it)| !want_item.is_some_and(|w| w != *i) && !(notes_only && !it.has_note()))
+            .collect();
+        if notes_only && items.is_empty() {
+            continue;
+        }
+        out.push_str("<section>\n");
+        if want_item.is_none() {
+            out.push_str(&format!("<h2>{}{}</h2>\n",
+                                  esc(sec.note_ind),
+                                  esc(&sec.name)));
+        }
+        for (_, it) in items {
+            any = true;
+            out.push_str(&item_html(app, it, set));
+        }
+        out.push_str("</section>\n");
+    }
+    if !any {
+        out.push_str("<p class=\"empty\">Nothing to print.</p>\n");
+    }
+    out.push_str("</body>\n</html>\n");
+    out
+}
+
+/// One item: its marker and text, its column values, and its note.
+fn item_html(app: &App, it: &DocItem, set: &PrintSettings) -> String {
+    let notes_only = set.include == PrintInclude::NotesOnly;
+    let mark = if it.done { H_DONE } else if it.has_note() { H_NOTE } else { H_ITEM };
+    let mut out = String::new();
+    out.push_str(&format!("<article class=\"item{}\">\n", if it.done { " done" } else { "" }));
+    // Notes only still shows what the note is about: a note on its own, with
+    // nothing saying which item it belongs to, is not worth reading.
+    out.push_str(&format!(
+        "<p class=\"text\"><span class=\"mark\">{}</span><span class=\"body\">{}</span></p>\n",
+        mark, esc(&it.text)));
+
+    let cells: Vec<String> = app.view.columns.iter().zip(it.cells.iter())
+        .filter_map(|(col, vals)| {
+            let shown: Vec<String> = vals.iter()
+                .filter(|v| !v.trim().is_empty())
+                .map(|v| match &col.date_fmt {
+                    Some(fmt) => format_date_value(v, fmt),
+                    None      => v.clone(),
+                })
+                .collect();
+            if shown.is_empty() {
+                return None;
+            }
+            Some(format!("<dt>{}</dt>{}",
+                         esc(&col.name),
+                         shown.iter().map(|v| format!("<dd>{}</dd>", esc(v)))
+                              .collect::<String>()))
+        })
+        .collect();
+    if !cells.is_empty() {
+        out.push_str(&format!("<dl class=\"cells\">{}</dl>\n", cells.join("")));
+    }
+
+    if set.include.wants_notes() && it.has_note() {
+        // <details> is the whole of the collapsing: no script, and it opens on
+        // a phone the same way it opens anywhere else.  Notes only opens them,
+        // because then the notes are what was asked for.
+        out.push_str(&format!("<details class=\"note\"{}>\n<summary>Note</summary>\n",
+                              if notes_only { " open" } else { "" }));
+        for para in it.note.split('\n') {
+            out.push_str(&format!("<p>{}</p>\n", esc(para)));
+        }
+        out.push_str("</details>\n");
+    }
+    out.push_str("</article>\n");
+    out
 }

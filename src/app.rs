@@ -457,6 +457,7 @@ pub enum SortState {
 pub enum PrintField {
     What,
     Include,
+    Dest,
     File,
 }
 
@@ -470,6 +471,7 @@ pub enum PrintMode {
         field:    PrintField,
         what:     crate::print::PrintWhat,
         include:  crate::print::PrintInclude,
+        dest:     crate::print::PrintDest,
         file_buf: String,
         file_cur: usize,
     },
@@ -1820,7 +1822,7 @@ pub fn cat_note_for_id(cats: &[Category], id: usize) -> String {
 /// Local, like `today`, and for the same reason.  The format is unchanged: a
 /// .bwx file stores a date as a bare civil string with no zone, and that is not
 /// something a bug fix gets to change.
-fn now_datetime_string() -> String {
+pub fn now_datetime_string() -> String {
     chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
@@ -8316,6 +8318,7 @@ impl App {
             field:    PrintField::What,
             what:     self.print_settings.what,
             include:  self.print_settings.include,
+            dest:     self.print_settings.dest,
             file_cur: file_buf.chars().count(),
             file_buf,
         };
@@ -8330,7 +8333,8 @@ impl App {
         if let PrintMode::Final { field, .. } = &mut self.print_mode {
             *field = match *field {
                 PrintField::What    => PrintField::Include,
-                PrintField::Include => PrintField::File,
+                PrintField::Include => PrintField::Dest,
+                PrintField::Dest    => PrintField::File,
                 PrintField::File    => PrintField::What,
             };
         }
@@ -8341,17 +8345,19 @@ impl App {
             *field = match *field {
                 PrintField::What    => PrintField::File,
                 PrintField::Include => PrintField::What,
-                PrintField::File    => PrintField::Include,
+                PrintField::Dest    => PrintField::Include,
+                PrintField::File    => PrintField::Dest,
             };
         }
     }
 
     /// SPACE on a choice field steps to its next choice.
     pub fn print_cycle_field(&mut self) {
-        if let PrintMode::Final { field, what, include, .. } = &mut self.print_mode {
+        if let PrintMode::Final { field, what, include, dest, .. } = &mut self.print_mode {
             match *field {
                 PrintField::What    => *what    = what.next(),
                 PrintField::Include => *include = include.next(),
+                PrintField::Dest    => *dest    = dest.next(),
                 PrintField::File    => {}
             }
         }
@@ -8359,21 +8365,30 @@ impl App {
 
     /// ENTER in the Print Final box: keep the settings and write the file.
     pub fn print_confirm(&mut self) {
-        let PrintMode::Final { what, include, file_buf, .. } = &self.print_mode else { return };
+        let PrintMode::Final { what, include, dest, file_buf, .. } = &self.print_mode else { return };
         self.print_settings = crate::print::PrintSettings {
             what:    *what,
             include: *include,
+            dest:    *dest,
             file:    file_buf.trim().to_string(),
         };
-        let path  = crate::print::resolve_file(&self.print_settings, self.file_path.as_deref());
-        let pages = crate::print::text_pages(self, &self.print_settings);
-        let text  = crate::print::pages_to_text(&pages);
-        let message = match std::fs::write(&path, text.as_bytes()) {
-            Ok(())  => format!("{} page{} written to {}",
-                               pages.len(),
-                               if pages.len() == 1 { "" } else { "s" },
-                               path.display()),
-            Err(e)  => format!("Could not write {}: {}", path.display(), e),
+        let path = crate::print::resolve_file(&self.print_settings, self.file_path.as_deref());
+        // An HTML page scrolls, so only the text file has pages to count.
+        let (body, pages) = match self.print_settings.dest {
+            crate::print::PrintDest::TextFile => {
+                let pages = crate::print::text_pages(self, &self.print_settings);
+                (crate::print::pages_to_text(&pages), Some(pages.len()))
+            }
+            crate::print::PrintDest::HtmlFile =>
+                (crate::print::html_document(self, &self.print_settings), None),
+        };
+        let message = match std::fs::write(&path, body.as_bytes()) {
+            Ok(()) => match pages {
+                Some(n) => format!("{} page{} written to {}",
+                                   n, if n == 1 { "" } else { "s" }, path.display()),
+                None    => format!("Written to {}", path.display()),
+            },
+            Err(e) => format!("Could not write {}: {}", path.display(), e),
         };
         self.print_mode = PrintMode::Done { message };
     }

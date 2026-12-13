@@ -1870,11 +1870,55 @@ def main():
                  ["    - Call the plumber about the kitchen tap, which has been",
                   "      dripping since Tuesday"])
 
+    # ── HTML ──────────────────────────────────────────────────────────────
+    # The same document, written for a screen instead of paper: one file, no
+    # script, nothing fetched from anywhere, and the real characters, because
+    # an HTML file says what encoding it is in.
+    def printed_html(keys, note=None, text=None):
+        target = path("html.bwx")
+        fixtures.sections(target, 1, 2)
+        data = read_save(target)
+        data["items"][0]["text"] = text or "Call the plumber"
+        if note:
+            data["items"][0]["note"] = note
+        write_save(target, data)
+        out = target[:-4] + ".html"
+        if os.path.exists(out):
+            os.remove(out)
+        # TAB TAB reaches Print to, SPACE switches it to HTML.
+        app.run(target, PRINT_MENU + [TAB, TAB, " "] + keys, keep=True, save=False)
+        if not os.path.exists(out):
+            return None
+        with open(out) as fh:
+            return fh.read()
+
+    page = printed_html([ENTER])
+    checks.check("the extension follows the destination",
+                 page is not None, True)
+    checks.check("the page stands on its own",
+                 ("<script" in page, "http" in page), (False, False))
+    checks.check("and the real characters survive in HTML",
+                 "\u2022" in page, True)
+    checks.check("what the user typed is escaped",
+                 "&lt;tap &amp; sink&gt;" in printed_html([ENTER], text="<tap & sink>"),
+                 True)
+
+    # <details> is the whole of the folding: it opens on a phone the same way it
+    # opens anywhere, and needs no script to do it.
+    NOTED = printed_html([TAB, TAB, TAB, " ", ENTER], note="Rang twice.")
+    checks.check("a note is folded away",
+                 ("<details" in NOTED, "<details class=\"note\" open>" in NOTED),
+                 (True, False))
+    checks.check("and Notes only unfolds it",
+                 "open>" in printed_html([TAB, TAB, TAB, " ", " ", ENTER], note="Rang twice."),
+                 True)
+
     # The File field takes text, and a bare name belongs beside the .bwx file
     # rather than in whatever directory beeswax was started from.
     target = path("named.bwx")
     fixtures.sections(target, 1, 1)
-    app.run(target, PRINT_MENU + [TAB, TAB] + list("out.txt") + [ENTER],
+    # What -> Include -> Print to -> File.
+    app.run(target, PRINT_MENU + [TAB, TAB, TAB] + list("out.txt") + [ENTER],
             keep=True, save=False)
     checks.check("a typed File name is used, beside the .bwx",
                  os.path.exists(path("out.txt")), True)
