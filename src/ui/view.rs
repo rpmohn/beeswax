@@ -5,9 +5,9 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph},
 };
-use crate::app::{App, AppScreen, AskChoice, AssignMode, CatMode, ChoicesKind, ColFormField, ColMode, ColPos,
+use crate::app::{App, AppScreen, AskChoice, AssignMode, CatInsert, CatMode, ChoicesKind, ColFormField, ColMode, ColPos,
                  CursorPos, FilePropsField, FilePropsPasswordSub, FilterState, MenuState, Mode,
-                 PropsField, SaveState, SecPropsField, SectionFormField, SectionInsert,
+                 PropsField, SUB_PICK_ROWS, SaveState, SecPropsField, SectionFormField, SectionInsert,
                  SectionMode, SortField, SortState, TimeField, cat_is_date,
                  cat_note_indicator, col_autocomplete_match, col_display_values, flatten_cats,
                  format_date_value, stored_scroll_start, visible_item_indices};
@@ -1062,13 +1062,53 @@ pub fn render(frame: &mut Frame, app: &App) {
         let rev  = app.theme.item_selected_field;
         let bold = Style::default().add_modifier(Modifier::BOLD);
 
+        let in_create = matches!(app.cat_state.mode, CatMode::Create { .. });
+
         // Scroll window: same 16-row limit as Assignment Profile.
-        let visible = flat_subs.len().min(16);
-        let start   = stored_scroll_start(stored_scroll, picker_cursor, visible);
+        //
+        // The box is as tall as the list and stays that tall while the inline
+        // create row is up: it grew by a row on Ins until this commit, and
+        // because it is centred the whole dialog shifted half a row under the
+        // cursor as well.  The input row takes a category row's place instead.
+        // The floor of two is so a head with no children still has a row to
+        // put it on.
+        let rows    = flat_subs.len().min(SUB_PICK_ROWS).max(2);
+        let visible = (if in_create { rows - 1 } else { rows }).min(flat_subs.len());
+
+        // Where the inline create row goes, placed as the Category Manager
+        // places it: O before the cursor row, a child straight after it, and o
+        // after the last row of the cursor's own subtree -- which is where the
+        // category itself lands, Below meaning the cursor's next sibling.  The
+        // row was drawn after the cursor whatever the direction until this
+        // commit, so O put its input row below the cursor and read as o.
+        let (create_before, create_after) = match &app.cat_state.mode {
+            CatMode::Create { insert: CatInsert::Above, .. } =>
+                (Some(picker_cursor), None),
+            CatMode::Create { insert, .. } if insert.is_child() =>
+                (None, Some(picker_cursor)),
+            CatMode::Create { .. } => {
+                let last = flat_subs.get(picker_cursor).map_or(picker_cursor, |cur| {
+                    flat_subs.iter().enumerate().rev()
+                        .find(|(_, e)| e.path.starts_with(&cur.path))
+                        .map_or(picker_cursor, |(i, _)| i)
+                });
+                (None, Some(last))
+            }
+            _ => (None, None),
+        };
+        // The window has to hold the input row, which for o can sit several
+        // rows below the cursor -- as far below as the cursor's subtree is deep.
+        let anchor  = create_after.unwrap_or(picker_cursor).max(picker_cursor);
+        // Never further down than the last windowful: a window past the end of
+        // the list draws blank rows at the bottom with rows still above the top,
+        // whatever the stored scroll says.  It can say anything, because it was
+        // stored against a window of a different height -- the create row makes
+        // this one a row shorter while it is up.
+        let start   = stored_scroll_start(stored_scroll, anchor, visible)
+            .min(flat_subs.len().saturating_sub(visible));
         app.list_view.publish(visible, start);
 
-        let in_create = matches!(app.cat_state.mode, CatMode::Create { .. });
-        let box_h    = (visible + 3 + if in_create { 1 } else { 0 }) as u16;
+        let box_h    = (rows + 3) as u16;
         let box_w    = 50u16;
         let dlg_rect = centered_rect(box_w, box_h, area);
         frame.render_widget(Clear, dlg_rect);
@@ -1089,7 +1129,29 @@ pub fn render(frame: &mut Frame, app: &App) {
             Line::from(Span::styled(header, bold)),
         ];
 
+        // The input row is the same wherever it lands, so build it once.  It is
+        // indented by where the category will land rather than by the row above
+        // it: on the head row Ins makes a child, and drawing it flush with the
+        // head said it was making a sibling -- which the column could never show.
+        let create_row: Option<Line<'static>> = match &app.cat_state.mode {
+            CatMode::Create { buffer, cursor: buf_cur, insert } => {
+                let base = flat_subs.get(picker_cursor)
+                    .map_or(0, |e| e.depth.saturating_sub(head_depth));
+                let d = if insert.is_child() { base + 1 } else { base };
+                let (left, hi, right) = cursor_split(buffer, *buf_cur);
+                Some(Line::from(vec![
+                    // Line the input row up under the names above it.
+                    Span::raw(format!("   \u{2502}{}", " ".repeat(d * 2 + 3))),
+                    Span::raw(left), Span::styled(hi, rev), Span::raw(right),
+                ]))
+            }
+            _ => None,
+        };
+
         for (i, e) in flat_subs.iter().enumerate().skip(start).take(visible) {
+            if Some(i) == create_before {
+                if let Some(l) = create_row.clone() { cat_lines.push(l); }
+            }
             let assigned = item_vals.contains_key(&e.id);
             let is_cond  = cond_cats.contains(&e.id);
             let marker   = match (assigned, is_cond) {
@@ -1112,15 +1174,10 @@ pub fn render(frame: &mut Frame, app: &App) {
                             Span::raw(left), Span::styled(hi, rev), Span::raw(right),
                         ]));
                     }
-                    CatMode::Create { buffer, cursor: buf_cur, .. } => {
-                        // Cursor row shown plain; new input row injected after it.
+                    // Shown plain; the input row is pushed by create_before or
+                    // create_after, which know where the category is going.
+                    CatMode::Create { .. } => {
                         cat_lines.push(Line::from(vec![pfx, Span::raw(e.name.clone())]));
-                        let (left, hi, right) = cursor_split(buffer, *buf_cur);
-                        cat_lines.push(Line::from(vec![
-                            // Line the input row up under the names above it.
-                            Span::raw(format!("   \u{2502}{}", " ".repeat(rel_depth * 2 + 3))),
-                            Span::raw(left), Span::styled(hi, rev), Span::raw(right),
-                        ]));
                     }
                     _ => {
                         cat_lines.push(Line::from(vec![pfx, Span::styled(e.name.clone(), rev)]));
@@ -1129,6 +1186,18 @@ pub fn render(frame: &mut Frame, app: &App) {
             } else {
                 cat_lines.push(Line::from(vec![pfx, Span::raw(e.name.clone())]));
             }
+            if Some(i) == create_after {
+                if let Some(l) = create_row.clone() { cat_lines.push(l); }
+            }
+        }
+        // The spare row the floor above reserved, when the head has no children
+        // yet and so has nothing for the create row to borrow.  Saying what the
+        // row is for beats leaving it blank.
+        if !in_create && flat_subs.len() < rows {
+            cat_lines.push(Line::from(Span::styled(
+                " (no sub-categories \u{2014} press INS to add one)",
+                Style::default().add_modifier(Modifier::DIM),
+            )));
         }
 
         frame.render_widget(Paragraph::new(cat_lines).style(app.theme.dialog), inner);
@@ -1426,7 +1495,27 @@ pub fn render(frame: &mut Frame, app: &App) {
         // centered_rect clamps to the terminal, so the real window can be shorter
         // than VIS; derive it from the box we actually got and publish that.
         let vis   = (inner.height as usize).saturating_sub(1 + extra).max(1);
-        let start = stored_scroll_start(stored_scroll, prof_cur, vis);
+
+        // Where the inline create row goes, as in the Category Manager and the
+        // Select Category picker: O before the cursor row, a child straight
+        // after it, o after the last row of the cursor's own subtree.  A date
+        // sub-row carries its category's index, so it travels with it.
+        let cur_cat = rows.get(prof_cur).map(|&(c, _)| c);
+        let (create_before, create_after) = match (&app.cat_state.mode, cur_cat) {
+            (CatMode::Create { insert: CatInsert::Above, .. }, Some(_)) =>
+                (Some(prof_cur), None),
+            (CatMode::Create { insert, .. }, Some(_)) if insert.is_child() =>
+                (None, Some(prof_cur)),
+            (CatMode::Create { .. }, Some(c)) => {
+                let path = cats[c].path.clone();
+                (None, Some(rows.iter().enumerate().rev()
+                    .find(|&(_, &(ci, _))| cats[ci].path.starts_with(&path))
+                    .map_or(prof_cur, |(i, _)| i)))
+            }
+            _ => (None, None),
+        };
+        let anchor = create_after.unwrap_or(prof_cur).max(prof_cur);
+        let start = stored_scroll_start(stored_scroll, anchor, vis);
         app.list_view.publish(vis, start);
 
         // Title line: "Search for: ..." during search, else "Profile for ..."
@@ -1438,10 +1527,28 @@ pub fn render(frame: &mut Frame, app: &App) {
         };
         let title_line = Line::from(Span::styled(title_text, bold));
 
+        // The input row, built once, indented by the depth the category will
+        // land at: O or o on a root makes a first child, one level in.
+        let create_row: Option<Line<'static>> = match &app.cat_state.mode {
+            CatMode::Create { buffer, cursor: buf_cur, insert } => {
+                let base = cur_cat.map_or(0, |c| cats[c].depth);
+                let d = if insert.is_child() { base + 1 } else { base };
+                let (left, hi, right) = cursor_split(buffer, *buf_cur);
+                Some(Line::from(vec![
+                    Span::raw(format!("   \u{2502}  {}", "  ".repeat(d))),
+                    Span::raw(left), Span::styled(hi, rev), Span::raw(right),
+                ]))
+            }
+            _ => None,
+        };
+
         let mut cat_lines: Vec<Line<'static>> = vec![title_line];
         for (vis_idx, &(cat_idx, is_sub)) in rows.iter().enumerate().skip(start).take(vis) {
             let e = &cats[cat_idx];
             let highlighted = vis_idx == prof_cur;
+            if Some(vis_idx) == create_before {
+                if let Some(l) = create_row.clone() { cat_lines.push(l); }
+            }
             if is_sub {
                 let val = item_vals.get(&e.id).map(|v| v.as_str()).unwrap_or("");
                 let indent = "  ".repeat(e.depth);
@@ -1475,13 +1582,10 @@ pub fn render(frame: &mut Frame, app: &App) {
                                 Span::raw(left), Span::styled(hi, rev), Span::raw(right),
                             ]));
                         }
-                        CatMode::Create { buffer, cursor: buf_cur, .. } => {
+                        // Shown plain; the input row is pushed by
+                        // create_before or create_after.
+                        CatMode::Create { .. } => {
                             cat_lines.push(Line::from(vec![pfx, Span::raw(e.name.clone())]));
-                            let (left, hi, right) = cursor_split(buffer, *buf_cur);
-                            cat_lines.push(Line::from(vec![
-                                Span::raw(format!("   \u{2502}  {}", indent)),
-                                Span::raw(left), Span::styled(hi, rev), Span::raw(right),
-                            ]));
                         }
                         _ => {
                             cat_lines.push(Line::from(vec![pfx, Span::styled(e.name.clone(), rev)]));
@@ -1490,6 +1594,9 @@ pub fn render(frame: &mut Frame, app: &App) {
                 } else {
                     cat_lines.push(Line::from(vec![pfx, Span::raw(e.name.clone())]));
                 }
+            }
+            if Some(vis_idx) == create_after {
+                if let Some(l) = create_row.clone() { cat_lines.push(l); }
             }
         }
         let _ = total_rows;

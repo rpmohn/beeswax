@@ -85,11 +85,21 @@ class Beeswax:
         self.binary = binary
 
     def run(self, path, keys, enhanced=False, keep=False, delay=0.10, boot=0.5,
-            rows=40, cols=140):
+            rows=40, cols=140, save=True, fresh=False):
         """Send `keys`, save, and kill. Returns the raw terminal output.
 
         `rows`/`cols` size the pty. A page is one window, so anything that
         pages can only be checked against a window of a known height.
+
+        `save=False` leaves off the trailing Ctrl+S, for a screen meant to be
+        read half-finished: a save confirms a pending inline edit, so a dialog
+        in mid-create cannot be photographed with one.
+
+        `fresh=True` returns one frame instead of all of them. ratatui emits
+        only the cells that changed, so replaying the whole stream shows the
+        union of every frame -- a dialog that shrank leaves its old rows
+        standing, and one that grew reads as if its list had scrolled. A resize
+        makes ratatui redraw the lot, so the output after one is a single frame.
         """
         if os.path.exists(path) and not keep:
             os.remove(path)
@@ -101,7 +111,9 @@ class Beeswax:
             except OSError as exc:                      # pragma: no cover
                 os.write(2, str(exc).encode())
                 os._exit(1)
-        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        def winsz(r, c):
+            fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", r, c, 0, 0))
+        winsz(rows, cols)
 
         chunks = []
         stop = threading.Event()
@@ -124,8 +136,18 @@ class Beeswax:
         for key in keys:
             os.write(fd, key.encode() if isinstance(key, str) else key)
             time.sleep(delay)
-        os.write(fd, CTRL_S.encode())
-        time.sleep(0.4)
+        if save:
+            os.write(fd, CTRL_S.encode())
+            time.sleep(0.4)
+        mark = 0
+        if fresh:
+            # One column narrower and back: the width the screen is read at is
+            # the width it started with.
+            winsz(rows, cols - 1)
+            time.sleep(0.25)
+            mark = len(chunks)
+            winsz(rows, cols)
+            time.sleep(0.5)
         stop.set()
         os.kill(pid, signal.SIGKILL)
         os.waitpid(pid, 0)
@@ -133,7 +155,7 @@ class Beeswax:
             os.close(fd)
         except OSError:
             pass
-        return b"".join(chunks)
+        return b"".join(chunks[mark:])
 
 
 ANSI = re.compile(
@@ -188,6 +210,23 @@ def write_save(path, data):
     with open(path, "wb") as handle:
         handle.write(b"BWX\0" + struct.pack("<I", SCHEMA_VERSION) + b"\x00")
         handle.write(json.dumps(data).encode("utf-8"))
+
+
+def box_names(out):
+    """The names in a category dialog's list, top to bottom.
+
+    The two pickers draw a row as " <marker>|<indent><kind> <name>" inside a
+    bordered box, so a list row is the one shape with two inner bars: the box
+    edges, the marker column's bar, and nothing else. Which row the inline
+    create row sits on is the whole of what o and O say to the eye, and it is
+    not something an indent alone can show.
+    """
+    names = []
+    for line in out.split("\n"):
+        parts = line.split("\u2502")
+        if len(parts) == 4 and parts[2].strip():
+            names.append(parts[2].strip())
+    return names
 
 
 def flat_categories(cats, depth=0, acc=None):
@@ -285,6 +324,49 @@ class Fixtures:
             item["text"] = "I%02d" % i
             out.append(item)
         data["items"] = out
+        data["next_id"] = next_id
+        write_save(path, data)
+        return data
+
+    def std_column(self, path, nkids=4, deep=False):
+        """One Standard column over a category with `nkids` children.
+
+        F3 in a Standard column opens Select Category, which lists the column
+        head and its descendants; a Date column opens the calendar instead.
+        Cloned from a category already in the tree so the fields stay in step
+        with the schema.
+
+        `deep` gives the first child a child of its own, so there is a row in
+        the list with descendants under it -- which is the only case where
+        "the row after the cursor" and "the row the new sibling lands on"
+        differ.
+        """
+        data     = self.item_base()
+        next_id  = data["next_id"]
+        kids     = data["categories"][0]["children"]
+        template = next(c for c in kids if c["kind"] == "Standard")
+
+        def clone(name, children):
+            nonlocal next_id
+            cat = json.loads(json.dumps(template))
+            cat["id"]       = next_id
+            cat["name"]     = name
+            cat["children"] = children
+            next_id += 1
+            return cat
+
+        subs = [clone("K%d" % i, []) for i in range(nkids)]
+        if deep and subs:
+            subs[0]["children"] = [clone("G0", [])]
+        head = clone("Topic", subs)
+        kids.append(head)
+        data["views"][0]["columns"] = [{
+            "id": next_id, "name": "Topic", "cat_id": head["id"],
+            "width": 14, "format": "NameOnly", "date_fmt": None,
+        }]
+        next_id += 1
+        # The id the app will hand the next category it creates, which is how a
+        # check names a category it has not seen yet.
         data["next_id"] = next_id
         write_save(path, data)
         return data
@@ -833,6 +915,221 @@ def main():
     # now that Alt+c is unbound, so they are not driven from here.
     checks.check("Esc closes the quick add",
                  "Add Column Right" in picker([alt("l"), ESC]), False)
+
+    # ── Select Category (F3 in a Standard column) ───────────────────────────
+    # The third window onto the category tree, after the Category Manager and
+    # the Assignment Profile.  It shows only the column head's subtree, and
+    # numbers its rows from the head, which is where its own bugs come from.
+    checks.section("Select Category -- the Category Manager's verbs")
+
+    SUB_OPEN = [DOWN, TAB, F3]
+
+    def sub_run(keys, nkids=4, **kw):
+        """Open Select Category on the one item and send `keys`."""
+        target = path("subpick.bwx")
+        data   = fixtures.std_column(target, nkids)
+        raw    = app.run(target, SUB_OPEN + keys, keep=True, **kw)
+        return data, target, raw
+
+    def sub_cats(keys, nkids=4):
+        _, target, _ = sub_run(keys, nkids)
+        return flat_categories(read_save(target)["categories"])
+
+    def sub_screen(keys, nkids=4, **kw):
+        return screen(sub_run(keys, nkids, **kw)[2])
+
+    # o / O / i / x / u were unreachable until this commit: every letter fell
+    # through to a catch-all that typed it into the search prompt instead.
+    checks.check("o  -> sibling below",
+                 sub_cats(["j", "o"] + list("ZZ") + [ENTER])[7], "    ZZ")
+    checks.check("O  -> sibling above",
+                 sub_cats(["j", "O"] + list("ZZ") + [ENTER])[6], "    ZZ")
+    checks.check("i  renames", sub_cats(["j", "i", "!", ENTER])[6], "    !K0")
+    checks.check("x  discards", sub_cats(["j", "x", ENTER])[6], "    K1")
+    checks.check("u  undoes a create",
+                 sub_cats([INS] + list("ZZ") + [ENTER, "u"])[6], "    K0")
+    # Ins on the head row has to make a child: a sibling of the column head is
+    # outside the subtree, so the column could never show it.  Four spaces of
+    # indent is a child of Topic, two would be a sibling.
+    checks.check("Ins on the head makes a child, not a sibling",
+                 sub_cats([INS] + list("ZZ") + [ENTER])[6], "    ZZ")
+    # o reads as "below", so on the head row it means the head's first child,
+    # as Ins does.  O reads as "above", and above the head there is nothing it
+    # could make that this column would ever show -- so it does nothing.  It
+    # did exactly what o does until this commit, without saying so.  (The
+    # Category Manager differs here: O on the tree's own root falls back to a
+    # first child, because there the row above really is the end of the tree.)
+    checks.check("o  on the head makes a child too",
+                 sub_cats(["o"] + list("ZZ") + [ENTER])[6], "    ZZ")
+    checks.check("O  on the head does nothing",
+                 sub_cats(["O"] + list("ZZ") + [ENTER]), sub_cats([]))
+    # / is the only letter that still reaches the search, as in the Category
+    # Manager; a letter with no verb on it does nothing at all.
+    checks.check("/ still opens a search prompt",
+                 "Search for: K2" in sub_screen(["/"] + list("K2")), True)
+    checks.check("a letter with no verb is inert",
+                 "Search for:" in sub_screen(["z"]), False)
+
+    # Where the cursor is left after a create.  `cat_confirm` handed the picker
+    # a flat-categories index, which the picker reads as an index into the
+    # head's subtree, so the highlight landed on an unrelated row -- and on a
+    # short list, past the end of it.  Space assigns the highlighted category,
+    # so the item's values say where the highlight actually was.
+    def sub_assigned(keys, nkids=4):
+        data, target, _ = sub_run(keys, nkids)
+        return str(data["next_id"]) in read_save(target)["items"][0]["values"]
+
+    checks.check("a new category is the one left highlighted",
+                 sub_assigned([INS] + list("ZZ") + [ENTER, " "]), True)
+    checks.check("and on a list too short to scroll",
+                 sub_assigned([INS] + list("ZZ") + [ENTER, " "], nkids=0), True)
+
+    # The box used to grow a row when the inline create row appeared, and being
+    # centred it shifted half a row as well, so Ins moved the dialog out from
+    # under the eye.  A half-finished dialog cannot be saved, and the replay of
+    # a whole output stream cannot show one shrinking, so this reads one frame.
+    def sub_box_h(keys, nkids=4):
+        out = sub_screen(keys, nkids, save=False, fresh=True).split("\n")
+        top = next((i for i, l in enumerate(out) if "Select Category" in l), None)
+        bot = next((i for i, l in enumerate(out) if "Press ENTER to accept" in l), None)
+        return None if top is None or bot is None else bot - top + 1
+
+    checks.check("Ins does not resize the box",
+                 (sub_box_h([]), sub_box_h([INS] + list("ZZ"))), (8, 8))
+    checks.check("nor on a head with no children",
+                 (sub_box_h([], nkids=0), sub_box_h([INS] + list("ZZ"), nkids=0)),
+                 (5, 5))
+
+    # And the input row is drawn at the depth the category will land at. It was
+    # drawn flush with the row above, which on the head row said Ins was making
+    # a sibling while it was making a child.
+    def sub_name_col(keys, name, nkids=4):
+        for line in sub_screen(keys, nkids, save=False, fresh=True).split("\n"):
+            if name in line and "\u2502" in line:
+                return line.index(name)
+        return -1
+
+    checks.check("the input row is indented as a child",
+                 sub_name_col([INS] + list("ZZ"), "ZZ"),
+                 sub_name_col([], "K0"))
+    checks.check("and as a sibling below a child",
+                 sub_name_col(["j", INS] + list("ZZ"), "ZZ"),
+                 sub_name_col([], "K0"))
+
+    # And drawn where the category will land, which is the whole of what o and
+    # O say to the eye.  The row went in after the cursor whatever the
+    # direction until this commit, so O read as o on the screen even though it
+    # saved the category above -- which is what the indent checks above missed.
+    def sub_rows(keys, nkids=4, deep=False):
+        target = path("subpick.bwx")
+        fixtures.std_column(target, nkids, deep)
+        out = screen(app.run(target, SUB_OPEN + keys, keep=True,
+                             save=False, fresh=True))
+        return box_names(out)
+
+    checks.check("O draws its input row above the cursor",
+                 sub_rows(["j", "O"] + list("ZZ")),
+                 ["Topic", "ZZ", "K0", "K1", "K2"])
+    checks.check("o draws it below",
+                 sub_rows(["j", "o"] + list("ZZ")),
+                 ["Topic", "K0", "ZZ", "K1", "K2"])
+    checks.check("Ins on the head draws a first child",
+                 sub_rows([INS] + list("ZZ")),
+                 ["Topic", "ZZ", "K0", "K1", "K2"])
+    # o makes the cursor's next sibling, which on a row with children of its
+    # own is not the row under the cursor.
+    checks.check("o below a row with children clears them",
+                 sub_rows(["j", "o"] + list("ZZ"), deep=True),
+                 ["Topic", "K0", "G0", "ZZ", "K1", "K2"])
+    checks.check("and O there is still directly above",
+                 sub_rows(["j", "O"] + list("ZZ"), deep=True),
+                 ["Topic", "ZZ", "K0", "G0", "K1", "K2"])
+
+    # Confirming a create on the last row left the window a row past the end of
+    # the list: a blank row at the bottom, and the top of the list cut off above
+    # it.  The scroll had been stored against the create frame's window, which is
+    # a row shorter than the frame that then shows the result -- and by then the
+    # list is a row longer too.
+    checks.check("the list is whole again after a create at the end",
+                 sub_rows(["G", "o"] + list("ZZ") + [ENTER]),
+                 ["Topic", "K0", "K1", "K2", "K3", "ZZ"])
+    # And when the list outgrows the window the window stays full: the new row
+    # at the bottom, the list scrolled by exactly the one row it gained.
+    checks.check("and the window stays full when the list outgrows it",
+                 sub_rows(["G", "o"] + list("ZZ") + [ENTER], nkids=15),
+                 ["K%d" % i for i in range(15)] + ["ZZ"])
+
+    # The Assignment Profile is the same tree in a different window, so it
+    # takes the same verbs.
+    checks.section("Assignment Profile -- the same verbs")
+
+    def prof_cats(keys):
+        target = path("prof.bwx")
+        write_save(target, fixtures.item_base())
+        app.run(target, [DOWN, F3] + keys, keep=True)
+        return flat_categories(read_save(target)["categories"])
+
+    checks.check("o  -> sibling below", prof_cats(["j", "o", "Z", ENTER])[2], "  Z")
+    checks.check("O  -> sibling above", prof_cats(["j", "O", "Z", ENTER])[1], "  Z")
+    checks.check("i  renames", prof_cats(["j", "i", "!", ENTER])[1], "  !Entry")
+    checks.check("u  undoes a create",
+                 prof_cats(["j", "o", "Z", ENTER, "u"])[2], "  When")
+
+    def prof_rows(keys):
+        """The profile's rows, with the Entry timestamp's value row masked.
+
+        A Date category that has a value gets a second row under it carrying
+        the value, which is today's date and so cannot be written down here.
+        """
+        target = path("prof.bwx")
+        write_save(target, fixtures.item_base())
+        out = screen(app.run(target, [DOWN, F3] + keys, keep=True,
+                             save=False, fresh=True))
+        return [re.sub(r"^\d{4}-\d\d-\d\d .*", "<date>", n)
+                for n in box_names(out)]
+
+    checks.check("O draws its input row above the cursor",
+                 prof_rows(["j", "O", "Z"])[:4], ["MAIN", "Z", "* Entry", "<date>"])
+    # o makes the next sibling, which is past Entry's own value row.
+    checks.check("o draws it below",
+                 prof_rows(["j", "o", "Z"])[:4], ["MAIN", "* Entry", "<date>", "Z"])
+    # On a root both fall back to a first child, as in the Category Manager.
+    checks.check("and on the root it is a first child",
+                 prof_rows(["O", "Z"])[:3], ["MAIN", "Z", "* Entry"])
+
+    # Restoring a snapshot cancels every open dialog and used to drop the screen
+    # back to the view with them, because a dialog that outlives an undo holds
+    # indices that no longer name what they named when it opened.  A window onto
+    # a list is not that kind of dialog: undo is one of the verbs it offers, so
+    # closing it meant the one key that steps the list backwards also threw away
+    # the view of it.  The window is kept and its cursor clamped instead.
+    checks.section("Undo leaves the window it was asked from open")
+
+    checks.check("Select Category stays open",
+                 "Select Category" in
+                 sub_screen([INS] + list("ZZ") + [ENTER, "u"],
+                            save=False, fresh=True), True)
+
+    def win_screen(keys):
+        """One frame of whatever window `keys` leaves open."""
+        target = path("undowin.bwx")
+        write_save(target, fixtures.item_base())
+        return screen(app.run(target, keys, keep=True, save=False, fresh=True))
+
+    checks.check("the Category Manager stays open",
+                 "Category Manager" in
+                 win_screen([F9] + GG + ["j", "o"] + list("ZZ") + [ENTER, "u"]),
+                 True)
+    # Undo here is of an item created on the view screen first, so there is
+    # something on the stack to undo -- an undo with an empty stack returns
+    # before it can close anything, and would pass this check for no reason.
+    checks.check("and the View Manager does",
+                 "View Manager" in
+                 win_screen(["o"] + list("AAA") + [ENTER, F8, "u"]), True)
+    # Keeping the window is not the same as not undoing.
+    checks.check("and the undo still happened",
+                 cats([F9] + GG + ["j", "o"] + list("ZZ") + [ENTER, "u"]),
+                 cats([F9]))
 
     # Space steps a field with a fixed list of options to the next one, and
     # opens the picker where the "options" are the whole category tree.

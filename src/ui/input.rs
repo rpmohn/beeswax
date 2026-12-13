@@ -1392,16 +1392,31 @@ fn handle_col_sub_pick(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Char(' ')       => app.col_sub_pick_toggle(),
         KeyCode::F(2)            => app.col_sub_pick_begin_edit(),
         KeyCode::F(6)            => app.col_sub_pick_open_props(),
-        KeyCode::Insert          => app.col_sub_pick_begin_create(),
+        KeyCode::Insert          => app.col_sub_pick_begin_create(CatInsert::Below),
         KeyCode::Delete          => app.col_sub_pick_open_confirm_delete(),
         KeyCode::Enter | KeyCode::Esc | KeyCode::F(3) => app.col_sub_pick_close(),
         KeyCode::F(7)            => app.cat_search_prev(),
         KeyCode::F(8)            => app.cat_search_next(),
         KeyCode::Backspace       => app.cat_search_backspace(),
-        // Letters are reserved for movement, so search opens explicitly with /,
-        // as in the Category Manager.
-        KeyCode::Char('/') => app.cat_search_open(),
-        KeyCode::Char(ch) if ch != ' ' => app.cat_search_char(ch),
+        // The same verbs on the same letters as the Category Manager: it is the
+        // same tree, so what edits it should not depend on the window it is
+        // shown in.  Every letter fell through to a catch-all `cat_search_char`
+        // until this commit, so o, O, i, x and u opened a search for "o", "O",
+        // "i", "x" and "u" instead of doing anything.  Search opens with /, as
+        // it does in the Category Manager, which is what the comment that stood
+        // here already claimed.
+        KeyCode::Char(ch) if !modifiers.contains(KeyModifiers::CONTROL)
+                          && !modifiers.contains(KeyModifiers::ALT) => {
+            match shift_char(ch, modifiers) {
+                'i' => app.col_sub_pick_begin_edit(),
+                'o' => app.col_sub_pick_begin_create(CatInsert::Below),
+                'O' => app.col_sub_pick_begin_create(CatInsert::Above),
+                'x' => app.col_sub_pick_open_confirm_delete(),
+                'u' => app.undo(),
+                '/' => app.cat_search_open(),
+                _   => {}
+            }
+        }
         _ => {}
     }
 }
@@ -1553,14 +1568,27 @@ fn handle_assign_profile(app: &mut App, code: KeyCode, modifiers: KeyModifiers) 
         KeyCode::Home     => app.assign_cursor_home(),
         KeyCode::End      => app.assign_cursor_end(),
         KeyCode::F(2)     => app.assign_begin_edit(),
-        KeyCode::Insert   => app.assign_begin_create(),
+        KeyCode::Insert   => app.assign_begin_create(CatInsert::Below),
         KeyCode::Delete   => app.assign_open_confirm_delete(),
         KeyCode::Char(' ')     => app.assign_toggle(),
         KeyCode::Enter | KeyCode::Esc | KeyCode::F(3) => app.assign_close(),
         KeyCode::F(7)     => app.cat_search_prev(),
         KeyCode::F(8)     => app.cat_search_next(),
         KeyCode::Backspace => app.cat_search_backspace(),
-        KeyCode::Char(ch) if ch != ' ' => app.cat_search_char(ch),
+        // As in the Select Category picker above and the Category Manager: this
+        // window shows the same tree, so it takes the same verbs.
+        KeyCode::Char(ch) if !modifiers.contains(KeyModifiers::CONTROL)
+                          && !modifiers.contains(KeyModifiers::ALT) => {
+            match shift_char(ch, modifiers) {
+                'i' => app.assign_begin_edit(),
+                'o' => app.assign_begin_create(CatInsert::Below),
+                'O' => app.assign_begin_create(CatInsert::Above),
+                'x' => app.assign_open_confirm_delete(),
+                'u' => app.undo(),
+                '/' => app.cat_search_open(),
+                _   => {}
+            }
+        }
         _ => {}
     }
 }

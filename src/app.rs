@@ -43,15 +43,15 @@ pub enum CatPropsField {
 
 /// Where a newly created category goes, relative to the cursor.
 ///
-/// `Above`/`Below` make a sibling; `FirstChild`/`LastChild` make a child one
+/// `Above`/`Below` make a sibling; `FirstChild` makes a child one
 /// level deeper.  Mirrors `SectionInsert`, which does the same job for sections.
 #[derive(Clone, Copy, PartialEq)]
-pub enum CatInsert { Above, Below, FirstChild, LastChild }
+pub enum CatInsert { Above, Below, FirstChild }
 
 impl CatInsert {
     /// True when the new category sits one level deeper than the cursor.
     pub fn is_child(self) -> bool {
-        matches!(self, CatInsert::FirstChild | CatInsert::LastChild)
+        matches!(self, CatInsert::FirstChild)
     }
 }
 
@@ -755,6 +755,13 @@ impl ListView {
 /// Compute the lazy-scroll start row.
 /// `stored` is the stored scroll field; `cursor` is the current cursor; `visible` is the window size.
 /// This is the renderer formula: clamp stored so cursor stays visible.
+/// The tallest the Select Category list gets, in rows.
+///
+/// Both the renderer that draws the window and `set_active_cat_cursor`, which
+/// scrolls it, have to agree on this or the stored scroll ends up describing a
+/// window nobody drew.
+pub const SUB_PICK_ROWS: usize = 16;
+
 pub fn stored_scroll_start(stored: usize, cursor: usize, visible: usize) -> usize {
     stored.min(cursor).max(cursor.saturating_sub(visible.saturating_sub(1)))
 }
@@ -2736,6 +2743,16 @@ impl App {
     }
 
     fn apply_snapshot(&mut self, snap: Snapshot) {
+        // What the Select Category picker is showing, read before the snapshot
+        // overwrites the column list that `col_idx` indexes.  By id, because an
+        // undo can renumber the columns.
+        let picker = match &self.col_mode {
+            ColMode::SubPick { col_idx, picker_cursor, picker_scroll } =>
+                self.view.columns.get(*col_idx)
+                    .map(|c| (c.id, *picker_cursor, *picker_scroll)),
+            _ => None,
+        };
+
         self.items          = snap.items;
         self.categories     = snap.categories;
         self.view           = snap.view;
@@ -2754,8 +2771,50 @@ impl App {
         self.sec_mode  = SectionMode::Normal;
         self.vmgr_state.mode = ViewMgrMode::Normal;
         self.customize_state = None;
-        self.screen    = AppScreen::View;
         if self.file_path.is_some() { self.dirty = true; }
+
+        // A window is not a dialog, though, and the screen is left as it was.
+        // The Category Manager, the View Manager and the Select Category picker
+        // are views onto a list, and undo is one of the verbs they offer; this
+        // method closed them, so the one key that steps the list backwards also
+        // threw away the view of it.  What they need instead is their cursor
+        // clamped: the create that has just been undone leaves it one row past
+        // the end of the list it indexes.
+        let ncats = flatten_cats(&self.categories).len();
+        self.cat_state.cursor  = self.cat_state.cursor.min(ncats.saturating_sub(1));
+        self.vmgr_state.cursor = self.vmgr_state.cursor.min(self.inactive_views.len());
+
+        // The picker reopens on the same column, found by id.  It stays shut if
+        // that column is gone — a picker is one undo away from belonging to a
+        // column that no longer exists — or if its head category is.
+        if let Some((col_id, cursor, scroll)) = picker {
+            if let Some(col_idx) = self.view.columns.iter().position(|c| c.id == col_id) {
+                let len = self.col_sub_cat_list(col_idx).len();
+                if len > 0 {
+                    self.col_cursor = col_idx + 1;
+                    self.col_mode   = ColMode::SubPick {
+                        col_idx,
+                        picker_cursor: cursor.min(len - 1),
+                        picker_scroll: scroll,
+                    };
+                }
+            }
+        }
+
+        // The Assignment Profile is not reset above and so already survived an
+        // undo; it needs the same clamp, and it closes if the item it is the
+        // profile of has been undone away.
+        if let AssignMode::Profile { gi, .. } = &self.assign_mode {
+            let gi = *gi;
+            if gi >= self.items.len() {
+                self.assign_mode = AssignMode::Normal;
+            } else {
+                let rows = Self::assign_visual_rows(&self.categories, &self.items, gi).len();
+                if let AssignMode::Profile { cursor, .. } = &mut self.assign_mode {
+                    *cursor = (*cursor).min(rows.saturating_sub(1));
+                }
+            }
+        }
     }
 
     /// Resolve a (section, local_item_pos) cursor to a global index into `view.items`.
@@ -5232,8 +5291,8 @@ impl App {
         if self.assign_sync_cursor() { self.cat_begin_edit(); }
     }
 
-    pub fn assign_begin_create(&mut self) {
-        if self.assign_sync_cursor() { self.cat_begin_create(CatInsert::Below); }
+    pub fn assign_begin_create(&mut self, insert: CatInsert) {
+        if self.assign_sync_cursor() { self.cat_begin_create(insert); }
     }
 
     pub fn assign_open_confirm_delete(&mut self) {
@@ -5444,6 +5503,21 @@ impl App {
         self.cat_state.cursor
     }
 
+    /// The active list's index for a category id.
+    ///
+    /// Not always the flat-categories index: the Select Category picker lists
+    /// only the column head's subtree, and numbers it from the head. `cat_confirm`
+    /// handed `set_active_cat_cursor` a flat index until this commit, so creating
+    /// a category from that picker left the highlight on an unrelated row — far
+    /// enough down the list, on nothing at all.
+    fn active_cat_index_of(&self, cat_id: usize) -> Option<usize> {
+        if let ColMode::SubPick { col_idx, .. } = &self.col_mode {
+            return self.col_sub_cat_list(*col_idx).iter()
+                .position(|&(id, _, _)| id == cat_id);
+        }
+        flatten_cats(&self.categories).iter().position(|e| e.id == cat_id)
+    }
+
     /// Set the active cat-list cursor (takes a category index; maps to visual row).
     fn set_active_cat_cursor(&mut self, idx: usize) {
         if let AssignMode::Profile { gi, .. } = &self.assign_mode {
@@ -5460,12 +5534,24 @@ impl App {
         if let ColMode::QuickAdd { picker_cursor, .. } = &mut self.col_mode {
             *picker_cursor = idx; return;
         }
-        if let ColMode::SubPick { picker_cursor, picker_scroll, .. } = &mut self.col_mode {
-            *picker_cursor = idx;
+        if let ColMode::SubPick { col_idx, .. } = &self.col_mode {
             // Keep the stored scroll honest, or the next arrow key jumps a page.
-            let vis = self.list_view.rows();
-            if idx < *picker_scroll { *picker_scroll = idx; }
-            else if idx >= *picker_scroll + vis { *picker_scroll = idx + 1 - vis; }
+            //
+            // Measured against the window the next frame will draw, not the one
+            // the last frame did.  The inline create row borrows a row from the
+            // list, so the frame that was up while the category was being named
+            // is a row shorter than the frame that will show it -- and the list
+            // is a row longer by then as well.  Scrolling by `list_view.rows()`
+            // put the window two rows past the end of the list: the last row of
+            // it sat on a blank line with the first rows cut off above the top.
+            let len = self.col_sub_cat_list(*col_idx).len();
+            let vis = len.min(SUB_PICK_ROWS);
+            if let ColMode::SubPick { picker_cursor, picker_scroll, .. } = &mut self.col_mode {
+                *picker_cursor = idx;
+                if idx < *picker_scroll { *picker_scroll = idx; }
+                else if idx >= *picker_scroll + vis { *picker_scroll = idx + 1 - vis; }
+                *picker_scroll = (*picker_scroll).min(len.saturating_sub(vis));
+            }
             return;
         }
         self.cat_state.cursor = idx;
@@ -7208,10 +7294,6 @@ impl App {
                     let path = flat[idx].path.clone();
                     match insert {
                         CatInsert::FirstChild => insert_at(&mut self.categories, &path, 0, cat),
-                        CatInsert::LastChild  => {
-                            let pos = children_count(&self.categories, &path);
-                            insert_at(&mut self.categories, &path, pos, cat);
-                        }
                         CatInsert::Below | CatInsert::Above => {
                             let my_idx = *path.last().unwrap();
                             let pos    = if insert == CatInsert::Below { my_idx + 1 } else { my_idx };
@@ -7219,8 +7301,7 @@ impl App {
                             insert_at(&mut self.categories, parent, pos, cat);
                         }
                     }
-                    let new_flat = flatten_cats(&self.categories);
-                    if let Some(pos) = new_flat.iter().position(|e| e.id == id) {
+                    if let Some(pos) = self.active_cat_index_of(id) {
                         self.set_active_cat_cursor(pos);
                     }
                 }
@@ -7786,18 +7867,29 @@ impl App {
     pub fn col_sub_pick_open_confirm_delete(&mut self) {
         if self.col_sub_pick_sync_cursor() { self.cat_open_confirm_delete(); }
     }
-    /// Ins — add new sibling below cursor; on the head row, add as child instead.
-    pub fn col_sub_pick_begin_create(&mut self) {
+    /// Ins / o / O — a new category in the picker, `insert` relative to the row
+    /// the cursor is on.
+    ///
+    /// The head row is special, because a sibling of the column head is outside
+    /// the subtree and so could never appear in this column.  `Below` there
+    /// means the head's first child — Ins and o have somewhere sensible to go,
+    /// and the category lands on the row the input row was drawn on.  (It was
+    /// `LastChild` until this commit, which typed the name under the head and
+    /// then put the result at the far end of the list.)  `Above` there has
+    /// nowhere to go at all, so O on the head row does nothing rather than
+    /// quietly doing what o does.
+    pub fn col_sub_pick_begin_create(&mut self, insert: CatInsert) {
         let picker_cursor = match &self.col_mode {
             ColMode::SubPick { picker_cursor, .. } => *picker_cursor,
             _ => return,
         };
-        if self.col_sub_pick_sync_cursor() {
-            // picker_cursor == 0 is the column head; creating a sibling would leave the subtree,
-            // so create as child instead.
-            self.cat_begin_create(
-                if picker_cursor == 0 { CatInsert::LastChild } else { CatInsert::Below });
-        }
+        let insert = if picker_cursor == 0 {
+            if insert == CatInsert::Above { return; }
+            CatInsert::FirstChild
+        } else {
+            insert
+        };
+        if self.col_sub_pick_sync_cursor() { self.cat_begin_create(insert); }
     }
 
     /// Toggle assignment of the highlighted entry.
