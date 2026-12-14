@@ -13,7 +13,9 @@ use super::{catmgr, centered_rect, cursor_split};
 pub fn render(frame: &mut Frame, app: &App) {
     let area = frame.area();
 
-    // Draw the View screen as background (its title bar shows Ctrl hints).
+    // Draw the View screen as background, which brings the menu bar with it --
+    // Alt still opens the View menus from here.  The Ctrl hints this comment
+    // used to point at the title bar for are on the popup's own border now.
     super::view::render(frame, app);
 
     // ── ViewMgr popup ─────────────────────────────────────────────────────────

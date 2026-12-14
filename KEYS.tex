@@ -39,7 +39,8 @@ whole-view commands (undo, redo, cycle view), moving structure rather than the
 cursor, a coarser step than the bare key (paging, the ends of the view, calendar
 months and years), and the text-field editor. In a text field the field wins:
 \key{Ctrl+Y} yanks there and redoes everywhere else.
-\textbf{Alt} --- adding structure around the items: sections and columns.\\[3pt]
+\textbf{Alt} --- two jobs: a letter opens the menu of that name, and a
+direction adds structure around the items, a section or a column.\\[3pt]
 In the Key column, \key{/} separates keys matching the parts of the Action in
 order; a wider gap separates keys that do the same thing.\\[3pt]
 Structural editing follows VimOutliner, which leaves it to plain vim:
@@ -79,7 +80,7 @@ that carry the modifier.
 \key{u} / \key{Ctrl+R} \sep \key{Ctrl+Z} / \key{Ctrl+Y} & Undo / redo\\\hline
 \key{F3} / \key{F4} / \key{F5} & Assign categories or pick a value / mark done / note in \texttt{\$EDITOR}\\\hline
 \key{F6} & Item, section or column properties\\\hline
-\key{F8} / \key{F9} / \key{F10} & View Manager / Category Manager / Menu\\\hline
+\key{F8} / \key{F9} & View Manager / Category Manager\\\hline
 \key{Ctrl+S} / \key{Ctrl+Q} / \key{F1} & Save / quit / help\\\hline
 \end{keytable}
 
@@ -88,12 +89,13 @@ that carry the modifier.
 \key{Alt+j} / \key{Alt+k} \sep \key{Alt+}\dn\ / \key{Alt+}\up & New section below / above\\\hline
 \key{Alt+h} / \key{Alt+l} \sep \key{Alt+}\lft\ / \key{Alt+}\rgt & New column left / right\\\hline
 \key{Ctrl+h} / \key{Ctrl+l} \sep \key{Ctrl+}\lft\ / \key{Ctrl+}\rgt & Move this column left / right\\\hline
-Menu \rgt\ Column \rgt\ Move & Move mode: \key{h}/\key{l}, no Ctrl, \key{Enter} to finish\\\hline
+\key{Alt+v} \rgt\ Column \rgt\ Move & Move mode: \key{h}/\key{l}, no Ctrl, \key{Enter} to finish\\\hline
 \end{keytable}
 
 Alt plus a direction adds, Ctrl plus a direction moves. The adds are quick: a
 picker opens and the section or column appears as soon as a category is
-chosen. The full Add forms are on the F10 menu.
+chosen. The full Add forms are on \key{Alt+v} \rgt\ Section \rgt\ Add and
+\key{Alt+v} \rgt\ Column \rgt\ Add.
 
 \heading{Structure --- Category Manager (F9)}
 \begin{keytable}{12.6cm}
@@ -103,15 +105,43 @@ chosen. The full Add forms are on the F10 menu.
 \key{Ctrl+j} / \key{Ctrl+k} \sep \key{Ctrl+}\dn\ / \key{Ctrl+}\up & Move down / up among siblings\\\hline
 \key{F2} \sep \key{i} & Rename\\\hline
 \key{Enter} / \key{Shift+Enter} & Down / up, as on the View screen\\\hline
-Menu \rgt\ Category \rgt\ Move & Move mode: \key{hjkl}, no Ctrl, \key{Enter} to finish\\\hline
+\key{Alt+c} \rgt\ Move & Move mode: \key{hjkl}, no Ctrl, \key{Enter} to finish\\\hline
 \key{Delete} \sep \key{x} & Delete\\\hline
 \key{F6} & Category properties\\\hline
 \end{keytable}
 
 On a root category \key{o} and \key{O} both create a first child, a root having
-no siblings. No key on this screen takes Alt.
+no siblings. Alt here opens the menus and nothing else --- no verb on this
+screen takes it.
 
 \newpage
+\heading{Menus}
+The bar along the top of the screen names the menus, each with its first letter
+underlined, and \key{Alt} with that letter opens one straight onto its entries.
+The bar stays where it is with that name highlighted, and the entries hang
+underneath it in a panel, one to a line, each with the key that does the same
+thing in a column on the right where there is one.\\[3pt]
+\textbf{View screen and View Manager} --- File, Item, Category, View, Print,
+Utilities, System, Quit. \textbf{Category Manager} --- Category, Print, Return,
+Quit.
+
+\begin{keytable}{12.6cm}
+\key{Alt+}\textit{letter} & Open the menu whose name begins with that letter\\\hline
+\up\ / \dn & Up / down the open panel, stepping over entries that do nothing\\\hline
+\rgt & Open a nested panel; where the entry has none, the next menu\\\hline
+\lft & Shut a nested panel; where none is open, the previous menu\\\hline
+\key{Enter} & Choose the entry under the cursor, or open its nested panel\\\hline
+\textit{letter} & Choose the entry in the open panel that begins with it\\\hline
+\key{Esc} & Shut the nested panel, then the menu\\\hline
+\end{keytable}
+
+Letters are mnemonics here, not motions: \key{j} in an open panel picks nothing
+unless an entry begins with it. Entries not yet implemented are dimmed, refuse
+\key{Enter} and do not answer to their letter either --- the View screen's Item
+and Category menus are dimmed throughout today. \key{F10} opened the menu
+until the bar moved to the top of the screen; it is unbound now, the bar being
+on screen already.
+
 \heading{Text fields}
 Every field that takes text --- item text, a cell value, a name, the search
 bar, the file description --- shares one editor.
@@ -144,7 +174,7 @@ its next value.\\[3pt]
 \textbf{Confirmations} --- \key{y}/\key{n} answer, \key{Space} toggles the
 highlighted choice, \key{Enter} takes it, \key{Esc} backs out. The save prompt
 on quit is the same.\\[3pt]
-\textbf{Colour editor} (Menu \rgt\ Utilities \rgt\ Customize) --- \key{hjkl} or
+\textbf{Colour editor} (\key{Alt+u} \rgt\ Customize) --- \key{hjkl} or
 arrows move. On the scheme row \key{h}/\key{l} and \key{Space} change scheme; on
 a colour \key{F2} or any hex digit starts editing and \key{Space} resets it to
 the terminal default.\\[3pt]

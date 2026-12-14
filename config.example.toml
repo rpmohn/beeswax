@@ -21,7 +21,7 @@ colorscheme = "GruvboxDark"
 # Omit any field to fall back to the terminal default for that element.
 #
 # [custom_theme]
-# # Title bar, fkey bar, and menu bar
+# # Menu bar, fkey bar, and status line
 # bar_fg              = "#839496"
 # bar_bg              = "#073642"
 #

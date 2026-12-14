@@ -117,7 +117,7 @@ impl ColorScheme {
 /// All pre-built styles for a color scheme. Used throughout rendering.
 #[derive(Clone)]
 pub struct Theme {
-    /// Title bar, f-key bar, and menu bar background.
+    /// Menu bar, f-key bar, and status line background.
     pub bar:              Style,
     /// Selected item within a bar (appears un-highlighted against the bar).
     pub bar_selected:       Style,

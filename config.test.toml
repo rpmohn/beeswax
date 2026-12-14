@@ -25,7 +25,7 @@
 colorscheme = "Custom"
 
 [custom_theme]
-bar_fg              = "#ff0000"   # bright RED        — bar text (fkey labels, menu items)
+bar_fg              = "#ff0000"   # bright RED        — bar text (menu names, fkey labels, status line)
 bar_bg              = "#000080"   # dark NAVY         — bar background
 selected_item_fg    = "#00ffff"   # bright CYAN       — selected field / cursor text
 selected_item_bg    = "#8b0000"   # dark CRIMSON      — selected field / cursor background

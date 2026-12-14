@@ -14,6 +14,7 @@ There's still a huge amount of work to do, but I am now using Beeswax at both ho
 - **Views, sections, columns** — views present filtered, sorted slices of that data in named sections; columns present additional category assignments.
 - **Category Manager** — hierarchical category tree with rename, create, delete, reorder
 - **View Manager** — switch view, rename, create, delete
+- **Menus** — a bar along the top of the screen; Alt plus a letter drops the menu of that name open underneath it, with each entry's shortcut key beside it
 - **Notes** — per-item notes opened in `$EDITOR` (defaults to `notepad.exe` on Windows)
 - **Search** — `/` searches forward, `?` searches backward; matches both item text and section heads; `n`/`N` repeat in same/opposite direction with wrap-around
 - **Undo / Redo** — session-length undo / redo
@@ -60,9 +61,11 @@ everywhere as well, so nothing requires the vi bindings.
 
 The modifiers divide up as follows. Unprefixed keys are vi verbs and motions
 acting on the item under the cursor. **Shift** gives the reverse or the larger
-version of the unshifted key. **Alt** adds structure around the items — a
-section or a column. Structural editing follows VimOutliner, which leaves it to
-plain vim: `o`/`O` to make a sibling, `>>`/`<<` to change its level.
+version of the unshifted key. **Alt** has two jobs, split by the kind of key:
+a letter opens the menu of that name, and a direction adds structure around the
+items — a section or a column. Structural editing follows VimOutliner, which
+leaves it to plain vim: `o`/`O` to make a sibling, `>>`/`<<` to change its
+level.
 
 **Ctrl** is the one that does not reduce to a sentence. It carries five jobs:
 
@@ -144,7 +147,7 @@ the modifier. `k` and ↑ always move up.
 | F4 | Mark item done |
 | F5 | Open note in `$EDITOR` |
 | F6 | Item / section / column properties |
-| F8 / F9 / F10 | View Manager / Category Manager / Menu |
+| F8 / F9 | View Manager / Category Manager |
 | Ctrl+S / Ctrl+Q | Save file / quit |
 
 Saving accepts what you are typing first, so `Ctrl+S` partway through an item,
@@ -154,6 +157,47 @@ finish a dialog you have not: a half-filled Column Add stays open and
 uncreated. The file is then not fully on disk, so it stays marked modified and
 `Ctrl+Q` still asks. The same holds for a value it cannot accept — an
 unparseable date keeps you in the field, and that counts as unsaved.
+
+### Menus
+
+The bar along the top of the screen names the menus, each with its first letter
+underlined, and Alt with that letter opens one straight onto its entries. The
+bar stays where it is with that name highlighted, and the entries hang
+underneath it in a panel, one to a line, each with the key that does the same
+thing in a column on the right where there is one.
+
+| Screen | Menus |
+|---|---|
+| View screen, View Manager | File, Item, Category, View, Print, Utilities, System, Quit |
+| Category Manager | Category, Print, Return, Quit |
+
+| Key | Action |
+|-----|--------|
+| Alt+*letter* | Open the menu whose name begins with that letter |
+| ↑ / ↓ | Up / down the open panel, stepping over entries that do nothing |
+| → | Open a nested panel; where the entry has none, the next menu |
+| ← | Shut a nested panel; where none is open, the previous menu |
+| Enter | Choose the entry under the cursor, or open its nested panel |
+| *letter* | Choose the entry in the open panel that begins with it |
+| Esc | Shut the nested panel, then the menu |
+
+Letters are mnemonics in a panel, not vi motions: `j` picks nothing unless an
+entry begins with it. Entries that are not implemented yet are dimmed, refuse
+Enter and do not answer to their letter either — the View screen's Item and
+Category menus are dimmed throughout today, so the bar names more than the app
+does.
+
+No menu name begins with `h`, `j`, `k` or `l`, which is what keeps the menu
+chords and the quick adds below from colliding: the letter is tried against the
+menu names first, and the quick adds have what is left. A unit test in
+`src/menu.rs` holds the entries within any one bar or panel to unique initials,
+since those letters are how an open panel is picked from — but it does not
+cover `hjkl`, so that half is a fact about the current names rather than a
+guarantee.
+
+F10 opened the menu until the bar moved to the top of the screen. It is unbound
+now — the bar is already there, so a key whose only job was to raise it has
+nothing left to do.
 
 ### Alt commands (View screen)
 
@@ -170,16 +214,16 @@ All four are quick adds: a category picker opens, and the section or column
 appears as soon as you choose a category — no Insert, Width, Position or
 Format fields to confirm. Esc backs out without adding anything.
 
-The full forms are on Menu › View › Section › Add and
-Menu › View › Column › Add when you want those fields.
+The full forms are on Alt+V › Section › Add and Alt+V › Column › Add when you
+want those fields.
 
 Columns sit either side of the main section, and moving one far enough carries
 it across: the leftmost column on the right-hand side moves left onto the
 left-hand side, and the rightmost on the left-hand side moves right. A column
 only stops when it reaches the outer edge of the row, not at the main section.
 
-Menu › View › Column › Move opens a sticky move mode for the current column,
-the same idea as the Category Manager's: `h`/`l` or ←/→ move it without a
+Alt+V › Column › Move opens a sticky move mode for the current column, the
+same idea as the Category Manager's: `h`/`l` or ←/→ move it without a
 modifier held, for as long as you stay in it, and Enter or Esc leaves. Worth
 it when a column has several places to travel; `Ctrl+h`/`Ctrl+l` is quicker
 for one step.
@@ -225,8 +269,8 @@ and description fields need F2 or `i` first, and take vi navigation until then.
 A digits-only field such as Width is not an exception — a letter is never text
 there, so `j` / `k` navigate out of it as they would anywhere else.
 
-The menu bar (letters are mnemonics) and the colour hex field (letters are
-digits) have no vi keys.
+An open menu panel (letters are mnemonics) and the colour hex field (letters
+are digits) have no vi keys.
 
 ### Calendar
 
@@ -292,13 +336,13 @@ An annotated example with all options is in [`config.example.toml`](config.examp
 
 Set `colorscheme = "Custom"` then define any subset of the following in a `[custom_theme]` section. Omitted fields fall back to the Agenda Mono (terminal reverse-video) theme. All values are `"#rrggbb"` hex strings.
 
-The easiest way to build a custom theme is to open F10 → Utilities → Customize, navigate to any built-in scheme, then move into the Color Settings area and edit individual fields — beeswax automatically copies the base theme into Custom on the first edit.
+The easiest way to build a custom theme is to open Alt+U → Customize, navigate to any built-in scheme, then move into the Color Settings area and edit individual fields — beeswax automatically copies the base theme into Custom on the first edit.
 
 ```toml
 colorscheme = "Custom"
 
 [custom_theme]
-# Title bar, F-key bar, and menu bar
+# Menu bar, F-key bar, and status line
 bar_fg              = "#839496"
 bar_bg              = "#073642"
 
@@ -361,7 +405,7 @@ to this screen:
 | Ctrl+j / Ctrl+k or Ctrl+↓ / Ctrl+↑ | Move the category down / up among its siblings |
 | F2 or `i` | Rename the current category |
 | Enter / Shift+Enter | Move down / up, the same as on the View screen |
-| Menu > Category > Move | Enter move mode |
+| Alt+C › Move | Enter move mode |
 | Delete or `x` | Delete the current category |
 | F6 | Category properties |
 
@@ -369,13 +413,13 @@ There is no "create a child" key: make a sibling with `o` and demote it with
 `>>`, as you would in VimOutliner. On a root category `o` and `O` both create a
 first child, since a root category cannot have a sibling. Level and order are
 Ctrl here, as they are on the View screen, where Ctrl+direction moves a column.
-No key on this screen takes Alt.
+Alt on this screen only opens the menus; no verb here takes it.
 
 Move mode is the same four moves without the Ctrl: `h`/`j`/`k`/`l` and the
 plain arrows reorder among siblings and change level, for as long as you stay
-in it, and Enter, Esc or F10 leaves. It is worth it when a category has a long
-way to travel. It used to be reachable by Alt+F10 and to handle only up and
-down; it is on the menu now, and does all four.
+in it, and Enter or Esc leaves. It is worth it when a category has a long way
+to travel. It used to be reachable by Alt+F10 and to handle only up and down; it
+is on the menu now, and does all four.
 
 ### View Manager (F8)
 
@@ -400,7 +444,7 @@ Press F3 on the Sections field to open the Section Select picker. Space cycles e
 
 `S` and `A` are only available for categories that have subcategories. Categories governed by a parent `S`/`A` rule are shown with `*` and cannot be toggled independently.
 
-### Customize (F10 → Utilities → Customize)
+### Customize (Alt+U → Customize)
 
 Live color editor. Navigate with arrow keys or hjkl. On any color field, press F2 or type a hex character to begin editing, Space to reset to terminal default. Selecting a built-in theme and then editing a color automatically switches to the Custom scheme with all other colors pre-filled from the chosen theme.
 
