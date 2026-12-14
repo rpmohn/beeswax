@@ -8,6 +8,11 @@ use crate::app::{App, AppScreen, AssignMode, CatMode, ChoicesKind, ColMode, Cust
 
 /// Action labels for F1–F10 (index 0 = F1, index 9 = F10).
 ///
+/// F10 is empty everywhere now.  It opened the menu until the menu bar became
+/// a permanent fixture along the top of the screen with Alt+letter opening
+/// each one by name, and a cell labelled Menu under a bar that is already
+/// showing would be pointing at something the user can see.
+///
 /// There were once shift/ctrl/alt rows here as well, swapped in while a
 /// modifier was held, the way Agenda's bar works. Nothing in beeswax binds a
 /// modified F-key, so all sixty of those cells were empty and holding Ctrl
@@ -18,15 +23,17 @@ pub struct FKeyLabels {
 }
 
 pub static VIEW_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Edit", "Choices", "Done", "Note", "Props", "Mark", "Vw Mgr", "Cat Mgr", "Menu"],
+    normal: ["Help", "Edit", "Choices", "Done", "Note", "Props", "Mark", "Vw Mgr", "Cat Mgr", ""],
 };
 
 pub static CATMGR_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Edit", "",  "",  "Note", "Props", "", "", "To View", "Menu"],
+    normal: ["Help", "Edit", "",  "",  "Note", "Props", "", "", "To View", ""],
 };
 
+/// Move mode ends with ENTER or ESC; F10 confirmed it too until F10 stopped
+/// meaning anything, and two keys for one job is enough.
 static CATMGR_MOVE_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "", "", "", "", "", "", "", "Done"],
+    normal: ["", "", "", "", "", "", "", "", "", ""],
 };
 
 static COL_FORM_FKEYS: FKeyLabels = FKeyLabels {
@@ -97,7 +104,7 @@ pub static CUSTOMIZE_FKEYS: FKeyLabels = FKeyLabels {
 };
 
 pub static VIEWMGR_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Edit", "", "Delete", "", "Props", "", "To View", "Cat Mgr", "Menu"],
+    normal: ["Help", "Edit", "", "Delete", "", "Props", "", "To View", "Cat Mgr", ""],
 };
 
 pub static VIEW_PROPS_FKEYS: FKeyLabels = FKeyLabels {

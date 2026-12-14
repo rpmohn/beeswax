@@ -920,8 +920,8 @@ def main():
     checks.check("Del inert on a protected category",
                  "Discard Category?" in picker([alt("l"), "j", DEL]), False)
     # Quick add has no form behind it, so Esc leaves outright. The full Column
-    # Add form, and its Position chooser, are reachable only from the F10 menu
-    # now that Alt+c is unbound, so they are not driven from here.
+    # Add form, and its Position chooser, are reachable from Menu > View >
+    # Column > Add, so they are not driven from here.
     checks.check("Esc closes the quick add",
                  "Add Column Right" in picker([alt("l"), ESC]), False)
 
@@ -1144,14 +1144,13 @@ def main():
     # opens the picker where the "options" are the whole category tree.
     checks.section("Space cycles a fixed-option field")
 
-    # The full Add forms live on the F10 menu.  The menu bar and its submenus
-    # are horizontal, driven with Right and Enter -- so they ARE reachable from
-    # here, which earlier work in this file assumed they were not.
-    F10  = "\x1b[21~"
+    # The full Add forms live on the menu.  Alt+v opens View straight onto its
+    # entries, and Right and Enter walk from there: Column is the fifth, Section
+    # the sixth.
     SP   = " "
     RGT  = "\x1b[C"
-    MENU_COL_ADD = [F10] + [RGT]*3 + [ENTER] + [RGT]*4 + [ENTER, RGT, ENTER]
-    MENU_SEC_ADD = [F10] + [RGT]*3 + [ENTER] + [RGT]*5 + [ENTER, ENTER]
+    MENU_COL_ADD = [alt("v")] + [RGT]*4 + [ENTER, RGT, ENTER]
+    MENU_SEC_ADD = [alt("v")] + [RGT]*5 + [ENTER, ENTER]
 
     def field_line(out, label):
         """The dialog row carrying `label`, with box glyphs and runs of
@@ -1460,8 +1459,9 @@ def main():
     # paths ask first.
     checks.section("Removing an item always asks")
 
-    # CSI parameter form: ;3 is Alt.  Proven non-vacuous by the Alt+F10 check
-    # below, which is the same encoding on a binding that is still live.
+    # CSI parameter form: ;3 is Alt.  Proven non-vacuous by the four Add
+    # Section / Add Column checks further up, which send the same encoding to
+    # bindings that are still live.
     ALT_F4, ALT_F10 = "\x1b[14;3~", "\x1b[21;3~"
 
     def after(keys):
@@ -1475,10 +1475,6 @@ def main():
                                             ["o"] + list("AAA") + [ENTER, "x"])), True)
     checks.check("and the item survives until the dialog is answered",
                  after(["x"]), ["AAA"])
-    # Without this the Alt+F4 check above would pass whether the encoding
-    # reaches the app or not.  Alt+F10 is the same spelling on a live binding:
-    # it puts the Category Manager into Move mode, whose F-key row is a lone
-    # "Done" under F10.
     # Sorting a section is a verb on the thing under the cursor, so it moved
     # off Alt onto bare s, with S for every section.
     #
@@ -1560,7 +1556,7 @@ def main():
     # moving rather than the half it used to.
     checks.section("Category Move mode")
 
-    MENU_CAT_MOVE = [F10, ENTER] + [RGT]*3 + [ENTER]
+    MENU_CAT_MOVE = [alt("c")] + [RGT]*3 + [ENTER]
     BASE_CATS = ["MAIN", "  Entry", "  When", "  Done", "  Initial Section"]
 
     def move_mode(keys):
@@ -1646,7 +1642,7 @@ def main():
     checks.section("A chord cannot pose as a bare key")
 
     C_N, C_P, C_L, C_H = "\x0e", "\x10", "\x0c", "\x08"
-    MENU_COL_MOVE = [F10] + [RGT]*3 + [ENTER] + [RGT]*4 + [ENTER] + [RGT]*3 + [ENTER]
+    MENU_COL_MOVE = [alt("v")] + [RGT]*4 + [ENTER] + [RGT]*3 + [ENTER]
 
     def confirm_up(keys):
         return "Remove" in screen(app.run(path("bare.bwx"),
@@ -1656,7 +1652,10 @@ def main():
     checks.check("Ctrl+n leaves it standing", confirm_up([C_N]), True)
 
     def print_menu(keys):
-        return "Preview" in screen(app.run(path("bare.bwx"), [F10] + keys))
+        # Alt+v opens a menu and Esc backs out to the bar itself, which is where
+        # a bare letter picks a menu by its name.
+        return "Preview" in screen(app.run(path("bare.bwx"),
+                                           [alt("v"), ESC] + keys))
 
     checks.check("p opens the Print menu by mnemonic", print_menu(["p"]), True)
     checks.check("Ctrl+p does not", print_menu([C_P]), False)
@@ -1692,7 +1691,7 @@ def main():
     checks.section("A dialog refuses a global Ctrl chord")
 
     C_PGDN, C_Z = "\x1b[6;5~", "\x1a"
-    MENU_CUSTOMIZE = [F10] + [RGT]*5 + [ENTER, ENTER]
+    MENU_CUSTOMIZE = [alt("u"), ENTER]
 
     def current_view(keys):
         target = path("cycle.bwx")
@@ -1742,7 +1741,7 @@ def main():
 
     C_A, C_W, C_Y = "\x01", "\x17", "\x19"
     C_LEFT, LEFT = "\x1b[1;5D", "\x1b[D"
-    MENU_CUSTOMIZE = [F10] + [RGT]*5 + [ENTER, ENTER]
+    MENU_CUSTOMIZE = [alt("u"), ENTER]
 
     def search_bar(keys):
         target = path("search.bwx")
@@ -1791,13 +1790,85 @@ def main():
     checks.check("and nothing arrives without the yank",
                  kill_ring(list("x")), ["x"])
 
+    # ── The bars ──────────────────────────────────────────────────────────
+    # The menu bar is a fixture along the top and the status line a fixture
+    # along the bottom, with the F-key bar above it.  Nothing is reached by F10
+    # any more: Alt and the menu's own first letter open it, which is the letter
+    # the bar underlines.  Underlining is an attribute, and `screen` keeps only
+    # the characters, so what is checked here is the text and the routes.
+    checks.section("The menu bar names the menus and Alt opens them")
+
+    def bars(keys, cols=100, name="bars.bwx", **kw):
+        """(top row, bottom row) after `keys`."""
+        target = path(name)
+        fixtures.sections(target, 2, 3)
+        rows = screen(app.run(target, keys, keep=True, save=False,
+                              cols=cols, **kw)).split("\n")
+        return rows[0], rows[-1]
+
+    TOP = " File  Item  Category  View  Print  Utilities  System  Quit"
+
+    top, status = bars([])
+    checks.check("the bar names every menu", top.startswith(TOP), True)
+    checks.check("and carries the application name at its right end",
+                 top.endswith("beeswax"), True)
+    checks.check("the status line carries the file, the view and the version",
+                 ("File:" in status, "View: Initial View" in status,
+                  status.endswith("v0.1.0")),
+                 (True, True, True))
+
+    # A path too long for the room is cut at the front: the end of it says which
+    # file this is, which is the half worth keeping.
+    narrow = bars([], cols=60)[1]
+    checks.check("a path too long for the line keeps its end",
+                 ("\u2026" in narrow, "bars.bwx" in narrow), (True, True))
+    checks.check("an unsaved change shows beside the file",
+                 "File: *" in bars(["j", "o"] + list("Zed") + [ENTER])[1], True)
+
+    # Alt+p opens Print straight onto its entries rather than stopping at the
+    # bar: the bar is already on the screen, so a chord that only moved a
+    # highlight along it would be a slower F10.
+    checks.check("Alt and a letter open that menu",
+                 bars([alt("p")])[0].startswith(" Final  Preview  Layout"), True)
+    checks.check("and the status line says what the cursor is on",
+                 bars([alt("p")])[1], " Print final output to printer")
+    checks.check("ESC backs out of a menu to the bar",
+                 bars([alt("p"), ESC])[0].startswith(TOP), True)
+
+    # Non-vacuous: if either still opened a menu, the ENTER after it would open
+    # File's submenu and the bar would read " Save  Properties".
+    checks.check("F10 opens nothing now", bars([F10, ENTER])[0].startswith(TOP), True)
+    checks.check("and neither does a letter that names no menu",
+                 bars([alt("z"), ENTER])[0].startswith(TOP), True)
+
+    # Each screen's own bottom line.  The Category Manager's movement keys are
+    # Ctrl+Arrow, which an F-key bar has no room to mention.
+    cat_top, cat_status = bars([F9])
+    checks.check("the Category Manager has its own menus and status",
+                 (cat_top.startswith(" Category  Print  Return  Quit"),
+                  "Category Manager" in cat_status,
+                  "^\u2190Prm" in cat_status),
+                 (True, True, True))
+
+    # Three things borrow the status line while they are up.
+    checks.check("the search prompt borrows the line", bars(["/", "ta"])[1], " /: ta")
+    checks.check("and so does the Item Properties field note",
+                 bars([F6])[1], " Press F2 to edit the item text.")
+    # The View Manager is a popup, so its movement keys go on its own frame.
+    target = path("bars.bwx")
+    fixtures.sections(target, 2, 3)
+    checks.check("the View Manager carries its own movement keys",
+                 "^\u2191/^\u2193 move" in screen(app.run(target, [F8], keep=True,
+                                                   save=False)),
+                 True)
+
     # ── Printing ──────────────────────────────────────────────────────────
     # Print > Final writes a plain text file: one run of lines, no margins and
     # no page breaks, wrapped at the Line width setting.  These read the file
     # rather than the screen, because the file is the thing being checked.
     checks.section("Printing writes what the view shows")
 
-    PRINT_MENU = [F10] + [RIGHT] * 4 + [ENTER, ENTER]   # Print > Final
+    PRINT_MENU = [alt("p"), ENTER]   # Print > Final
 
     def printed(keys, note=None, name="print.bwx"):
         """Run Print > Final with `keys` in the box; return the file's lines.

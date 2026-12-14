@@ -5,8 +5,8 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph},
 };
-use crate::app::{App, AppScreen, AskChoice, AssignMode, CatInsert, CatMode, ChoicesKind, ColFormField, ColMode, ColPos,
-                 CursorPos, FilePropsField, FilePropsPasswordSub, FilterState, MenuState, Mode,
+use crate::app::{App, AskChoice, AssignMode, CatInsert, CatMode, ChoicesKind, ColFormField, ColMode, ColPos,
+                 CursorPos, FilePropsField, FilePropsPasswordSub, FilterState, Mode,
                  PropsField, SUB_PICK_ROWS, SaveState, SecPropsField, SectionFormField, SectionInsert,
                  SectionMode, SortField, SortState, TimeField, cat_is_date,
                  cat_note_indicator, col_autocomplete_match, flatten_cats,
@@ -22,7 +22,52 @@ const ITEM_DONE_PREFIX:  &str = "    \u{203C} ";   // double exclamation mark �
 use crate::model::{FilterOp, SortNewItems, SortOn, SortOrder, SortSeq};
 use crate::model::ColFormat;
 use crate::model::{CategoryKind, Column, DateDisplay, Clock, DateFmtCode};
-use super::{catmgr, centered_rect, cursor_split, fkeys, menu, pad_or_trunc, title_bar_top};
+use super::{catmgr, centered_rect, cursor_split, fkeys, menu, pad_or_trunc, status_bar};
+
+/// The bottom line of the View screen.
+///
+/// Three things borrow it while they are up -- the search prompt, the open
+/// menu's description of what the cursor is on, and the Item Properties
+/// dialog's note about the field it is on -- and the rest of the time it says
+/// which file and view this is.  They are the same three that borrowed the
+/// second title row before the bars changed places.
+fn status_line(app: &App, width: u16) -> Line<'static> {
+    if let Some((buf, cur, fwd)) = &app.item_search {
+        let label = if *fwd { " /: " } else { " ?: " };
+        let (left, hi, right) = cursor_split(buf, *cur);
+        return Line::from(vec![
+            Span::raw(label),
+            Span::styled(left,  app.theme.bar_selected),
+            Span::styled(hi,    app.theme.cursor),
+            Span::styled(right, app.theme.bar_selected),
+        ]);
+    }
+    if let Some(desc) = menu::current_description(app) {
+        return Line::from(Span::raw(format!(" {}", desc)));
+    }
+    if let Mode::ItemProps { cursor, edit_buf, .. } = &app.mode {
+        let s = if edit_buf.is_some() {
+            " Type to edit. Press ENTER to save, ESC to cancel."
+        } else {
+            match cursor {
+                0 => " Press F2 to edit the item text.",
+                1 => " Press F2 to edit the note.",
+                2 => " Press F2 to edit the note file.",
+                3 => " Item statistics are read-only.",
+                _ => " Press F2 to edit. Del to remove assignment.",
+            }
+        };
+        return Line::from(Span::raw(s));
+    }
+    status_bar(
+        width,
+        app.file_path.as_deref(),
+        app.dirty,
+        &format!("View: {}{}", app.view.name, app.view_filter_notation()),
+        "",
+        app.theme.item_selected_field,
+    )
+}
 
 pub fn render(frame: &mut Frame, app: &App) {
     let area = frame.area();
@@ -30,54 +75,19 @@ pub fn render(frame: &mut Frame, app: &App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(2),  // title bar
+            Constraint::Length(1),  // menu bar
             Constraint::Min(0),     // body
             Constraint::Length(2),  // fkey bar
+            Constraint::Length(1),  // status line
         ])
         .split(area);
 
-    // ── Title bar / Menu bar (2 lines) ───────────────────────────────────
-    if matches!(app.menu, MenuState::Closed) {
-        let second_line: Line = if let Some((buf, cur, fwd)) = &app.item_search {
-            let label = if *fwd { " /: " } else { " ?: " };
-            let (left, hi, right) = cursor_split(buf, *cur);
-            Line::from(vec![
-                Span::raw(label),
-                Span::styled(left,  app.theme.bar_selected),
-                Span::styled(hi,    app.theme.cursor),
-                Span::styled(right, app.theme.bar_selected),
-            ])
-        } else if let Mode::ItemProps { cursor, edit_buf, .. } = &app.mode {
-            let s = if edit_buf.is_some() {
-                " Type to edit. Press ENTER to save, ESC to cancel."
-            } else {
-                match cursor {
-                    0 => " Press F2 to edit the item text.",
-                    1 => " Press F2 to edit the note.",
-                    2 => " Press F2 to edit the note file.",
-                    3 => " Item statistics are read-only.",
-                    _ => " Press F2 to edit. Del to remove assignment.",
-                }
-            };
-            Line::from(Span::raw(s))
-        } else if matches!(app.screen, AppScreen::ViewMgr) {
-            let left = format!(" View: {}{}", app.view.name, app.view_filter_notation());
-            let hint = "^\u{2191}Up ^\u{2193}Dwn ";
-            let w = area.width as usize;
-            let pad = w.saturating_sub(left.chars().count() + hint.chars().count());
-            Line::from(Span::raw(format!("{}{}{}", left, " ".repeat(pad), hint)))
-        } else {
-            Line::from(Span::raw(format!(" View: {}{}", app.view.name, app.view_filter_notation())))
-        };
-        let title = Paragraph::new(vec![
-            title_bar_top(area.width, app.file_path.as_deref(), app.dirty, app.theme.item_selected_field),
-            second_line,
-        ])
-        .style(app.theme.bar);
-        frame.render_widget(title, chunks[0]);
-    } else {
-        menu::render_bar(frame, chunks[0], app);
-    }
+    // ── Menu bar and status line ─────────────────────────────────────────
+    menu::render_bar(frame, chunks[0], app);
+    frame.render_widget(
+        Paragraph::new(status_line(app, area.width)).style(app.theme.bar),
+        chunks[3],
+    );
 
     // ── Body ─────────────────────────────────────────────────────────────
     let body_block = Block::default().borders(Borders::NONE);

@@ -29,7 +29,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         .style(app.theme.dialog_border)
         .title_top(Line::from(" View Manager ").alignment(Alignment::Center))
         .title_bottom(
-            Line::from(" Press ENTER when done, ESC to cancel ")
+            Line::from(" ^\u{2191}/^\u{2193} move \u{00B7} ENTER when done, ESC to cancel ")
                 .alignment(Alignment::Center),
         );
     frame.render_widget(block.clone(), popup_rect);

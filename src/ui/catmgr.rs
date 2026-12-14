@@ -5,11 +5,11 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph},
 };
-use crate::app::{App, CatInsert, CatMode, CatPropsField, FlatCat, MenuState, cat_note_for_id, cat_note_indicator, flatten_cats};
+use crate::app::{App, CatInsert, CatMode, CatPropsField, FlatCat, cat_note_for_id, cat_note_indicator, flatten_cats};
 use ratatui::layout::Alignment;
 use ratatui::widgets::BorderType;
 use crate::model::CategoryKind;
-use super::{centered_rect, cursor_split, fkeys, menu, title_bar_top};
+use super::{centered_rect, cursor_split, fkeys, menu, status_bar};
 
 /// Spaces before the indicator column at a given depth.
 fn base_indent(depth: usize) -> String {
@@ -40,41 +40,48 @@ pub fn leading(entry: &FlatCat, note_ind: &'static str) -> (String, &'static str
     (base_indent(entry.depth), kind_indicator(entry.kind, note_ind))
 }
 
+/// The bottom line of the Category Manager.
+///
+/// The category search borrows it while it is open and the menu borrows it to
+/// describe what the cursor is on; otherwise it names the screen and the keys
+/// that move a category about, which are Ctrl+Arrow and nowhere near an F-key
+/// bar that only has room for F-keys.
+fn status_line(app: &App, width: u16) -> Line<'static> {
+    if let Some(buf) = &app.cat_search {
+        return Line::from(Span::raw(format!(" Search for: {}", buf)));
+    }
+    if let Some(desc) = menu::current_description(app) {
+        return Line::from(Span::raw(format!(" {}", desc)));
+    }
+    status_bar(
+        width,
+        app.file_path.as_deref(),
+        app.dirty,
+        "Category Manager",
+        "^\u{2190}Prm ^\u{2192}Dem ^\u{2191}Up ^\u{2193}Dwn",
+        app.theme.item_selected_field,
+    )
+}
+
 pub fn render(frame: &mut Frame, app: &App) {
     let area = frame.area();
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(2),  // title bar
+            Constraint::Length(1),  // menu bar
             Constraint::Min(0),     // body
             Constraint::Length(2),  // fkey bar
+            Constraint::Length(1),  // status line
         ])
         .split(area);
 
-    // ── Title bar / Menu bar (2 lines) ───────────────────────────────────────
-    if matches!(app.menu, MenuState::Closed) {
-        let left = if let Some(buf) = &app.cat_search {
-            format!(" Search for: {}", buf)
-        } else {
-            " Category Manager".to_string()
-        };
-        // Ctrl+Arrow hints right-aligned on the second line, beneath the timestamp
-        let hint = "^\u{2190}Prm ^\u{2192}Dem ^\u{2191}Up ^\u{2193}Dwn ";
-        let w = area.width as usize;
-        let hint_w = hint.chars().count();
-        let left_w = left.chars().count();
-        let pad = w.saturating_sub(left_w + hint_w);
-        let second_line = format!("{}{}{}", left, " ".repeat(pad), hint);
-        let title = Paragraph::new(vec![
-            title_bar_top(area.width, app.file_path.as_deref(), app.dirty, app.theme.item_selected_field),
-            Line::from(Span::raw(second_line)),
-        ])
-        .style(app.theme.bar);
-        frame.render_widget(title, chunks[0]);
-    } else {
-        menu::render_bar(frame, chunks[0], app);
-    }
+    // ── Menu bar and status line ─────────────────────────────────────────────
+    menu::render_bar(frame, chunks[0], app);
+    frame.render_widget(
+        Paragraph::new(status_line(app, area.width)).style(app.theme.bar),
+        chunks[3],
+    );
 
     // ── Body ─────────────────────────────────────────────────────────────────
     let body_block = Block::default().borders(Borders::NONE);

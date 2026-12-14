@@ -524,6 +524,13 @@ fn handle_view_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         }
     }
     if modifiers.contains(KeyModifiers::ALT) {
+        // A letter that names a menu opens it.  None of the four quick-adds
+        // below is a menu's initial, so the two never argue over a chord.
+        if let KeyCode::Char(ch) = code {
+            if app.open_menu_at(ch) {
+                return;
+            }
+        }
         match code {
             // Alt+direction adds the structure on that side: a column to the
             // left or right, a section below or above.  Moving a column is
@@ -608,7 +615,6 @@ fn handle_view_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         }
         KeyCode::F(8)   => app.open_view_mgr(),
         KeyCode::F(9)   => app.toggle_catmgr(),
-        KeyCode::F(10)  => app.open_menu(),
         KeyCode::Char(ch) if !modifiers.contains(KeyModifiers::CONTROL)
                           && !modifiers.contains(KeyModifiers::ALT) =>
             handle_view_normal_vi(app, shift_char(ch, modifiers)),
@@ -809,9 +815,12 @@ fn handle_catmgr_confirm_delete(app: &mut App, key: BareKey) {
 
 fn handle_catmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     if modifiers.contains(KeyModifiers::ALT) {
-        // Nothing here takes Alt.  Move mode used to be Alt+F10 and is now
-        // Menu > Category > Move only.  Alt still swallows the chord so it
-        // cannot fall through to the bare-key verbs.
+        // Alt names the menus and nothing else here.  Move mode used to be
+        // Alt+F10 and is now Menu > Category > Move only.  An unclaimed chord
+        // is still swallowed so it cannot fall through to the bare-key verbs.
+        if let KeyCode::Char(ch) = code {
+            app.open_menu_at(ch);
+        }
         return;
     }
     if modifiers.contains(KeyModifiers::CONTROL) {
@@ -876,7 +885,6 @@ fn handle_catmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::F(5)   => app.open_note(),
         KeyCode::F(6)   => app.cat_open_props(),
         KeyCode::Esc | KeyCode::F(9) => app.toggle_catmgr(),
-        KeyCode::F(10)  => app.open_menu(),
         KeyCode::Delete => app.cat_open_confirm_delete(),
         KeyCode::Char(ch) if !modifiers.contains(KeyModifiers::CONTROL)
                           && !modifiers.contains(KeyModifiers::ALT) => {
@@ -968,7 +976,7 @@ fn handle_catmgr_move(app: &mut App, key: BareKey) {
         KeyCode::Char('j') | KeyCode::Down  => app.cat_move_down(),
         KeyCode::Char('h') | KeyCode::Left  => app.cat_promote(),
         KeyCode::Char('l') | KeyCode::Right => app.cat_demote(),
-        KeyCode::Enter | KeyCode::Esc | KeyCode::F(10) => app.cat_move_confirm(),
+        KeyCode::Enter | KeyCode::Esc => app.cat_move_confirm(),
         _ => {}
     }
 }
@@ -1656,8 +1664,12 @@ fn handle_vmgr(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 
 fn handle_vmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     if modifiers.contains(KeyModifiers::ALT) {
-        // Alt reorders nothing here any more, but it still swallows the chord
-        // so it cannot reach the bare-key verbs below.
+        // Alt names the menus here too.  It reorders nothing, and an unclaimed
+        // chord is swallowed so it cannot reach the bare-key verbs below --
+        // Alt+o must not add a view the way a bare o does.
+        if let KeyCode::Char(ch) = code {
+            app.open_menu_at(ch);
+        }
         return;
     }
     if modifiers.contains(KeyModifiers::CONTROL) {
@@ -1689,7 +1701,6 @@ fn handle_vmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::F(6)  => app.vmgr_begin_props(),
         KeyCode::F(8) | KeyCode::Esc => app.close_view_mgr(),
         KeyCode::F(9)  => { app.close_view_mgr(); app.toggle_catmgr(); }
-        KeyCode::F(10) => app.open_menu(),
         // Guarded: an unclaimed Ctrl chord reaches this match, and Ctrl+x
         // must not open the delete dialog.
         KeyCode::Char(ch) if !modifiers.contains(KeyModifiers::CONTROL) => match ch {

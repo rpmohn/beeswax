@@ -45,28 +45,74 @@ pub fn yes_no_line(inner_w: usize, yes_active: bool, rev: ratatui::style::Style)
     ])
 }
 
-/// Build the first line of the two-line title bar:
-/// "File: <path>" left, "beeswax <version> " right-aligned.
-/// The dirty marker uses `dirty_style`; the rest inherits the bar style from the Paragraph.
-pub fn title_bar_top(width: u16, file_path: Option<&std::path::Path>, dirty: bool, dirty_style: ratatui::style::Style) -> ratatui::text::Line<'static> {
-    let file_str = file_path.map(|p| p.display().to_string()).unwrap_or_default();
-    let right = format!("beeswax v{} ", env!("CARGO_PKG_VERSION"));
-    let w = width as usize;
+/// Build the status line that runs along the bottom of every screen:
+/// the file on the left, what is being looked at in the middle, the version on
+/// the right, and a screen's own movement hints just before it.
+///
+/// A path too long for its share is elided from the front rather than the
+/// back.  The end of a path says which file this is; the beginning only says
+/// where it lives, and that is the part a reader can do without.
+pub fn status_bar(
+    width: u16,
+    file_path: Option<&std::path::Path>,
+    dirty: bool,
+    centre: &str,
+    hint: &str,
+    dirty_style: ratatui::style::Style,
+) -> ratatui::text::Line<'static> {
+    use ratatui::text::{Line, Span};
 
-    if dirty {
-        let prefix = " File: ".to_string();
-        let styled_text = format!("* {} *", file_str);
-        let pad = w.saturating_sub(prefix.len() + styled_text.chars().count() + right.chars().count());
-        ratatui::text::Line::from(vec![
-            ratatui::text::Span::raw(prefix),
-            ratatui::text::Span::styled(styled_text, dirty_style),
-            ratatui::text::Span::raw(format!("{}{}", " ".repeat(pad), right)),
-        ])
+    let w     = width as usize;
+    let right = if hint.is_empty() {
+        format!("v{} ", env!("CARGO_PKG_VERSION"))
     } else {
-        let left = format!(" File: {}", file_str);
-        let pad = w.saturating_sub(left.chars().count() + right.chars().count());
-        ratatui::text::Line::from(ratatui::text::Span::raw(format!("{}{}{}", left, " ".repeat(pad), right)))
+        format!("{}  v{} ", hint, env!("CARGO_PKG_VERSION"))
+    };
+    let prefix = " File: ";
+    // The dirty marker is two characters either side of the path.
+    let marker = if dirty { 4 } else { 0 };
+
+    // What is left for the path once everything that cannot shrink has had its
+    // share, with one space of gap on each side of the middle.
+    let fixed  = prefix.chars().count() + marker + right.chars().count()
+               + centre.chars().count() + 3;
+    let budget = w.saturating_sub(fixed);
+    let path   = file_path.map(|p| p.display().to_string()).unwrap_or_default();
+    let path   = elide_front(&path, budget);
+
+    let shown  = if dirty { format!("* {} *", path) } else { path };
+    let left_w = prefix.chars().count() + shown.chars().count();
+
+    // The middle sits in the middle of the whole line where there is room for
+    // it there, and immediately after the file where there is not.
+    let mid_x  = (w.saturating_sub(centre.chars().count())) / 2;
+    // Two spaces at least, or a long path and the middle read as one string.
+    let gap1   = mid_x.saturating_sub(left_w).max(if centre.is_empty() { 0 } else { 2 });
+    let used   = left_w + gap1 + centre.chars().count();
+    let gap2   = w.saturating_sub(used + right.chars().count());
+
+    Line::from(vec![
+        Span::raw(prefix),
+        Span::styled(shown, if dirty { dirty_style } else { ratatui::style::Style::default() }),
+        Span::raw(" ".repeat(gap1)),
+        Span::raw(centre.to_string()),
+        Span::raw(" ".repeat(gap2)),
+        Span::raw(right),
+    ])
+}
+
+/// `s` cut to `w` characters, keeping the end and marking the cut with an
+/// ellipsis.  A `w` of nought or one leaves nothing worth showing.
+fn elide_front(s: &str, w: usize) -> String {
+    let n = s.chars().count();
+    if n <= w {
+        return s.to_string();
     }
+    if w < 2 {
+        return String::new();
+    }
+    let tail: String = s.chars().skip(n - (w - 1)).collect();
+    format!("\u{2026}{}", tail)
 }
 
 /// Renders a scrollable text-entry field of fixed width, keeping the cursor always visible.

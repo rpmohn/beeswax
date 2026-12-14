@@ -3086,11 +3086,26 @@ impl App {
 
     // ── Menu ──────────────────────────────────────────────────────────────────
 
-    pub fn open_menu(&mut self) {
-        // Cancel any in-progress edit before opening the menu
-        self.mode          = Mode::Normal;
+    /// Alt+letter: open the menu whose name starts with that letter.
+    ///
+    /// Returns whether a menu answered to it, so a chord that names no menu can
+    /// go on to mean whatever else Alt means on this screen.
+    ///
+    /// It opens straight onto the menu's own entries rather than stopping at
+    /// the bar: the bar is already on the screen with the letters marked, and a
+    /// chord that only moved a highlight along it would be a slower F10.
+    pub fn open_menu_at(&mut self, ch: char) -> bool {
+        let want = ch.to_ascii_uppercase();
+        let Some(i) = self.current_menu_items().iter().position(|t| {
+            t.label.chars().next().map(|c| c.to_ascii_uppercase()) == Some(want)
+        }) else {
+            return false;
+        };
+        // Cancel any in-progress edit, as opening the menu always has.
+        self.mode           = Mode::Normal;
         self.cat_state.mode = CatMode::Normal;
-        self.menu = MenuState::Top { cursor: 0 };
+        self.menu = MenuState::Sub { top: i, cursor: 0 };
+        true
     }
 
     fn current_menu_items(&self) -> &'static [crate::menu::TopItem] {
