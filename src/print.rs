@@ -1,15 +1,16 @@
-//! A view as pages of monospaced text.
+//! A view as monospaced text.
 //!
-//! The screen and the page lay the same document out the same way and differ in
-//! width: the terminal is as wide as it is, paper is as wide as the paper.  So
-//! this reads [`crate::doc::ViewDoc`], exactly as the renderer does, and the two
-//! share the column arithmetic and the word wrapping rather than each having
-//! their own.
+//! The screen and the file lay the same document out the same way and differ in
+//! width: the terminal is as wide as it is, the file is as wide as the Width
+//! setting says.  So this reads [`crate::doc::ViewDoc`], exactly as the renderer
+//! does, and the two share the column arithmetic and the word wrapping rather
+//! than each having their own.
 //!
-//! What is deliberately not here yet: margins, paper size, spacing, separators,
-//! alignment, headers and footers.  Those are Agenda's Print Layout settings and
-//! they arrive with the Print Layout box; until then the page is one fixed size
-//! and an item that meets the bottom of a page is simply cut there.
+//! The file is a plain text file and nothing else: one run of lines, no page
+//! breaks, no margins, no printer codes.  Whatever reads it afterwards -- an
+//! editor, a pager, a printer, a mail client -- decides where a page ends.  If
+//! paper ever needs addressing, that is a page layout and it belongs in its own
+//! box; a line width is all this needs to be useful.
 
 use std::path::{Path, PathBuf};
 
@@ -17,10 +18,8 @@ use crate::app::{App, CursorPos, format_date_value};
 use crate::doc::{DocItem, ViewDoc};
 use crate::text::{pad_or_trunc, word_wrap_lines};
 
-/// Letter paper at 10 characters per inch and 6 lines per inch, with Agenda's
-/// default one-inch margins all round: (8.5 - 2) x 10 by (11 - 2) x 6.
-pub const PAGE_COLS:  usize = 65;
-pub const PAGE_LINES: usize = 54;
+/// Spaces a note is indented from the left, under the item it belongs to.
+const NOTE_INDENT: usize = 5;
 
 /// What a printed row begins with: the same shape as the screen's prefixes, so
 /// the indents line up, but ASCII.
@@ -51,12 +50,6 @@ fn ascii_note_ind(ind: &str) -> &'static str {
         _           => P_SECTION,
     }
 }
-
-/// How far a note is indented, in characters. Agenda's default, and it measures
-/// from the page margin; this measures from the left of the item column, so a
-/// note cannot run under the columns printed to its left. It becomes a setting
-/// when the Print Layout box arrives, which is the point to revisit that.
-const NOTE_INDENT: usize = 5;
 
 /// Which part of the file to print -- Agenda's Print setting.
 ///
@@ -151,11 +144,28 @@ impl PrintInclude {
     }
 }
 
+/// How wide a line may be when nobody has said otherwise.
+///
+/// Letter paper at ten characters to the inch with an inch either side, which
+/// is what a printer handed plain text will fit, and what Agenda's own default
+/// layout worked out to.
+pub const DEFAULT_WIDTH: usize = 65;
+
+/// Hold a width inside what a line of text can usefully be: narrow enough to
+/// read on anything, wide enough that a column band still leaves room for the
+/// item beside it.
+pub fn clamp_width(v: usize) -> usize {
+    v.clamp(20, 500)
+}
+
 /// The Print Final box, as far as it goes today.
 pub struct PrintSettings {
     pub what:    PrintWhat,
     pub include: PrintInclude,
     pub dest:    PrintDest,
+    /// The longest a line may be, columns included. Text output only: an HTML
+    /// page is as wide as the window showing it.
+    pub width:   usize,
     /// Where to write. Empty means "beside the .bwx file, named after it".
     pub file:    String,
 }
@@ -166,6 +176,7 @@ impl Default for PrintSettings {
             what:    PrintWhat::View,
             include: PrintInclude::Items,
             dest:    PrintDest::TextFile,
+            width:   DEFAULT_WIDTH,
             file:    String::new(),
         }
     }
@@ -198,51 +209,28 @@ pub fn resolve_file(set: &PrintSettings, bwx: Option<&Path>) -> PathBuf {
     }
 }
 
-/// One page: its lines, top to bottom, unpadded.
-pub type Page = Vec<String>;
-
-/// Lay the current view out as pages.
-pub fn text_pages(app: &App, set: &PrintSettings) -> Vec<Page> {
-    let doc = crate::doc::view_doc(app);
-    paginate(view_lines(app, &doc, set))
-}
-
-/// Pages as the bytes of a text file.
+/// The current view as the bytes of a text file.
 ///
-/// Pages are separated by a form feed, the one control character a printer
-/// needs to be told where a page ends. Agenda called this "Text file (without
-/// printer codes)" and recommended copying it straight to a printer, which is
-/// exactly what a form feed is for.
-pub fn pages_to_text(pages: &[Page]) -> String {
+/// Every line is trimmed on the right: the layout pads each row out to the
+/// width so the column bands line up, and once a line is written down there is
+/// nothing to the right of the last character worth carrying.
+pub fn text_document(app: &App, set: &PrintSettings) -> String {
+    let doc = crate::doc::view_doc(app);
     let mut out = String::new();
-    for (i, page) in pages.iter().enumerate() {
-        if i > 0 {
-            out.push('\u{000C}');
-            out.push('\n');
-        }
-        for line in page {
-            out.push_str(line.trim_end());
-            out.push('\n');
-        }
+    for line in view_lines(app, &doc, set) {
+        out.push_str(line.trim_end());
+        out.push('\n');
     }
     out
-}
-
-/// Split a run of lines into pages of at most `PAGE_LINES`.
-fn paginate(lines: Vec<String>) -> Vec<Page> {
-    if lines.is_empty() {
-        return vec![Vec::new()];
-    }
-    lines.chunks(PAGE_LINES).map(|c| c.to_vec()).collect()
 }
 
 /// The column band widths, worked out the way the renderer works them out: each
 /// column takes its width plus one for the space before it, and the item column
 /// gets what is left.
-fn band_widths(app: &App) -> (usize, usize) {
+fn band_widths(app: &App, width: usize) -> (usize, usize) {
     let added: usize = app.view.columns.iter().map(|c| c.width + 1).sum();
     let right_gap = if app.view.left_count < app.view.columns.len() { 1 } else { 0 };
-    let main_w = PAGE_COLS.saturating_sub(added + right_gap);
+    let main_w = width.saturating_sub(added + right_gap);
     (main_w, right_gap)
 }
 
@@ -289,9 +277,9 @@ fn selection(app: &App, set: &PrintSettings) -> (Option<usize>, Option<usize>) {
     }
 }
 
-/// Every line of the document, before it is cut into pages.
+/// Every line of the document, top to bottom.
 fn view_lines(app: &App, doc: &ViewDoc, set: &PrintSettings) -> Vec<String> {
-    let (main_w, right_gap) = band_widths(app);
+    let (main_w, right_gap) = band_widths(app, set.width);
     let lc    = app.view.left_count.min(app.view.columns.len());
     let n_col = app.view.columns.len();
     let (want_sec, want_item) = selection(app, set);
@@ -365,8 +353,9 @@ fn note_lines(
     main_w: usize, lc: usize, n_col: usize, right_gap: usize,
     out: &mut Vec<String>,
 ) {
-    let indent = " ".repeat(NOTE_INDENT);
-    let width  = main_w.saturating_sub(NOTE_INDENT);
+    let ni     = NOTE_INDENT;
+    let indent = " ".repeat(ni);
+    let width  = main_w.saturating_sub(ni);
     let blank: Vec<Vec<String>> = (0..n_col).map(|_| Vec::new()).collect();
     for para in it.note.lines() {
         let (rows, _) = word_wrap_lines(para, width);

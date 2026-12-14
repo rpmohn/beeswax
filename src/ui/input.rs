@@ -196,8 +196,14 @@ fn handle_print(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     BareKey::dispatch(code, modifiers, app, |app, key| match key.code() {
         KeyCode::Up | KeyCode::BackTab      => app.print_field_prev(),
         KeyCode::Down | KeyCode::Tab        => app.print_field_next(),
-        KeyCode::Char(' ') | KeyCode::Right => app.print_cycle_field(),
-        KeyCode::Left                       => app.print_cycle_field(),
+        // SPACE steps a choice field, and + and - step the width; each key does
+        // whatever the field it lands on has to offer, so the box needs no
+        // separate instructions for its one number.
+        KeyCode::Char(' ') | KeyCode::Right => app.print_step_field(true),
+        KeyCode::Char('+') | KeyCode::Char('=') => app.print_step_field(true),
+        KeyCode::Char('-') | KeyCode::Char('_') | KeyCode::Left => app.print_step_field(false),
+        KeyCode::Char(c) if c.is_ascii_digit() => app.print_width_type(c),
+        KeyCode::Backspace                  => app.print_width_backspace(),
         KeyCode::Enter                      => app.print_confirm(),
         KeyCode::Esc                        => app.print_cancel(),
         _ => {}

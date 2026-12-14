@@ -10,12 +10,14 @@ use crate::print;
 use super::{centered_rect, dlabel_style, pad_or_trunc};
 use super::view::cell_edit_spans;
 
-/// Both printing dialogs, drawn over whatever screen is up.
+/// The printing dialog and the message that follows it, drawn over whatever
+/// screen is up.
 pub fn render_overlay(frame: &mut Frame, app: &App, area: Rect) {
     match &app.print_mode {
         PrintMode::Normal => {}
-        PrintMode::Final { field, what, include, dest, file_buf, file_cur } =>
-            render_final(frame, app, area, *field, *what, *include, *dest, file_buf, *file_cur),
+        PrintMode::Final { field, what, include, dest, width, width_buf, file_buf, file_cur } =>
+            render_final(frame, app, area, *field, *what, *include, *dest,
+                         *width, width_buf.as_deref(), file_buf, *file_cur),
         PrintMode::Done { message } => render_done(frame, app, area, message),
     }
 }
@@ -26,17 +28,19 @@ fn render_final(
     what: print::PrintWhat,
     include: print::PrintInclude,
     dest: print::PrintDest,
+    width: usize,
+    width_buf: Option<&str>,
     file_buf: &str,
     file_cur: usize,
 ) {
-    let dlg = centered_rect(60, 13, area);
+    let dlg = centered_rect(60, 15, area);
     frame.render_widget(Clear, dlg);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Double)
         .title_top(Line::from(" Print Final ").alignment(Alignment::Center))
         .title_bottom(
-            Line::from(" SPACE to change, ENTER to print, ESC to cancel ")
+            Line::from(" SPACE or +/- to change, ENTER to print, ESC to cancel ")
                 .alignment(Alignment::Center),
         )
         .style(app.theme.dialog_border);
@@ -59,6 +63,13 @@ fn render_final(
                 if active { rev } else { app.theme.view_item },
             ),
         ])
+    };
+
+    // The width, or the digits being typed over it.
+    let width_active = field == PrintField::Width;
+    let width_shown  = match (width_active, width_buf) {
+        (true, Some(text)) => format!("{}\u{2588}", text),
+        _ => width.to_string(),
     };
 
     let file_active = field == PrintField::File;
@@ -99,14 +110,18 @@ fn render_final(
         Line::from(""),
         choice("  Print to:", dest.label(), field == PrintField::Dest),
         Line::from(""),
+        choice("  Line width:", &width_shown, width_active),
+        Line::from(""),
         Line::from(file_spans),
         Line::from(""),
         Line::from(Span::styled(
             match dest {
-                print::PrintDest::TextFile =>
-                    format!("  {} by {} characters a page.", print::PAGE_COLS, print::PAGE_LINES),
+                print::PrintDest::TextFile => format!(
+                    "  Lines are wrapped at {} characters.",
+                    App::print_pending_width(width, width_buf),
+                ),
                 print::PrintDest::HtmlFile =>
-                    "  One page that scrolls, with the notes folded away.".to_string(),
+                    "  Notes fold away, and the width is the reader's own.".to_string(),
             },
             dlabel,
         )),

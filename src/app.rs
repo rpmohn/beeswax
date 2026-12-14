@@ -458,6 +458,7 @@ pub enum PrintField {
     What,
     Include,
     Dest,
+    Width,
     File,
 }
 
@@ -472,6 +473,12 @@ pub enum PrintMode {
         what:     crate::print::PrintWhat,
         include:  crate::print::PrintInclude,
         dest:     crate::print::PrintDest,
+        width:    usize,
+        /// A width being typed, digit by digit, which replaces the setting
+        /// rather than editing it: the first digit starts a new number, as
+        /// Agenda's numeric fields did.  `None` means the setting is what the
+        /// box is showing.
+        width_buf: Option<String>,
         file_buf: String,
         file_cur: usize,
     },
@@ -707,6 +714,8 @@ pub struct App {
     pub sec_mode:    SectionMode,
     // Print
     pub print_mode:     PrintMode,
+    /// The shape of the printed page, remembered for the session on the same
+    /// terms as the Print Final settings below.
     /// The Print Final settings, remembered for the session.  Agenda kept them
     /// in the file; named print sets are the place to do that here, so until
     /// those exist these start at their defaults every run.
@@ -8315,11 +8324,13 @@ impl App {
     pub fn print_open_final(&mut self) {
         let file_buf = self.print_settings.file.clone();
         self.print_mode = PrintMode::Final {
-            field:    PrintField::What,
-            what:     self.print_settings.what,
-            include:  self.print_settings.include,
-            dest:     self.print_settings.dest,
-            file_cur: file_buf.chars().count(),
+            field:     PrintField::What,
+            what:      self.print_settings.what,
+            include:   self.print_settings.include,
+            dest:      self.print_settings.dest,
+            width:     self.print_settings.width,
+            width_buf: None,
+            file_cur:  file_buf.chars().count(),
             file_buf,
         };
     }
@@ -8330,65 +8341,112 @@ impl App {
     }
 
     pub fn print_field_next(&mut self) {
+        self.print_width_commit();
         if let PrintMode::Final { field, .. } = &mut self.print_mode {
             *field = match *field {
                 PrintField::What    => PrintField::Include,
                 PrintField::Include => PrintField::Dest,
-                PrintField::Dest    => PrintField::File,
+                PrintField::Dest    => PrintField::Width,
+                PrintField::Width   => PrintField::File,
                 PrintField::File    => PrintField::What,
             };
         }
     }
 
     pub fn print_field_prev(&mut self) {
+        self.print_width_commit();
         if let PrintMode::Final { field, .. } = &mut self.print_mode {
             *field = match *field {
                 PrintField::What    => PrintField::File,
                 PrintField::Include => PrintField::What,
                 PrintField::Dest    => PrintField::Include,
-                PrintField::File    => PrintField::Dest,
+                PrintField::Width   => PrintField::Dest,
+                PrintField::File    => PrintField::Width,
             };
         }
     }
 
-    /// SPACE on a choice field steps to its next choice.
-    pub fn print_cycle_field(&mut self) {
-        if let PrintMode::Final { field, what, include, dest, .. } = &mut self.print_mode {
+    /// SPACE, and + and -, change the field the box is on: a choice field steps
+    /// to its next choice, the width up or down by one.
+    ///
+    /// `up` is only consulted by the width, because a list of three choices
+    /// walked in one direction reaches all of them.
+    pub fn print_step_field(&mut self, up: bool) {
+        self.print_width_commit();
+        if let PrintMode::Final { field, what, include, dest, width, .. } = &mut self.print_mode {
             match *field {
                 PrintField::What    => *what    = what.next(),
                 PrintField::Include => *include = include.next(),
                 PrintField::Dest    => *dest    = dest.next(),
+                PrintField::Width   => {
+                    let v = if up { *width + 1 } else { width.saturating_sub(1) };
+                    *width = crate::print::clamp_width(v);
+                }
                 PrintField::File    => {}
             }
         }
     }
 
+    /// A digit begins or extends a typed width.
+    pub fn print_width_type(&mut self, ch: char) {
+        if let PrintMode::Final { field: PrintField::Width, width_buf, .. } = &mut self.print_mode {
+            width_buf.get_or_insert_with(String::new).push(ch);
+        }
+    }
+
+    pub fn print_width_backspace(&mut self) {
+        if let PrintMode::Final { width_buf: Some(text), .. } = &mut self.print_mode {
+            text.pop();
+        }
+    }
+
+    /// Take whatever has been typed into the width and make it the width.
+    ///
+    /// A buffer that is not a number is dropped rather than zeroing the
+    /// setting: the user was typing, and half a number is not an instruction.
+    fn print_width_commit(&mut self) {
+        if let PrintMode::Final { width, width_buf, .. } = &mut self.print_mode {
+            if let Some(text) = width_buf.take() {
+                if let Ok(v) = text.trim().parse::<usize>() {
+                    *width = crate::print::clamp_width(v);
+                }
+            }
+        }
+    }
+
+    /// The width as it would be if the digits being typed were accepted, which
+    /// is what the box has to describe while they are being typed.
+    pub fn print_pending_width(width: usize, buf: Option<&str>) -> usize {
+        match buf.and_then(|t| t.trim().parse::<usize>().ok()) {
+            Some(v) => crate::print::clamp_width(v),
+            None    => width,
+        }
+    }
+
     /// ENTER in the Print Final box: keep the settings and write the file.
     pub fn print_confirm(&mut self) {
-        let PrintMode::Final { what, include, dest, file_buf, .. } = &self.print_mode else { return };
+        // A width still being typed is taken first, so typing 40 and pressing
+        // ENTER does what it looks like it does.
+        self.print_width_commit();
+        let PrintMode::Final { what, include, dest, width, file_buf, .. } = &self.print_mode
+        else { return };
         self.print_settings = crate::print::PrintSettings {
             what:    *what,
             include: *include,
             dest:    *dest,
+            width:   *width,
             file:    file_buf.trim().to_string(),
         };
         let path = crate::print::resolve_file(&self.print_settings, self.file_path.as_deref());
-        // An HTML page scrolls, so only the text file has pages to count.
-        let (body, pages) = match self.print_settings.dest {
-            crate::print::PrintDest::TextFile => {
-                let pages = crate::print::text_pages(self, &self.print_settings);
-                (crate::print::pages_to_text(&pages), Some(pages.len()))
-            }
+        let body = match self.print_settings.dest {
+            crate::print::PrintDest::TextFile =>
+                crate::print::text_document(self, &self.print_settings),
             crate::print::PrintDest::HtmlFile =>
-                (crate::print::html_document(self, &self.print_settings), None),
+                crate::print::html_document(self, &self.print_settings),
         };
         let message = match std::fs::write(&path, body.as_bytes()) {
-            Ok(()) => match pages {
-                Some(n) => format!("{} page{} written to {}",
-                                   n, if n == 1 { "" } else { "s" }, path.display()),
-                None    => format!("Written to {}", path.display()),
-            },
-            Err(e) => format!("Could not write {}: {}", path.display(), e),
+            Ok(())  => format!("Written to {}", path.display()),
+            Err(e)  => format!("Could not write {}: {}", path.display(), e),
         };
         self.print_mode = PrintMode::Done { message };
     }

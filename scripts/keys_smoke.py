@@ -1792,9 +1792,9 @@ def main():
                  kill_ring(list("x")), ["x"])
 
     # ── Printing ──────────────────────────────────────────────────────────
-    # Print > Final writes a text file. The page is 65 columns by 54 lines and
-    # not yet adjustable, so these read the file rather than the screen: what
-    # is on paper is the thing being checked.
+    # Print > Final writes a plain text file: one run of lines, no margins and
+    # no page breaks, wrapped at the Line width setting.  These read the file
+    # rather than the screen, because the file is the thing being checked.
     checks.section("Printing writes what the view shows")
 
     PRINT_MENU = [F10] + [RIGHT] * 4 + [ENTER, ENTER]   # Print > Final
@@ -1851,7 +1851,8 @@ def main():
                  max(ord(c) for l in printed([TAB, " ", ENTER], note=NOTE) + lines
                      for c in l) < 128, True)
 
-    # TAB walks What -> Include -> File, so one TAB then SPACE steps Include.
+    # TAB walks What -> Include -> Print to -> Line width -> File, so one TAB
+    # then SPACE steps Include.
     noted = printed([TAB, " ", ENTER], note=NOTE)
     checks.check("Items & notes indents the note under its item",
                  [l for l in noted if "Rang twice" in l],
@@ -1870,6 +1871,54 @@ def main():
                  ["    - Call the plumber about the kitchen tap, which has been",
                   "      dripping since Tuesday"])
 
+    # ── Line width ────────────────────────────────────────────────────────
+    # The one thing about the page's shape that is settable: how long a line
+    # may be.  Each setting is checked against the file it produces rather than
+    # against the box that set it, and the box's own readout against the box.
+    checks.section("The Line width setting sets how wide the file is")
+
+    def print_box(keys):
+        target = path("pbox.bwx")
+        fixtures.sections(target, 1, 1)
+        return screen(app.run(target, PRINT_MENU + keys, keep=True, save=False,
+                              fresh=True))
+
+    def widest(lines):
+        return max(len(l) for l in lines)
+
+    def first_text(lines):
+        """(blank lines above the first text, its indent)."""
+        i = next(n for n, l in enumerate(lines) if l.strip())
+        return i, len(lines[i]) - len(lines[i].lstrip(" "))
+
+    WIDTH = [TAB] * 3   # What -> Include -> Print to -> Line width
+
+    checks.check("the box says where lines wrap",
+                 "Lines are wrapped at 65 characters." in print_box([]), True)
+    checks.check("and follows the digits as they are typed",
+                 "wrapped at 40 characters" in print_box(WIDTH + list("40")), True)
+    # + and - step the setting, and a half-typed number is taken first, so 40
+    # and then plus is 41 rather than 66.
+    checks.check("+ and - step it",
+                 ("wrapped at 41" in print_box(WIDTH + list("40") + ["+"]),
+                  "wrapped at 39" in print_box(WIDTH + list("40") + ["-"])),
+                 (True, True))
+    checks.check("and a width below the floor is held at it",
+                 "wrapped at 20 characters" in print_box(WIDTH + list("5")), True)
+
+    checks.check("a narrower width wraps the text sooner",
+                 widest(printed(WIDTH + list("40") + [ENTER])) <= 40, True)
+    checks.check("and a wider one fits more on a line",
+                 widest(printed(WIDTH + list("100") + [ENTER])) > 65, True)
+
+    # Nothing is written for paper: no blank lines above the first line, no
+    # indent on the left, and no form feed anywhere in the file.
+    page = printed([ENTER])
+    checks.check("the file starts at the first character",
+                 first_text(page), (0, 1))
+    checks.check("and nothing in it is a page break",
+                 "\x0c" in "\n".join(page), False)
+
     # ── HTML ──────────────────────────────────────────────────────────────
     # The same document, written for a screen instead of paper: one file, no
     # script, nothing fetched from anywhere, and the real characters, because
@@ -1885,7 +1934,8 @@ def main():
         out = target[:-4] + ".html"
         if os.path.exists(out):
             os.remove(out)
-        # TAB TAB reaches Print to, SPACE switches it to HTML.
+        # TAB TAB reaches Print to, SPACE switches it to HTML.  Anything after
+        # that walks on from there: TAB x4 wraps round to Include.
         app.run(target, PRINT_MENU + [TAB, TAB, " "] + keys, keep=True, save=False)
         if not os.path.exists(out):
             return None
@@ -1905,20 +1955,20 @@ def main():
 
     # <details> is the whole of the folding: it opens on a phone the same way it
     # opens anywhere, and needs no script to do it.
-    NOTED = printed_html([TAB, TAB, TAB, " ", ENTER], note="Rang twice.")
+    NOTED = printed_html([TAB] * 4 + [" ", ENTER], note="Rang twice.")
     checks.check("a note is folded away",
                  ("<details" in NOTED, "<details class=\"note\" open>" in NOTED),
                  (True, False))
     checks.check("and Notes only unfolds it",
-                 "open>" in printed_html([TAB, TAB, TAB, " ", " ", ENTER], note="Rang twice."),
+                 "open>" in printed_html([TAB] * 4 + [" ", " ", ENTER], note="Rang twice."),
                  True)
 
     # The File field takes text, and a bare name belongs beside the .bwx file
     # rather than in whatever directory beeswax was started from.
     target = path("named.bwx")
     fixtures.sections(target, 1, 1)
-    # What -> Include -> Print to -> File.
-    app.run(target, PRINT_MENU + [TAB, TAB, TAB] + list("out.txt") + [ENTER],
+    # What -> Include -> Print to -> Line width -> File.
+    app.run(target, PRINT_MENU + [TAB] * 4 + list("out.txt") + [ENTER],
             keep=True, save=False)
     checks.check("a typed File name is used, beside the .bwx",
                  os.path.exists(path("out.txt")), True)
