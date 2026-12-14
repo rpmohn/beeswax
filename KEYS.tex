@@ -122,21 +122,23 @@ The bar stays where it is with that name highlighted, and the entries hang
 underneath it in a panel, one to a line, each with the key that does the same
 thing in a column on the right where there is one.\\[3pt]
 \textbf{View screen and View Manager} --- File, Item, Category, View, Print,
-Utilities, System, Quit. \textbf{Category Manager} --- Category, Print, Return,
-Quit.
+Utilities, System. \textbf{Category Manager} --- File, Category, Print, Return.
 
 \begin{keytable}{12.6cm}
-\key{Alt+}\textit{letter} & Open the menu whose name begins with that letter\\\hline
+\key{Alt+}\textit{letter} & Open the menu whose underlined letter that is\\\hline
 \up\ / \dn & Up / down the open panel, stepping over entries that do nothing\\\hline
 \rgt & Open a nested panel; where the entry has none, the next menu\\\hline
 \lft & Shut a nested panel; where none is open, the previous menu\\\hline
 \key{Enter} & Choose the entry under the cursor, or open its nested panel\\\hline
-\textit{letter} & Choose the entry in the open panel that begins with it\\\hline
+\textit{letter} & Choose the entry in the open panel whose underlined letter it is\\\hline
 \key{Esc} & Shut the nested panel, then the menu\\\hline
 \end{keytable}
 
+The underlined letter is usually the first one but need not be: File's last
+entry is \key{E}\underline{\key{x}}\key{it beeswax}, picked by its \key{x} as a
+File menu has spelled that since DOS, and \key{e} picks nothing.
 Letters are mnemonics here, not motions: \key{j} in an open panel picks nothing
-unless an entry begins with it. Entries not yet implemented are dimmed, refuse
+unless an entry answers to it. Entries not yet implemented are dimmed, refuse
 \key{Enter} and do not answer to their letter either --- the View screen's Item
 and Category menus are dimmed throughout today. \key{F10} opened the menu
 until the bar moved to the top of the screen; it is unbound now, the bar being

@@ -20,7 +20,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
-\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 0d102b0}
+\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 6fa9de2}
 \fancyfoot[R]{\scriptsize \thepage}
 
 \newcommand{\key}[1]{\texttt{#1}}
@@ -41,11 +41,13 @@
 {\footnotesize\textbf{The complete inventory}, derived mechanically rather than by reading ---
 nothing outside this set is bound anywhere:\\[2pt]
 \textbf{Ctrl} \key{a b e f h j k l q r s u y z} (and the uppercase twins \key{A B E F K U Y}), \key{Home End \textleftarrow\ \textrightarrow\ \textuparrow\ \textdownarrow\ PgUp PgDn}\\
-\textbf{Alt} \key{c f i p q r s u v} --- the menu names, either case --- and \key{h j k l}, \key{\textleftarrow\ \textrightarrow\ \textuparrow\ \textdownarrow}\\
+\textbf{Alt} \key{c f i p r s u v} --- the menu names, either case --- and \key{h j k l}, \key{\textleftarrow\ \textrightarrow\ \textuparrow\ \textdownarrow}\\
 \textbf{Shift} \key{Home End Enter Tab Delete}\\[2pt]
 Quit moved from \key{Alt+q} to \key{Ctrl+q} in 30ae904, and \key{Alt+s} and
 \key{Alt+F4} went the same way; the menu bar then gave Alt a set of global keys
-of a different kind, one per menu name, on every screen that has menus.}
+of a different kind, one per menu name, on every screen that has menus.
+\key{Alt+q} opened the Quit menu until quitting was folded into File as
+\textit{Exit beeswax}, and is bound to nothing again.}
 
 \sect{Ctrl+ --- six dispatch sites, five jobs}
 
@@ -106,9 +108,9 @@ them unable to refuse: 445b8d2 has the two bugs that came of it.
 
 Alt had one job and four keys until 90ae567 moved the menu bar to the top of the
 screen and gave the menus their chords. The two jobs do not argue today, because
-\textbf{no menu name begins with h, j, k or l} on either bar --- File, Item,
-Category, View, Print, Utilities, System, Quit on the View screen and the View
-Manager; Category, Print, Return, Quit in the Category Manager. The letter is
+\textbf{no menu is opened by h, j, k or l} on either bar --- File, Item,
+Category, View, Print, Utilities, System on the View screen and the View
+Manager; File, Category, Print, Return in the Category Manager. The letter is
 tried against the menu names first and the quick adds have what is left, so Alt
 plus a \textit{direction} is always an add and Alt plus any other letter is
 always a menu. Nothing enforces that, though: the unique-initial unit test in

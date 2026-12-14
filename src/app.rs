@@ -3103,7 +3103,7 @@ impl App {
     pub fn open_menu_at(&mut self, ch: char) -> bool {
         let want = ch.to_ascii_uppercase();
         let Some(i) = self.current_menu_items().iter().position(|t| {
-            t.label.chars().next().map(|c| c.to_ascii_uppercase()) == Some(want)
+            crate::menu::pick_letter(t.label) == Some(want)
         }) else {
             return false;
         };
@@ -3307,9 +3307,7 @@ impl App {
     /// cannot be chosen does not answer to its letter either.
     pub fn menu_char(&mut self, ch: char) {
         let want = ch.to_ascii_uppercase();
-        let starts = |label: &str| {
-            label.chars().next().map(|c| c.to_ascii_uppercase()) == Some(want)
-        };
+        let starts = |label: &str| crate::menu::pick_letter(label) == Some(want);
         match self.menu {
             MenuState::Sub { top, .. } => {
                 let items = self.current_menu_items();

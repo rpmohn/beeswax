@@ -50,11 +50,54 @@ pub struct TopItem {
     pub sub:   &'static [SubItem],
 }
 
+/// The marker a label may put before the letter that picks it, where that
+/// letter is not the first one.
+///
+/// `"E&xit beeswax"` is drawn `Exit beeswax` with the x underlined, and x is
+/// what chooses it from an open panel.  Every other entry in these tables goes
+/// unmarked and is picked by its first letter, which is the usual case and
+/// needs saying nowhere.  The marker is never drawn.
+pub const PICK_MARK: char = '&';
+
+/// A label split for drawing: what comes before the picking letter, that letter,
+/// and what comes after.  The marker is in none of the three.
+pub fn split_pick(label: &str) -> (&str, &str, &str) {
+    let (head, rest) = match label.find(PICK_MARK) {
+        Some(i) => (&label[..i], &label[i + PICK_MARK.len_utf8()..]),
+        None    => ("", label),
+    };
+    let n = rest.chars().next().map(char::len_utf8).unwrap_or(0);
+    (head, &rest[..n], &rest[n..])
+}
+
+/// The letter that picks this entry, upper-cased, or nothing for an empty
+/// label.  The one place that decides, so the panel cannot underline a letter
+/// that does not choose.
+pub fn pick_letter(label: &str) -> Option<char> {
+    split_pick(label).1.chars().next().map(|c| c.to_ascii_uppercase())
+}
+
+/// The label as it is drawn, with the marker gone.
+pub fn pick_text(label: &str) -> String {
+    let (head, pick, tail) = split_pick(label);
+    format!("{head}{pick}{tail}")
+}
+
+/// How many columns the label takes on the screen.  One less than the string
+/// where a marker is standing in it.
+pub fn pick_width(label: &str) -> usize {
+    label.chars().count() - usize::from(label.contains(PICK_MARK))
+}
+
 // ── View screen sub-menus ─────────────────────────────────────────────────────
 
 static FILE_SUB: &[SubItem] = &[
     SubItem { label: "Save",        description: "Save current work to disk",                key: "Ctrl+S",   action: MenuAction::FileSave,       children: None },
     SubItem { label: "Properties",  description: "View or change file properties",           key: "",         action: MenuAction::FileProperties, children: None },
+    // Picked by the x of Exit rather than the E, which is how a File menu has
+    // spelled this since DOS.  Nothing else in the menu wants an E, so this is
+    // the convention speaking and not a collision.
+    SubItem { label: "E&xit beeswax", description: "Leave beeswax, asking about unsaved work",  key: "Ctrl+Q",   action: MenuAction::Quit,           children: None },
 ];
 
 static ITEM_SUB: &[SubItem] = &[
@@ -116,11 +159,6 @@ static SYSTEM_SUB: &[SubItem] = &[
     SubItem { label: "Suspend",     description: "Suspend Agenda to the operating system",  key: "",         action: MenuAction::Noop, children: None },
 ];
 
-static QUIT_SUB: &[SubItem] = &[
-    SubItem { label: "Yes",         description: "Save work and quit Agenda",               key: "Ctrl+Q",   action: MenuAction::Quit, children: None },
-    SubItem { label: "No",          description: "Return to Agenda without quitting",       key: "",         action: MenuAction::Noop, children: None },
-];
-
 pub static VIEW_MENU: &[TopItem] = &[
     TopItem { label: "File",        sub: FILE_SUB },
     TopItem { label: "Item",        sub: ITEM_SUB },
@@ -129,7 +167,6 @@ pub static VIEW_MENU: &[TopItem] = &[
     TopItem { label: "Print",       sub: PRINT_SUB },
     TopItem { label: "Utilities",   sub: UTILITIES_SUB },
     TopItem { label: "System",      sub: SYSTEM_SUB },
-    TopItem { label: "Quit",        sub: QUIT_SUB },
 ];
 
 // ── Category Manager screen sub-menus ─────────────────────────────────────────
@@ -150,11 +187,14 @@ static RETURN_SUB: &[SubItem] = &[
     SubItem { label: "View",        description: "Return to the View screen",               key: "F9",       action: MenuAction::ReturnToView, children: None },
 ];
 
+// The same File menu the View screen has, and for the same reason: Save,
+// Properties and the way out all work from here, and this is the only bar on
+// which to say so now that there is no Quit menu.
 pub static CATMGR_MENU: &[TopItem] = &[
+    TopItem { label: "File",        sub: FILE_SUB },
     TopItem { label: "Category",    sub: CATMGR_CAT_SUB },
     TopItem { label: "Print",       sub: CATMGR_PRINT_SUB },
     TopItem { label: "Return",      sub: RETURN_SUB },
-    TopItem { label: "Quit",        sub: QUIT_SUB },
 ];
 
 #[cfg(test)]
@@ -162,23 +202,24 @@ mod tests {
     use super::*;
 
     /// A letter picks an entry out of an open panel, so no two entries of one
-    /// menu may begin with the same one.
+    /// menu may answer to the same one.
     ///
-    /// Nothing else holds the tables to this.  The panels underline the first
-    /// letter of every entry and `App::menu_char` takes the first entry that
-    /// matches, so a second entry with the same initial would be unreachable
-    /// and nothing would say so.
+    /// Nothing else holds the tables to this.  The panels underline whatever
+    /// `pick_letter` returns and `App::menu_char` takes the first entry that
+    /// matches, so a second entry with the same letter would be unreachable and
+    /// nothing would say so.  It is the picking letter that has to be unique,
+    /// not the initial: `E&xit beeswax` answers to x, and an entry beginning
+    /// with E would be no clash at all.
     #[test]
     fn menu_entry_letters_are_unique() {
         fn unique(whose: &str, labels: Vec<&str>) {
             let mut seen: Vec<char> = Vec::new();
             for label in labels {
-                let first = label.chars().next()
-                    .unwrap_or_else(|| panic!("{whose} has an entry with no name"))
-                    .to_ascii_uppercase();
-                assert!(!seen.contains(&first),
-                        "{whose} has two entries beginning with {first}");
-                seen.push(first);
+                let pick = pick_letter(label)
+                    .unwrap_or_else(|| panic!("{whose} has an entry with no name"));
+                assert!(!seen.contains(&pick),
+                        "{whose} has two entries picked by {pick}");
+                seen.push(pick);
             }
         }
 

@@ -1450,6 +1450,18 @@ def main():
                  ASK in quit_screen(["\x11"]), True)
     checks.check("Alt+q no longer quits",
                  ASK in quit_screen([alt("q")]), False)
+    # File > Exit beeswax does what Ctrl+Q does, and answers to the x of Exit
+    # rather than to the E.  The E is what proves the marker is read at all:
+    # with the picking letter taken from the front, "e" would quit and "x"
+    # would not.
+    checks.check("File > Exit beeswax quits, picked by its x",
+                 ASK in quit_screen([alt("f"), "x"]), True)
+    checks.check("and ENTER on that entry does the same",
+                 ASK in quit_screen([alt("f"), DOWN, DOWN, ENTER]), True)
+    checks.check("while its first letter picks nothing",
+                 ASK in quit_screen([alt("f"), "e"]), False)
+    checks.check("and the Category Manager's File menu quits too",
+                 ASK in quit_screen([F9, alt("f"), "x"]), True)
 
     # save() writes self.items, which does not contain a buffer the user is
     # still typing into. Ctrl+S used to persist the pre-edit value and clear
@@ -1808,7 +1820,7 @@ def main():
                               cols=cols, **kw)).split("\n")
         return rows[0], rows[-1]
 
-    TOP = " File  Item  Category  View  Print  Utilities  System  Quit"
+    TOP = " File  Item  Category  View  Print  Utilities  System"
 
     top, status = bars([])
     checks.check("the bar names every menu", top.startswith(TOP), True)
@@ -1886,8 +1898,8 @@ def main():
                  "Width" in "".join(panel([alt("v"), DOWN, DOWN, RIGHT, LEFT])), False)
     checks.check("RIGHT on an entry without one moves to the next menu",
                  "MakeAssign" in "".join(panel([alt("f"), RIGHT])), True)
-    checks.check("and LEFT moves to the one before",
-                 "Suspend" in "".join(panel([alt("q"), LEFT])), True)
+    checks.check("and LEFT moves to the one before, wrapping off the left end",
+                 "Suspend" in "".join(panel([alt("f"), LEFT])), True)
 
     # An entry that does nothing cannot be chosen, by ENTER or by its letter:
     # every entry of Item is one of those, so the panel stays where it is.
@@ -1926,11 +1938,22 @@ def main():
     checks.check("and so does the Category Manager's own menu",
                  panel_row(panel([F9, alt("r")]), "View"), "View F9")
 
+    # ── A letter that is not the first ──────────────────────────────────────
+    # "E&xit beeswax" is drawn without its marker and picked by the x, which is
+    # how a File menu has spelled this since DOS.  The entry it replaced was a
+    # whole Quit menu of its own.
+    checks.check("Exit beeswax is drawn without its marker",
+                 panel_row(file_panel, "Exit"), "Exit beeswax Ctrl+Q")
+    checks.check("and the Category Manager has the same File menu now",
+                 panel_row(panel([F9, alt("f")]), "Exit"), "Exit beeswax Ctrl+Q")
+    checks.check("no bar names a Quit menu any more",
+                 ("Quit" in bars([])[0], "Quit" in bars([F9])[0]), (False, False))
+
     # Each screen's own bottom line.  The Category Manager's movement keys are
     # Ctrl+Arrow, which an F-key bar has no room to mention.
     cat_top, cat_status = bars([F9])
     checks.check("the Category Manager has its own menus and status",
-                 (cat_top.startswith(" Category  Print  Return  Quit"),
+                 (cat_top.startswith(" File  Category  Print  Return"),
                   "Category Manager" in cat_status,
                   "^\u2190Prm" in cat_status),
                  (True, True, True))

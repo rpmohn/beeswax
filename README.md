@@ -168,26 +168,30 @@ thing in a column on the right where there is one.
 
 | Screen | Menus |
 |---|---|
-| View screen, View Manager | File, Item, Category, View, Print, Utilities, System, Quit |
-| Category Manager | Category, Print, Return, Quit |
+| View screen, View Manager | File, Item, Category, View, Print, Utilities, System |
+| Category Manager | File, Category, Print, Return |
 
 | Key | Action |
 |-----|--------|
-| Alt+*letter* | Open the menu whose name begins with that letter |
+| Alt+*letter* | Open the menu whose underlined letter that is |
 | ↑ / ↓ | Up / down the open panel, stepping over entries that do nothing |
 | → | Open a nested panel; where the entry has none, the next menu |
 | ← | Shut a nested panel; where none is open, the previous menu |
 | Enter | Choose the entry under the cursor, or open its nested panel |
-| *letter* | Choose the entry in the open panel that begins with it |
+| *letter* | Choose the entry in the open panel whose underlined letter it is |
 | Esc | Shut the nested panel, then the menu |
 
+The underlined letter is usually the first one, but it does not have to be:
+File's last entry is E**x**it beeswax with the `x` underlined, as a File menu
+has spelled that since DOS, and `x` is what chooses it. `e` chooses nothing.
+
 Letters are mnemonics in a panel, not vi motions: `j` picks nothing unless an
-entry begins with it. Entries that are not implemented yet are dimmed, refuse
+entry answers to it. Entries that are not implemented yet are dimmed, refuse
 Enter and do not answer to their letter either — the View screen's Item and
 Category menus are dimmed throughout today, so the bar names more than the app
 does.
 
-No menu name begins with `h`, `j`, `k` or `l`, which is what keeps the menu
+No menu is opened by `h`, `j`, `k` or `l`, which is what keeps the menu
 chords and the quick adds below from colliding: the letter is tried against the
 menu names first, and the quick adds have what is left. A unit test in
 `src/menu.rs` holds the entries within any one bar or panel to unique initials,

@@ -6,7 +6,8 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Clear, Paragraph},
 };
 use crate::app::{App, AppScreen, MenuState};
-use crate::menu::{MenuAction, SubItem, SubSubItem, TopItem, CATMGR_MENU, VIEW_MENU};
+use crate::menu::{MenuAction, SubItem, SubSubItem, TopItem, CATMGR_MENU, VIEW_MENU,
+                  pick_text, pick_width, split_pick};
 use crate::theme::Theme;
 
 /// The menu bar that runs along the top of every screen.
@@ -66,7 +67,7 @@ fn top_label_x(items: &'static [TopItem]) -> Vec<u16> {
     let mut x: u16 = 1;
     for item in items {
         xs.push(x);
-        x = x.saturating_add(item.label.chars().count() as u16 + 2);
+        x = x.saturating_add(pick_width(item.label) as u16 + 2);
     }
     xs
 }
@@ -143,7 +144,7 @@ fn panel_rect(area: Rect, x: u16, y: u16, entries: &[Entry]) -> Rect {
 /// How wide the two columns are: the longest name, and the longest thing in
 /// the right-hand column.
 fn panel_widths(entries: &[Entry]) -> (usize, usize) {
-    let label = entries.iter().map(|e| e.label.chars().count()).max().unwrap_or(0);
+    let label = entries.iter().map(|e| pick_width(e.label)).max().unwrap_or(0);
     let right = entries.iter().map(|e| e.right.chars().count()).max().unwrap_or(0);
     (label, right)
 }
@@ -168,7 +169,7 @@ fn draw_panel(frame: &mut Frame, app: &App, rect: Rect, entries: &[Entry], curso
         // a line that pressing ENTER would do nothing to.
         if i == cursor && e.enabled {
             return Line::from(Span::styled(
-                format!(" {:<w$}{}", e.label, tail, w = label_w),
+                format!(" {:<w$}{}", pick_text(e.label), tail, w = label_w),
                 app.theme.item_selected_field,
             ));
         }
@@ -176,17 +177,21 @@ fn draw_panel(frame: &mut Frame, app: &App, rect: Rect, entries: &[Entry], curso
             // Dimmed, and the cursor does not stop here: the name is a map of
             // what Agenda had, not a promise beeswax can keep yet.
             return Line::from(Span::styled(
-                format!(" {:<w$}{}", e.label, tail, w = label_w),
+                format!(" {:<w$}{}", pick_text(e.label), tail, w = label_w),
                 app.theme.dim,
             ));
         }
-        let mut chars = e.label.chars();
-        let first: String = chars.next().into_iter().collect();
+        // Three pieces, because the underlined letter is not always the first:
+        // `Exit beeswax` is picked by its x.
+        let (head, pick, rest) = split_pick(e.label);
+        let used = head.chars().count() + pick.chars().count();
         Line::from(vec![
             Span::raw(" "),
-            Span::styled(first, app.theme.dialog_label.add_modifier(Modifier::UNDERLINED)),
+            Span::styled(head.to_string(), app.theme.dialog_label),
+            Span::styled(pick.to_string(),
+                         app.theme.dialog_label.add_modifier(Modifier::UNDERLINED)),
             Span::styled(
-                format!("{:<w$}", chars.as_str(), w = label_w.saturating_sub(1)),
+                format!("{:<w$}", rest, w = label_w.saturating_sub(used)),
                 app.theme.dialog_label,
             ),
             // Dim, because it is a reminder rather than part of the name.
@@ -210,21 +215,24 @@ fn with_name(mut row: Vec<Span<'static>>, width: u16) -> Vec<Span<'static>> {
     row
 }
 
-/// One name on the bar, with its first letter marked: that letter is what Alt
+/// One name on the bar, with its picking letter marked: that letter is what Alt
 /// reaches it by, and underlining it is how a menu bar has said so since menu
-/// bars began.
+/// bars began.  No name on either bar marks anything but its first letter, but
+/// it goes through the same split as the panels so that one never could drift
+/// from the other.
 fn entry_span(label: &'static str, selected: bool, theme: &Theme) -> Vec<Span<'static>> {
     if selected {
-        return vec![Span::styled(label, theme.bar_selected)];
+        return vec![Span::styled(pick_text(label), theme.bar_selected)];
     }
-    let mut chars = label.chars();
-    match chars.next() {
-        Some(first) => vec![
-            Span::styled(first.to_string(), theme.bar.add_modifier(Modifier::UNDERLINED)),
-            Span::raw(chars.as_str().to_string()),
-        ],
-        None => vec![Span::raw(label)],
+    let (head, pick, rest) = split_pick(label);
+    if pick.is_empty() {
+        return vec![Span::raw(pick_text(label))];
     }
+    vec![
+        Span::raw(head.to_string()),
+        Span::styled(pick.to_string(), theme.bar.add_modifier(Modifier::UNDERLINED)),
+        Span::raw(rest.to_string()),
+    ]
 }
 
 /// The top-level names.  `open` is the menu whose panel is showing, if any.
