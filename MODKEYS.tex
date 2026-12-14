@@ -20,7 +20,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
-\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 6fa9de2}
+\fancyfoot[L]{\scriptsize beeswax --- modifier-key analysis \quad src/ui/input.rs \quad surveyed at 47cb6c7, revised at 25c96a1}
 \fancyfoot[R]{\scriptsize \thepage}
 
 \newcommand{\key}[1]{\texttt{#1}}
@@ -41,13 +41,16 @@
 {\footnotesize\textbf{The complete inventory}, derived mechanically rather than by reading ---
 nothing outside this set is bound anywhere:\\[2pt]
 \textbf{Ctrl} \key{a b e f h j k l q r s u y z} (and the uppercase twins \key{A B E F K U Y}), \key{Home End \textleftarrow\ \textrightarrow\ \textuparrow\ \textdownarrow\ PgUp PgDn}\\
-\textbf{Alt} \key{c f i p r s u v} --- the menu names, either case --- and \key{h j k l}, \key{\textleftarrow\ \textrightarrow\ \textuparrow\ \textdownarrow}\\
+\textbf{Alt} \key{c f i p r t v} --- the menu names, either case --- and \key{h j k l}, \key{\textleftarrow\ \textrightarrow\ \textuparrow\ \textdownarrow}\\
 \textbf{Shift} \key{Home End Enter Tab Delete}\\[2pt]
 Quit moved from \key{Alt+q} to \key{Ctrl+q} in 30ae904, and \key{Alt+s} and
 \key{Alt+F4} went the same way; the menu bar then gave Alt a set of global keys
 of a different kind, one per menu name, on every screen that has menus.
-\key{Alt+q} opened the Quit menu until quitting was folded into File as
-\textit{Exit beeswax}, and is bound to nothing again.}
+Three of those letters have since gone back to being bound to nothing:
+\key{Alt+q} with the Quit menu, when quitting was folded into File as
+\textit{Exit beeswax}; \key{Alt+s} with the System menu, which named one thing
+beeswax does not do and nothing else; and \key{Alt+u} when Utilities was
+renamed Tools, which moved that menu to \key{Alt+t}.}
 
 \sect{Ctrl+ --- six dispatch sites, five jobs}
 
@@ -109,8 +112,8 @@ them unable to refuse: 445b8d2 has the two bugs that came of it.
 Alt had one job and four keys until 90ae567 moved the menu bar to the top of the
 screen and gave the menus their chords. The two jobs do not argue today, because
 \textbf{no menu is opened by h, j, k or l} on either bar --- File, Item,
-Category, View, Print, Utilities, System on the View screen and the View
-Manager; File, Category, Print, Return in the Category Manager. The letter is
+Category, View, Print, Tools on the View screen and the View Manager; File,
+Category, Print, Return in the Category Manager. The letter is
 tried against the menu names first and the quick adds have what is left, so Alt
 plus a \textit{direction} is always an add and Alt plus any other letter is
 always a menu. Nothing enforces that, though: the unique-initial unit test in
@@ -123,8 +126,8 @@ documented} --- Ctrl was the last one doing undisclosed work until 15d9661 put
 its five jobs in \texttt{README.md} and \texttt{KEYS.tex}. The strays are all
 gone: quit went to \key{Ctrl+Q} in 30ae904, the unconfirmed discard in 4d8502a,
 sorting to bare \key{s} in 7056cb4, Category Move mode to its menu entry in
-b58a7c0. \key{Alt+s} is bound again, but as the System menu rather than as a
-second way to sort.
+b58a7c0. \key{Alt+s} came back for a while as the System menu and went again
+with it; it has never meant sorting since.
 
 \texttt{handle\_catmgr\_normal} and \texttt{handle\_vmgr\_normal} offer an Alt
 letter to the menus and then \texttt{return} on \textit{any} Alt chord, claimed

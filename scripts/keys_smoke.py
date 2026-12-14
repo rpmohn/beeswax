@@ -1705,7 +1705,7 @@ def main():
     checks.section("A dialog refuses a global Ctrl chord")
 
     C_PGDN, C_Z = "\x1b[6;5~", "\x1a"
-    MENU_CUSTOMIZE = [alt("u"), ENTER]
+    MENU_CUSTOMIZE = [alt("t"), ENTER]
 
     def current_view(keys):
         target = path("cycle.bwx")
@@ -1755,7 +1755,7 @@ def main():
 
     C_A, C_W, C_Y = "\x01", "\x17", "\x19"
     C_LEFT, LEFT = "\x1b[1;5D", "\x1b[D"
-    MENU_CUSTOMIZE = [alt("u"), ENTER]
+    MENU_CUSTOMIZE = [alt("t"), ENTER]
 
     def search_bar(keys):
         target = path("search.bwx")
@@ -1820,7 +1820,7 @@ def main():
                               cols=cols, **kw)).split("\n")
         return rows[0], rows[-1]
 
-    TOP = " File  Item  Category  View  Print  Utilities  System"
+    TOP = " File  Item  Category  View  Print  Tools"
 
     top, status = bars([])
     checks.check("the bar names every menu", top.startswith(TOP), True)
@@ -1899,7 +1899,7 @@ def main():
     checks.check("RIGHT on an entry without one moves to the next menu",
                  "MakeAssign" in "".join(panel([alt("f"), RIGHT])), True)
     checks.check("and LEFT moves to the one before, wrapping off the left end",
-                 "Suspend" in "".join(panel([alt("f"), LEFT])), True)
+                 "Execute" in "".join(panel([alt("f"), LEFT])), True)
 
     # An entry that does nothing cannot be chosen, by ENTER or by its letter:
     # every entry of Item is one of those, so the panel stays where it is.

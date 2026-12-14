@@ -763,7 +763,7 @@ pub struct App {
     // Undo / Redo stacks (session-length, unbounded)
     undo_stack: Vec<Snapshot>,
     redo_stack: Vec<Snapshot>,
-    // Utilities Customize dialog (None = closed)
+    // Tools Customize dialog (None = closed)
     pub customize_state: Option<CustomizeState>,
     // Kill buffer (Ctrl+U / Ctrl+K → Ctrl+Y yank; readline-style)
     pub kill_buffer: String,
@@ -9903,7 +9903,7 @@ impl App {
         self.vmgr_state.mode = ViewMgrMode::Normal;
     }
 
-    // ── Utilities Customize ───────────────────────────────────────────────────
+    // ── Tools Customize ───────────────────────────────────────────────────────
 
     pub fn open_customize(&mut self) {
         use crate::theme::ColorScheme;

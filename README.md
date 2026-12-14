@@ -168,7 +168,7 @@ thing in a column on the right where there is one.
 
 | Screen | Menus |
 |---|---|
-| View screen, View Manager | File, Item, Category, View, Print, Utilities, System |
+| View screen, View Manager | File, Item, Category, View, Print, Tools |
 | Category Manager | File, Category, Print, Return |
 
 | Key | Action |
@@ -340,7 +340,7 @@ An annotated example with all options is in [`config.example.toml`](config.examp
 
 Set `colorscheme = "Custom"` then define any subset of the following in a `[custom_theme]` section. Omitted fields fall back to the Agenda Mono (terminal reverse-video) theme. All values are `"#rrggbb"` hex strings.
 
-The easiest way to build a custom theme is to open Alt+U → Customize, navigate to any built-in scheme, then move into the Color Settings area and edit individual fields — beeswax automatically copies the base theme into Custom on the first edit.
+The easiest way to build a custom theme is to open Alt+T → Customize, navigate to any built-in scheme, then move into the Color Settings area and edit individual fields — beeswax automatically copies the base theme into Custom on the first edit.
 
 ```toml
 colorscheme = "Custom"
@@ -448,7 +448,7 @@ Press F3 on the Sections field to open the Section Select picker. Space cycles e
 
 `S` and `A` are only available for categories that have subcategories. Categories governed by a parent `S`/`A` rule are shown with `*` and cannot be toggled independently.
 
-### Customize (Alt+U → Customize)
+### Customize (Alt+T → Customize)
 
 Live color editor. Navigate with arrow keys or hjkl. On any color field, press F2 or type a hex character to begin editing, Space to reset to terminal default. Selecting a built-in theme and then editing a color automatically switches to the Custom scheme with all other colors pre-filled from the chosen theme.
 

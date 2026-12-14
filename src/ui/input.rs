@@ -389,7 +389,7 @@ pub fn handle_event(app: &mut App, event: Event) {
         return;
     }
 
-    // Utilities Customize dialog takes priority
+    // Tools Customize dialog takes priority
     if app.customize_state.is_some() {
         handle_customize(app, code, modifiers);
         return;
@@ -2228,7 +2228,7 @@ fn handle_sec_sort_picker(app: &mut App, code: KeyCode, modifiers: KeyModifiers)
     }
 }
 
-// ── Utilities Customize handlers ──────────────────────────────────────────────
+// ── Tools Customize handlers ──────────────────────────────────────────────────
 
 fn handle_customize(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     let sub = app.customize_state.as_ref().map(|s| {

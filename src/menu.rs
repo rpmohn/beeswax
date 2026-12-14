@@ -155,18 +155,13 @@ static UTILITIES_SUB: &[SubItem] = &[
     SubItem { label: "Launch",      description: "Launch another program",                  key: "",         action: MenuAction::Noop, children: None },
 ];
 
-static SYSTEM_SUB: &[SubItem] = &[
-    SubItem { label: "Suspend",     description: "Suspend Agenda to the operating system",  key: "",         action: MenuAction::Noop, children: None },
-];
-
 pub static VIEW_MENU: &[TopItem] = &[
     TopItem { label: "File",        sub: FILE_SUB },
     TopItem { label: "Item",        sub: ITEM_SUB },
     TopItem { label: "Category",    sub: CATEGORY_SUB },
     TopItem { label: "View",        sub: VIEW_SUB },
     TopItem { label: "Print",       sub: PRINT_SUB },
-    TopItem { label: "Utilities",   sub: UTILITIES_SUB },
-    TopItem { label: "System",      sub: SYSTEM_SUB },
+    TopItem { label: "Tools",       sub: UTILITIES_SUB },
 ];
 
 // ── Category Manager screen sub-menus ─────────────────────────────────────────
