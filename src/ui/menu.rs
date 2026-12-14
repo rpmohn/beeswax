@@ -71,27 +71,30 @@ fn top_label_x(items: &'static [TopItem]) -> Vec<u16> {
     xs
 }
 
-/// One line of a panel: what it says, whether it can be chosen, and whether
-/// choosing it opens another panel.
+/// One line of a panel: what it says, what it says on the right, and whether
+/// it can be chosen at all.
 struct Entry {
-    label:    &'static str,
-    enabled:  bool,
-    children: bool,
+    label:   &'static str,
+    /// The right-hand column: the key that does this without the menu, or a
+    /// triangle where choosing it opens another panel.  An entry never needs
+    /// both, because a panel is not something a key can do.
+    right:   &'static str,
+    enabled: bool,
 }
 
 fn sub_entries(sub: &'static [SubItem]) -> Vec<Entry> {
     sub.iter().map(|s| Entry {
-        label:    s.label,
-        enabled:  s.children.is_some() || s.action != MenuAction::Noop,
-        children: s.children.is_some(),
+        label:   s.label,
+        right:   if s.children.is_some() { "\u{25B8}" } else { s.key },
+        enabled: s.children.is_some() || s.action != MenuAction::Noop,
     }).collect()
 }
 
 fn subsub_entries(children: &'static [SubSubItem]) -> Vec<Entry> {
     children.iter().map(|c| Entry {
-        label:    c.label,
-        enabled:  c.action != MenuAction::Noop,
-        children: false,
+        label:   c.label,
+        right:   c.key,
+        enabled: c.action != MenuAction::Noop,
     }).collect()
 }
 
@@ -124,9 +127,10 @@ pub fn render_panels(frame: &mut Frame, app: &App, area: Rect) {
 
 /// A panel big enough for its entries, held inside the screen.
 fn panel_rect(area: Rect, x: u16, y: u16, entries: &[Entry]) -> Rect {
-    let widest = entries.iter().map(|e| e.label.chars().count()).max().unwrap_or(0);
-    // A space either side of the label, then the room the marker needs.
-    let width  = (widest as u16).saturating_add(6).min(area.width);
+    let (label_w, right_w) = panel_widths(entries);
+    // A space at either end, two between the two columns, and the borders.
+    let width  = (label_w + right_w) as u16 + 6;
+    let width  = width.min(area.width);
     let height = (entries.len() as u16).saturating_add(2).min(area.height);
     // A panel under one of the names at the right-hand end, or beside an entry
     // near the foot of a short screen, would hang off the edge; it slides back
@@ -134,6 +138,14 @@ fn panel_rect(area: Rect, x: u16, y: u16, entries: &[Entry]) -> Rect {
     let x = x.min(area.width.saturating_sub(width));
     let y = y.min(area.height.saturating_sub(height));
     Rect { x, y, width, height }
+}
+
+/// How wide the two columns are: the longest name, and the longest thing in
+/// the right-hand column.
+fn panel_widths(entries: &[Entry]) -> (usize, usize) {
+    let label = entries.iter().map(|e| e.label.chars().count()).max().unwrap_or(0);
+    let right = entries.iter().map(|e| e.right.chars().count()).max().unwrap_or(0);
+    (label, right)
 }
 
 fn draw_panel(frame: &mut Frame, app: &App, rect: Rect, entries: &[Entry], cursor: usize) {
@@ -145,15 +157,18 @@ fn draw_panel(frame: &mut Frame, app: &App, rect: Rect, entries: &[Entry], curso
     frame.render_widget(block.clone(), rect);
     let inner = block.inner(rect);
 
-    let label_w = (inner.width as usize).saturating_sub(4);
+    let (label_w, right_w) = panel_widths(entries);
+    // Whatever the widths worked out to, the line has to fill the panel: a
+    // narrow terminal clamps the width and the text has to come back in with it.
+    let label_w = label_w.min((inner.width as usize).saturating_sub(right_w + 3));
     let lines: Vec<Line> = entries.iter().enumerate().map(|(i, e)| {
-        let marker = if e.children { "\u{25B8}" } else { " " };
+        let tail = format!("  {:>w$} ", e.right, w = right_w);
         // A menu whose entries are every one of them dimmed -- Item and
         // Category, today -- shows no highlight at all, rather than lighting up
         // a line that pressing ENTER would do nothing to.
         if i == cursor && e.enabled {
             return Line::from(Span::styled(
-                format!(" {:<w$} {} ", e.label, marker, w = label_w),
+                format!(" {:<w$}{}", e.label, tail, w = label_w),
                 app.theme.item_selected_field,
             ));
         }
@@ -161,7 +176,7 @@ fn draw_panel(frame: &mut Frame, app: &App, rect: Rect, entries: &[Entry], curso
             // Dimmed, and the cursor does not stop here: the name is a map of
             // what Agenda had, not a promise beeswax can keep yet.
             return Line::from(Span::styled(
-                format!(" {:<w$} {} ", e.label, marker, w = label_w),
+                format!(" {:<w$}{}", e.label, tail, w = label_w),
                 app.theme.dim,
             ));
         }
@@ -171,10 +186,11 @@ fn draw_panel(frame: &mut Frame, app: &App, rect: Rect, entries: &[Entry], curso
             Span::raw(" "),
             Span::styled(first, app.theme.dialog_label.add_modifier(Modifier::UNDERLINED)),
             Span::styled(
-                format!("{:<w$} {} ", chars.as_str(), marker,
-                        w = label_w.saturating_sub(1)),
+                format!("{:<w$}", chars.as_str(), w = label_w.saturating_sub(1)),
                 app.theme.dialog_label,
             ),
+            // Dim, because it is a reminder rather than part of the name.
+            Span::styled(tail, app.theme.dim),
         ])
     }).collect();
     frame.render_widget(Paragraph::new(lines).style(app.theme.dialog), inner);

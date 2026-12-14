@@ -1901,6 +1901,31 @@ def main():
                  bars([F9, alt("c")])[1],
                  " Move the selected category or change its level")
 
+    # ── The right-hand column ───────────────────────────────────────────────
+    # A key goes there only where it does the same thing as the entry, which is
+    # true of very few of them; a triangle goes there instead where choosing the
+    # entry opens another panel, since no key can do that.
+    def panel_row(rows, label):
+        """The panel line carrying `label`, squeezed to single spaces."""
+        for r in rows:
+            if "\u2502" in r and label in r:
+                cell = r.split("\u2502")[1] if r.count("\u2502") > 1 else r
+                return " ".join(cell.split())
+        return ""
+
+    file_panel = panel([alt("f")])
+    checks.check("the panel names the key that does the same thing",
+                 panel_row(file_panel, "Save"), "Save Ctrl+S")
+    checks.check("and leaves the column empty where no key does",
+                 panel_row(file_panel, "Properties"), "Properties")
+    checks.check("a triangle marks an entry that opens another panel",
+                 panel_row(panel([alt("v")]), "Column"), "Column \u25b8")
+    checks.check("a nested panel carries keys too",
+                 panel_row(panel([alt("v"), DOWN, DOWN, DOWN, RIGHT]), "Remove"),
+                 "Remove x")
+    checks.check("and so does the Category Manager's own menu",
+                 panel_row(panel([F9, alt("r")]), "View"), "View F9")
+
     # Each screen's own bottom line.  The Category Manager's movement keys are
     # Ctrl+Arrow, which an F-key bar has no room to mention.
     cat_top, cat_status = bars([F9])
