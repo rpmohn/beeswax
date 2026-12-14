@@ -1,6 +1,6 @@
 use ratatui::Frame;
 use crate::app::{App, AppScreen};
-use super::{catmgr, customize, print, view, viewmgr};
+use super::{catmgr, customize, menu, print, view, viewmgr};
 
 pub fn render(frame: &mut Frame, app: &App) {
     match app.screen {
@@ -8,8 +8,11 @@ pub fn render(frame: &mut Frame, app: &App) {
         AppScreen::CatMgr  => catmgr::render(frame, app),
         AppScreen::ViewMgr => viewmgr::render(frame, app),
     }
-    // These dialogs float above all screens.
+    // The open menu's panels, and then the dialogs: a dialog and a menu are
+    // never up together, but a dialog opened from a menu must not be drawn
+    // under the panel that opened it.
     let area = frame.area();
+    menu::render_panels(frame, app, area);
     view::render_ask_save_dialog(frame, app, area);
     view::render_file_props_dialog(frame, app, area);
     view::render_sec_props_dialog(frame, app, area);

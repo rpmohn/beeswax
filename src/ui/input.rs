@@ -942,6 +942,10 @@ fn handle_catmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 fn handle_menu(app: &mut App, key: BareKey) {
     let code = key.code();
     match code {
+        // Down and Up walk the open panel; Left and Right walk the bar, except
+        // where Right has a nested panel to open.
+        KeyCode::Down       => app.menu_down(),
+        KeyCode::Up         => app.menu_up(),
         KeyCode::Left       => app.menu_left(),
         KeyCode::Right      => app.menu_right(),
         KeyCode::Enter      => app.menu_enter(),

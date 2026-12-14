@@ -533,10 +533,16 @@ pub enum NoteTarget {
 
 // ── Menu state ────────────────────────────────────────────────────────────────
 
+/// Which panel is open and where the cursor is in it.
+///
+/// There is no state for "the bar itself is focused".  There was one while the
+/// menus were rows of names along the top and walking the bar was the only way
+/// to choose among them; now a menu is a panel hanging under its name, Left and
+/// Right move from one to the next with the panel following, and ESC leaves
+/// outright, as it does from every dialog.
 #[derive(Clone, Copy, PartialEq)]
 pub enum MenuState {
     Closed,
-    Top    { cursor: usize },
     Sub    { top: usize, cursor: usize },
     SubSub { top: usize, sub: usize, cursor: usize },
 }
@@ -3105,6 +3111,10 @@ impl App {
         self.mode           = Mode::Normal;
         self.cat_state.mode = CatMode::Normal;
         self.menu = MenuState::Sub { top: i, cursor: 0 };
+        let flags = self.menu_enabled_flags();
+        if let MenuState::Sub { cursor, .. } = &mut self.menu {
+            *cursor = Self::first_enabled(&flags);
+        }
         true
     }
 
@@ -3145,58 +3155,123 @@ impl App {
         self.menu = MenuState::Closed;
     }
 
-    pub fn menu_left(&mut self) {
-        let items = self.current_menu_items();
-        let new_menu = match self.menu {
-            MenuState::Top { cursor } => {
-                let max = items.len().saturating_sub(1);
-                MenuState::Top { cursor: if cursor == 0 { max } else { cursor - 1 } }
-            }
-            MenuState::Sub { top, cursor } => {
-                let max = items[top].sub.len().saturating_sub(1);
-                MenuState::Sub { top, cursor: if cursor == 0 { max } else { cursor - 1 } }
-            }
-            MenuState::SubSub { top, sub, cursor } => {
-                let children = items[top].sub[sub].children.unwrap_or(&[]);
-                let max = children.len().saturating_sub(1);
-                MenuState::SubSub { top, sub, cursor: if cursor == 0 { max } else { cursor - 1 } }
-            }
-            MenuState::Closed => MenuState::Closed,
-        };
-        self.menu = new_menu;
+    /// Whether an entry is one that can be chosen.
+    ///
+    /// An entry with no action and no children is a name for something beeswax
+    /// does not do yet.  It is still drawn, dimmed, because the menus are also
+    /// a map of what Agenda had; it is simply not somewhere the cursor stops.
+    fn sub_enabled(item: &crate::menu::SubItem) -> bool {
+        item.children.is_some() || item.action != MenuAction::Noop
     }
 
-    pub fn menu_right(&mut self) {
+    /// The entries of whichever panel is open, as a row of "can this be
+    /// chosen" flags.  Empty when nothing is open.
+    fn menu_enabled_flags(&self) -> Vec<bool> {
         let items = self.current_menu_items();
-        let new_menu = match self.menu {
-            MenuState::Top { cursor } => {
-                let max = items.len().saturating_sub(1);
-                MenuState::Top { cursor: if cursor >= max { 0 } else { cursor + 1 } }
+        match self.menu {
+            MenuState::Closed => Vec::new(),
+            MenuState::Sub { top, .. } =>
+                items[top].sub.iter().map(Self::sub_enabled).collect(),
+            MenuState::SubSub { top, sub, .. } =>
+                items[top].sub[sub].children.unwrap_or(&[]).iter()
+                    .map(|c| c.action != MenuAction::Noop).collect(),
+        }
+    }
+
+    /// The first entry the cursor may rest on, or nought when a menu holds
+    /// nothing that can be chosen at all -- which is true of Item and Category
+    /// today, and says so plainly by dimming every line.
+    fn first_enabled(flags: &[bool]) -> usize {
+        flags.iter().position(|&on| on).unwrap_or(0)
+    }
+
+    /// Step the cursor over the entries that cannot be chosen, wrapping, and
+    /// stay put when there is nowhere else to go.
+    fn step_enabled(flags: &[bool], from: usize, down: bool) -> usize {
+        let n = flags.len();
+        if n == 0 {
+            return 0;
+        }
+        let mut i = from;
+        for _ in 0..n {
+            i = if down {
+                (i + 1) % n
+            } else {
+                (i + n - 1) % n
+            };
+            if flags[i] {
+                return i;
             }
-            MenuState::Sub { top, cursor } => {
-                let max = items[top].sub.len().saturating_sub(1);
-                MenuState::Sub { top, cursor: if cursor >= max { 0 } else { cursor + 1 } }
-            }
-            MenuState::SubSub { top, sub, cursor } => {
-                let children = items[top].sub[sub].children.unwrap_or(&[]);
-                let max = children.len().saturating_sub(1);
-                MenuState::SubSub { top, sub, cursor: if cursor >= max { 0 } else { cursor + 1 } }
-            }
-            MenuState::Closed => MenuState::Closed,
+        }
+        from
+    }
+
+    pub fn menu_down(&mut self) {
+        let flags = self.menu_enabled_flags();
+        match &mut self.menu {
+            MenuState::Sub { cursor, .. } | MenuState::SubSub { cursor, .. } =>
+                *cursor = Self::step_enabled(&flags, *cursor, true),
+            MenuState::Closed => {}
+        }
+    }
+
+    pub fn menu_up(&mut self) {
+        let flags = self.menu_enabled_flags();
+        match &mut self.menu {
+            MenuState::Sub { cursor, .. } | MenuState::SubSub { cursor, .. } =>
+                *cursor = Self::step_enabled(&flags, *cursor, false),
+            MenuState::Closed => {}
+        }
+    }
+
+    /// Open the panel of the menu `step` along the bar from the one that is
+    /// open, wrapping at either end.
+    fn menu_sideways(&mut self, forward: bool) {
+        let n = self.current_menu_items().len();
+        if n == 0 {
+            return;
+        }
+        let (MenuState::Sub { top, .. } | MenuState::SubSub { top, .. }) = self.menu else {
+            return;
         };
-        self.menu = new_menu;
+        let top = if forward { (top + 1) % n } else { (top + n - 1) % n };
+        self.menu = MenuState::Sub { top, cursor: 0 };
+        let flags = self.menu_enabled_flags();
+        if let MenuState::Sub { cursor, .. } = &mut self.menu {
+            *cursor = Self::first_enabled(&flags);
+        }
+    }
+
+    /// LEFT: shut a nested panel if one is open, and otherwise move to the
+    /// menu before this one.
+    pub fn menu_left(&mut self) {
+        if let MenuState::SubSub { top, sub, .. } = self.menu {
+            self.menu = MenuState::Sub { top, cursor: sub };
+            return;
+        }
+        self.menu_sideways(false);
+    }
+
+    /// RIGHT: open the nested panel where the cursor is on an entry that has
+    /// one, and otherwise move to the menu after this one.
+    pub fn menu_right(&mut self) {
+        if let MenuState::Sub { top, cursor } = self.menu {
+            let item = &self.current_menu_items()[top].sub[cursor];
+            if item.children.is_some() {
+                self.menu = MenuState::SubSub { top, sub: cursor, cursor: 0 };
+                return;
+            }
+        }
+        self.menu_sideways(true);
     }
 
     pub fn menu_enter(&mut self) {
         match self.menu {
-            MenuState::Top { cursor } => {
-                self.menu = MenuState::Sub { top: cursor, cursor: 0 };
-            }
             MenuState::Sub { top, cursor } => {
                 let item = &self.current_menu_items()[top].sub[cursor];
                 if item.children.is_some() {
                     self.menu = MenuState::SubSub { top, sub: cursor, cursor: 0 };
-                } else {
+                } else if Self::sub_enabled(item) {
                     let action = item.action;
                     self.apply_menu_action(action);
                 }
@@ -3204,40 +3279,42 @@ impl App {
             MenuState::SubSub { top, sub, cursor } => {
                 let items = self.current_menu_items();
                 let children = items[top].sub[sub].children.unwrap_or(&[]);
-                if cursor < children.len() {
-                    let action = children[cursor].action;
-                    self.apply_menu_action(action);
+                match children.get(cursor) {
+                    Some(c) if c.action != MenuAction::Noop => {
+                        let action = c.action;
+                        self.apply_menu_action(action);
+                    }
+                    _ => {}
                 }
             }
             MenuState::Closed => {}
         }
     }
 
+    /// ESC: shut the nested panel, or shut the menu.
     pub fn menu_esc(&mut self) {
         self.menu = match self.menu {
             MenuState::SubSub { top, sub, .. } => MenuState::Sub { top, cursor: sub },
-            MenuState::Sub { top, .. }         => MenuState::Top { cursor: top },
-            MenuState::Top { .. }              => MenuState::Closed,
-            MenuState::Closed                  => MenuState::Closed,
+            MenuState::Sub { .. } | MenuState::Closed => MenuState::Closed,
         };
     }
 
+    /// A letter chooses the entry of the open panel that starts with it.
+    ///
+    /// Every menu's entries start with a different letter today, so one letter
+    /// is never ambiguous; nothing but this comment holds them to it, which is
+    /// what the test that comes with the shortcut column is for.  An entry that
+    /// cannot be chosen does not answer to its letter either.
     pub fn menu_char(&mut self, ch: char) {
-        let ch_up = ch.to_ascii_uppercase();
+        let want = ch.to_ascii_uppercase();
+        let starts = |label: &str| {
+            label.chars().next().map(|c| c.to_ascii_uppercase()) == Some(want)
+        };
         match self.menu {
-            MenuState::Top { .. } => {
-                let pos = self.current_menu_items().iter().position(|t| {
-                    t.label.chars().next().map(|c| c.to_ascii_uppercase()) == Some(ch_up)
-                });
-                if let Some(i) = pos {
-                    self.menu = MenuState::Sub { top: i, cursor: 0 };
-                }
-            }
             MenuState::Sub { top, .. } => {
                 let items = self.current_menu_items();
-                let pos = items[top].sub.iter().position(|s| {
-                    s.label.chars().next().map(|c| c.to_ascii_uppercase()) == Some(ch_up)
-                });
+                let pos = items[top].sub.iter()
+                    .position(|s| starts(s.label) && Self::sub_enabled(s));
                 if let Some(i) = pos {
                     let item = &items[top].sub[i];
                     if item.children.is_some() {
@@ -3251,9 +3328,8 @@ impl App {
             MenuState::SubSub { top, sub, .. } => {
                 let items = self.current_menu_items();
                 let children = items[top].sub[sub].children.unwrap_or(&[]);
-                let pos = children.iter().position(|s| {
-                    s.label.chars().next().map(|c| c.to_ascii_uppercase()) == Some(ch_up)
-                });
+                let pos = children.iter()
+                    .position(|c| starts(c.label) && c.action != MenuAction::Noop);
                 if let Some(i) = pos {
                     let action = children[i].action;
                     self.apply_menu_action(action);

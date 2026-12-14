@@ -58,8 +58,10 @@ INS = "\x1b[2~"
 DEL = "\x1b[3~"
 PGUP = "\x1b[5~"
 PGDN = "\x1b[6~"
+UP = "\x1b[A"
 DOWN = "\x1b[B"
 RIGHT = "\x1b[C"
+LEFT = "\x1b[D"
 F10 = "\x1b[21~"
 F8 = "\x1b[19~"
 F9 = "\x1b[20~"
@@ -1144,13 +1146,13 @@ def main():
     # opens the picker where the "options" are the whole category tree.
     checks.section("Space cycles a fixed-option field")
 
-    # The full Add forms live on the menu.  Alt+v opens View straight onto its
-    # entries, and Right and Enter walk from there: Column is the fifth, Section
-    # the sixth.
+    # The full Add forms live on the menu.  Alt+v opens the View panel on its
+    # first entry and DOWN walks it, stepping over Browse and Discard because
+    # neither does anything yet: Properties, Add, Column, Section.
     SP   = " "
     RGT  = "\x1b[C"
-    MENU_COL_ADD = [alt("v")] + [RGT]*4 + [ENTER, RGT, ENTER]
-    MENU_SEC_ADD = [alt("v")] + [RGT]*5 + [ENTER, ENTER]
+    MENU_COL_ADD = [alt("v"), DOWN, DOWN, ENTER, DOWN, ENTER]
+    MENU_SEC_ADD = [alt("v"), DOWN, DOWN, DOWN, ENTER, ENTER]
 
     def field_line(out, label):
         """The dialog row carrying `label`, with box glyphs and runs of
@@ -1556,7 +1558,7 @@ def main():
     # moving rather than the half it used to.
     checks.section("Category Move mode")
 
-    MENU_CAT_MOVE = [alt("c")] + [RGT]*3 + [ENTER]
+    MENU_CAT_MOVE = [alt("c"), ENTER]
     BASE_CATS = ["MAIN", "  Entry", "  When", "  Done", "  Initial Section"]
 
     def move_mode(keys):
@@ -1642,7 +1644,7 @@ def main():
     checks.section("A chord cannot pose as a bare key")
 
     C_N, C_P, C_L, C_H = "\x0e", "\x10", "\x0c", "\x08"
-    MENU_COL_MOVE = [alt("v")] + [RGT]*4 + [ENTER] + [RGT]*3 + [ENTER]
+    MENU_COL_MOVE = [alt("v"), DOWN, DOWN, ENTER] + [DOWN]*3 + [ENTER]
 
     def confirm_up(keys):
         return "Remove" in screen(app.run(path("bare.bwx"),
@@ -1651,14 +1653,14 @@ def main():
     checks.check("n answers the remove dialog", confirm_up(["n"]), False)
     checks.check("Ctrl+n leaves it standing", confirm_up([C_N]), True)
 
-    def print_menu(keys):
-        # Alt+v opens a menu and Esc backs out to the bar itself, which is where
-        # a bare letter picks a menu by its name.
-        return "Preview" in screen(app.run(path("bare.bwx"),
-                                           [alt("v"), ESC] + keys))
+    def view_props(keys):
+        # With the View panel open, a bare letter picks the entry that starts
+        # with it -- p for Properties.
+        return "View Properties" in screen(app.run(path("bare.bwx"),
+                                                   [alt("v")] + keys))
 
-    checks.check("p opens the Print menu by mnemonic", print_menu(["p"]), True)
-    checks.check("Ctrl+p does not", print_menu([C_P]), False)
+    checks.check("p picks a menu entry by its first letter", view_props(["p"]), True)
+    checks.check("Ctrl+p does not", view_props([C_P]), False)
 
     def insert_field(keys):
         return field_line(screen(app.run(path("bare.bwx"),
@@ -1828,18 +1830,76 @@ def main():
     # Alt+p opens Print straight onto its entries rather than stopping at the
     # bar: the bar is already on the screen, so a chord that only moved a
     # highlight along it would be a slower F10.
-    checks.check("Alt and a letter open that menu",
-                 bars([alt("p")])[0].startswith(" Final  Preview  Layout"), True)
+    def panel(keys, cols=100, name="bars.bwx"):
+        """The whole screen with a menu open."""
+        target = path(name)
+        fixtures.sections(target, 2, 3)
+        return screen(app.run(target, keys, keep=True, save=False,
+                              cols=cols)).split("\n")
+
+    def panel_x(rows):
+        """The column the leftmost open panel's top-left corner sits in."""
+        for r in rows:
+            if "\u250c" in r:
+                return r.index("\u250c")
+        return -1
+
+    def is_open(rows):
+        return panel_x(rows) >= 0
+
+    rows = panel([alt("p")])
+    checks.check("Alt and a letter open that menu's panel",
+                 ("Final" in "".join(rows), "Named" in "".join(rows)), (True, True))
+    # The bar is the panel's anchor, so it stays put and keeps saying what else
+    # is there.  It used to hand its row over to the entries instead.
+    checks.check("and the bar keeps its names underneath it",
+                 rows[0].startswith(TOP), True)
+    checks.check("the panel hangs under the name that opened it",
+                 panel_x(rows) == rows[0].index("Print"), True)
     checks.check("and the status line says what the cursor is on",
                  bars([alt("p")])[1], " Print final output to printer")
-    checks.check("ESC backs out of a menu to the bar",
-                 bars([alt("p"), ESC])[0].startswith(TOP), True)
+    checks.check("ESC shuts the menu", is_open(panel([alt("p"), ESC])), False)
 
     # Non-vacuous: if either still opened a menu, the ENTER after it would open
-    # File's submenu and the bar would read " Save  Properties".
-    checks.check("F10 opens nothing now", bars([F10, ENTER])[0].startswith(TOP), True)
+    # File's panel.
+    checks.check("F10 opens nothing now", is_open(panel([F10, ENTER])), False)
     checks.check("and neither does a letter that names no menu",
-                 bars([alt("z"), ENTER])[0].startswith(TOP), True)
+                 is_open(panel([alt("z"), ENTER])), False)
+
+    # ── Walking the panels ──────────────────────────────────────────────────
+    # DOWN walks the entries and steps over the ones that do nothing yet: View
+    # is Properties, Add, Browse, Discard, Column, Section, and two DOWNs from
+    # the top reach Column.
+    checks.check("DOWN walks the panel", bars([alt("v"), DOWN])[1], " Add a new view")
+    checks.check("and steps over what does nothing yet",
+                 bars([alt("v"), DOWN, DOWN])[1], " Edit view column definitions")
+    checks.check("UP comes back the same way",
+                 bars([alt("v"), DOWN, DOWN, UP])[1], " Add a new view")
+
+    # RIGHT opens a nested panel where there is one, and otherwise moves along
+    # the bar; LEFT shuts the nested panel, and otherwise moves the other way.
+    nested = panel([alt("v"), DOWN, DOWN, RIGHT])
+    checks.check("RIGHT opens a nested panel beside its parent",
+                 ("Width" in "".join(nested), panel_x(nested) == nested[0].index("View")),
+                 (True, True))
+    checks.check("and LEFT shuts it again",
+                 "Width" in "".join(panel([alt("v"), DOWN, DOWN, RIGHT, LEFT])), False)
+    checks.check("RIGHT on an entry without one moves to the next menu",
+                 "MakeAssign" in "".join(panel([alt("f"), RIGHT])), True)
+    checks.check("and LEFT moves to the one before",
+                 "Suspend" in "".join(panel([alt("q"), LEFT])), True)
+
+    # An entry that does nothing cannot be chosen, by ENTER or by its letter:
+    # every entry of Item is one of those, so the panel stays where it is.
+    checks.check("a dimmed entry cannot be chosen",
+                 "MakeAssign" in "".join(panel([alt("i"), ENTER])), True)
+    checks.check("nor answers to its letter",
+                 "MakeAssign" in "".join(panel([alt("i"), "m"])), True)
+    # Category Manager > Category is Properties, Add, Discard, Move, and Move is
+    # the only one of the four that does anything.
+    checks.check("a menu opens on the first entry that can be chosen",
+                 bars([F9, alt("c")])[1],
+                 " Move the selected category or change its level")
 
     # Each screen's own bottom line.  The Category Manager's movement keys are
     # Ctrl+Arrow, which an F-key bar has no room to mention.
