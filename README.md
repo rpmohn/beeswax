@@ -71,7 +71,7 @@ level.
 
 | Job | Keys |
 |---|---|
-| Whole-file commands | `Ctrl+S` save, `Ctrl+Q` quit — the only two keys no dialog can refuse |
+| Whole-file commands | `Ctrl+S` save, `Ctrl+Q` quit, `Ctrl+P` print — the File menu's three keys. Save and quit are the only two keys no dialog can refuse; print opens a dialog of its own, so every dialog above it refuses that one |
 | Whole-view commands | `Ctrl+Z` undo, `Ctrl+Y` / `Ctrl+R` redo, `Ctrl+PgUp` / `Ctrl+PgDn` to cycle views |
 | Move the structure, not the cursor | Ctrl plus a direction: a column across the view, a category through the tree, a section or a view up and down the list that holds it (View Properties, the View Manager) |
 | A coarser step than the bare key | `Ctrl+F` / `Ctrl+B` by the screenful, `Ctrl+Home` / `Ctrl+End` to the ends of the view, and in the calendar a month or a year where the bare key gives a day or a week |
@@ -148,7 +148,7 @@ the modifier. `k` and ↑ always move up.
 | F5 | Open note in `$EDITOR` |
 | F6 | Item / section / column properties |
 | F8 / F9 | View Manager / Category Manager |
-| Ctrl+S / Ctrl+Q | Save file / quit |
+| Ctrl+S / Ctrl+Q / Ctrl+P | Save file / quit / print |
 
 Saving accepts what you are typing first, so `Ctrl+S` partway through an item,
 a cell value, a rename or a category you are creating in a picker writes the
@@ -168,8 +168,8 @@ thing in a column on the right where there is one.
 
 | Screen | Menus |
 |---|---|
-| View screen, View Manager | File, Item, Category, View, Print, Tools |
-| Category Manager | File, Category, Print, Return |
+| View screen, View Manager | File, Item, Category, View, Tools, Help |
+| Category Manager | File, Category, Return, Help |
 
 | Key | Action |
 |-----|--------|
@@ -181,9 +181,17 @@ thing in a column on the right where there is one.
 | *letter* | Choose the entry in the open panel whose underlined letter it is |
 | Esc | Shut the nested panel, then the menu |
 
+`Help > About beeswax` says what beeswax is, where its website and repository
+are, and which version is running — the line to quote in a bug report. Any key
+closes it.
+
 The underlined letter is usually the first one, but it does not have to be:
 File's last entry is E**x**it beeswax with the `x` underlined, as a File menu
 has spelled that since DOS, and `x` is what chooses it. `e` chooses nothing.
+Propert**i**es... answers to its `i` for the same reason: Print... has the P,
+as a File menu always gives it to Print. View's Properties takes the same `i`,
+so the letter means one thing wherever it appears. H**e**lp is opened by its
+`e`, because `h` adds a column — see below.
 
 Letters are mnemonics in a panel, not vi motions: `j` picks nothing unless an
 entry answers to it. Entries that are not implemented yet are dimmed, refuse
@@ -191,13 +199,14 @@ Enter and do not answer to their letter either — the View screen's Item and
 Category menus are dimmed throughout today, so the bar names more than the app
 does.
 
-No menu is opened by `h`, `j`, `k` or `l`, which is what keeps the menu
-chords and the quick adds below from colliding: the letter is tried against the
-menu names first, and the quick adds have what is left. A unit test in
-`src/menu.rs` holds the entries within any one bar or panel to unique initials,
-since those letters are how an open panel is picked from — but it does not
-cover `hjkl`, so that half is a fact about the current names rather than a
-guarantee.
+No menu is opened by `h`, `j`, `k` or `l`, which is what keeps the menu chords
+and the quick adds below from colliding: the letter is tried against the menu
+names first, and the quick adds have what is left. Two unit tests in
+`src/menu.rs` hold the tables to that — one that no two entries of a bar or
+panel answer to the same letter, since those letters are how an open panel is
+picked from, and one that no menu is opened by `h`, `j`, `k` or `l`. The second
+exists because the Help menu was briefly named in a way that took `h` from the
+left-column quick add, which nothing on screen said.
 
 F10 opened the menu until the bar moved to the top of the screen. It is unbound
 now — the bar is already there, so a key whose only job was to raise it has

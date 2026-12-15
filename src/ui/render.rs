@@ -1,6 +1,6 @@
 use ratatui::Frame;
 use crate::app::{App, AppScreen};
-use super::{catmgr, customize, menu, print, view, viewmgr};
+use super::{about, catmgr, customize, menu, print, view, viewmgr};
 
 pub fn render(frame: &mut Frame, app: &App) {
     match app.screen {
@@ -20,4 +20,7 @@ pub fn render(frame: &mut Frame, app: &App) {
     viewmgr::render_view_props_overlay(frame, app, area);
     customize::render_overlay(frame, app, area);
     print::render_overlay(frame, app, area);
+    // Last, so it is over everything: it is a statement with nothing
+    // underneath it to go back to until a key dismisses it.
+    about::render_overlay(frame, app, area);
 }

@@ -31,6 +31,7 @@ import argparse
 import calendar as calmod
 import datetime
 import fcntl
+import io
 import json
 import os
 import pty
@@ -46,6 +47,24 @@ import zoneinfo
 
 SCHEMA_VERSION = 3
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def crate_version():
+    """The version in Cargo.toml.
+
+    Read rather than written down, so that a check which holds the app to its
+    own version keeps doing that after the next bump instead of becoming a
+    check that the literal has not been edited.
+    """
+    with io.open(os.path.join(REPO, "Cargo.toml"), encoding="utf-8") as handle:
+        for line in handle:
+            match = re.match(r'\s*version\s*=\s*"([^"]+)"', line)
+            if match:
+                return match.group(1)
+    raise SystemExit("keys_smoke: no version in Cargo.toml")
+
+
+VERSION = crate_version()
 
 ENTER = "\r"
 ESC = "\x1b"
@@ -66,6 +85,7 @@ F10 = "\x1b[21~"
 F8 = "\x1b[19~"
 F9 = "\x1b[20~"
 CTRL_S = "\x13"
+CTRL_P = "\x10"
 GG = ["g", "g"]
 
 
@@ -1457,7 +1477,7 @@ def main():
     checks.check("File > Exit beeswax quits, picked by its x",
                  ASK in quit_screen([alt("f"), "x"]), True)
     checks.check("and ENTER on that entry does the same",
-                 ASK in quit_screen([alt("f"), DOWN, DOWN, ENTER]), True)
+                 ASK in quit_screen([alt("f")] + [DOWN] * 3 + [ENTER]), True)
     checks.check("while its first letter picks nothing",
                  ASK in quit_screen([alt("f"), "e"]), False)
     checks.check("and the Category Manager's File menu quits too",
@@ -1655,7 +1675,7 @@ def main():
     # without the bare half, the chord half would pass vacuously.
     checks.section("A chord cannot pose as a bare key")
 
-    C_N, C_P, C_L, C_H = "\x0e", "\x10", "\x0c", "\x08"
+    C_N, C_L, C_H = "\x0e", "\x0c", "\x08"
     MENU_COL_MOVE = [alt("v"), DOWN, DOWN, ENTER] + [DOWN]*3 + [ENTER]
 
     def confirm_up(keys):
@@ -1665,14 +1685,18 @@ def main():
     checks.check("n answers the remove dialog", confirm_up(["n"]), False)
     checks.check("Ctrl+n leaves it standing", confirm_up([C_N]), True)
 
-    def view_props(keys):
-        # With the View panel open, a bare letter picks the entry that starts
-        # with it -- p for Properties.
-        return "View Properties" in screen(app.run(path("bare.bwx"),
-                                                   [alt("v")] + keys))
+    def file_print(keys):
+        # With the File panel open, a bare letter picks the entry that letter is
+        # underlined in -- p for Print...  The chord half is worth more here
+        # than elsewhere: Ctrl+P is itself bound to the same box, and the menu
+        # dispatch sits above that binding, so this pins the precedence too.
+        return "Line width" in screen(app.run(path("bare.bwx"),
+                                              [alt("f")] + keys))
 
-    checks.check("p picks a menu entry by its first letter", view_props(["p"]), True)
-    checks.check("Ctrl+p does not", view_props([C_P]), False)
+    checks.check("p picks a menu entry by its underlined letter",
+                 file_print(["p"]), True)
+    checks.check("Ctrl+p does not, the open menu outranking it",
+                 file_print([CTRL_P]), False)
 
     def insert_field(keys):
         return field_line(screen(app.run(path("bare.bwx"),
@@ -1820,7 +1844,7 @@ def main():
                               cols=cols, **kw)).split("\n")
         return rows[0], rows[-1]
 
-    TOP = " File  Item  Category  View  Print  Tools"
+    TOP = " File  Item  Category  View  Tools  Help"
 
     top, status = bars([])
     checks.check("the bar names every menu", top.startswith(TOP), True)
@@ -1828,7 +1852,7 @@ def main():
                  top.endswith("beeswax"), True)
     checks.check("the status line carries the file, the view and the version",
                  ("File:" in status, "View: Initial View" in status,
-                  status.endswith("v0.1.0")),
+                  status.endswith("v" + VERSION)),
                  (True, True, True))
 
     # A path too long for the room is cut at the front: the end of it says which
@@ -1859,18 +1883,19 @@ def main():
     def is_open(rows):
         return panel_x(rows) >= 0
 
-    rows = panel([alt("p")])
+    rows = panel([alt("f")])
     checks.check("Alt and a letter open that menu's panel",
-                 ("Final" in "".join(rows), "Named" in "".join(rows)), (True, True))
+                 ("Save" in "".join(rows), "Exit beeswax" in "".join(rows)),
+                 (True, True))
     # The bar is the panel's anchor, so it stays put and keeps saying what else
     # is there.  It used to hand its row over to the entries instead.
     checks.check("and the bar keeps its names underneath it",
                  rows[0].startswith(TOP), True)
     checks.check("the panel hangs under the name that opened it",
-                 panel_x(rows) == rows[0].index("Print"), True)
+                 panel_x(rows) == rows[0].index("File"), True)
     checks.check("and the status line says what the cursor is on",
-                 bars([alt("p")])[1], " Print final output to printer")
-    checks.check("ESC shuts the menu", is_open(panel([alt("p"), ESC])), False)
+                 bars([alt("f")])[1], " Save current work to disk")
+    checks.check("ESC shuts the menu", is_open(panel([alt("f"), ESC])), False)
 
     # Non-vacuous: if either still opened a menu, the ENTER after it would open
     # File's panel.
@@ -1899,7 +1924,7 @@ def main():
     checks.check("RIGHT on an entry without one moves to the next menu",
                  "MakeAssign" in "".join(panel([alt("f"), RIGHT])), True)
     checks.check("and LEFT moves to the one before, wrapping off the left end",
-                 "Execute" in "".join(panel([alt("f"), LEFT])), True)
+                 "About beeswax" in "".join(panel([alt("f"), LEFT])), True)
 
     # An entry that does nothing cannot be chosen, by ENTER or by its letter:
     # every entry of Item is one of those, so the panel stays where it is.
@@ -1929,7 +1954,7 @@ def main():
     checks.check("the panel names the key that does the same thing",
                  panel_row(file_panel, "Save"), "Save Ctrl+S")
     checks.check("and leaves the column empty where no key does",
-                 panel_row(file_panel, "Properties"), "Properties")
+                 panel_row(file_panel, "Properties"), "Properties...")
     checks.check("a triangle marks an entry that opens another panel",
                  panel_row(panel([alt("v")]), "Column"), "Column \u25b8")
     checks.check("a nested panel carries keys too",
@@ -1948,12 +1973,66 @@ def main():
                  panel_row(panel([F9, alt("f")]), "Exit"), "Exit beeswax Ctrl+Q")
     checks.check("no bar names a Quit menu any more",
                  ("Quit" in bars([])[0], "Quit" in bars([F9])[0]), (False, False))
+    # Print and Properties both want a P: Print has it, as a File menu always
+    # gives it to Print, and Properties answers to its i instead.
+    checks.check("Print... carries the key that does the same thing",
+                 panel_row(file_panel, "Print..."), "Print... Ctrl+P")
+    checks.check("and Properties... is picked by its i, not its P",
+                 ("File Properties" in "".join(panel([alt("f"), "i"])),
+                  "File Properties" in "".join(panel([alt("f"), "r"]))),
+                 (True, False))
+    checks.check("no bar names a Print menu any more",
+                 ("Print" in bars([])[0], "Print" in bars([F9])[0]), (False, False))
+
+    # Ctrl+P reaches every screen the File menu does, and no further: a modal
+    # that sits above it in the chain has already returned by then, and a live
+    # text field is editing rather than printing.
+    checks.check("Ctrl+P opens the box from all three screens",
+                 ("Line width" in "".join(panel([CTRL_P])),
+                  "Line width" in "".join(panel([F9, CTRL_P])),
+                  "Line width" in "".join(panel([F8, CTRL_P]))),
+                 (True, True, True))
+    checks.check("and nothing opens it from under a dialog or mid-edit",
+                 ("Line width" in "".join(panel([F6, CTRL_P])),
+                  "Line width" in "".join(panel(["j", "i"] + list("ab") + [CTRL_P]))),
+                 (False, False))
+
+    # ── Help > About beeswax ────────────────────────────────────────────────
+    # The box says what beeswax is, where it lives and which version this is.
+    # The version is the line a reader comes here to copy into a bug report, so
+    # it is checked against the crate's own, not against a literal.
+    about = "".join(panel([alt("e"), ENTER]))
+    checks.check("About beeswax says what it is and where it lives",
+                 ("About beeswax" in about,
+                  "https://waxandwane.org/beeswax/" in about,
+                  "https://github.com/rpmohn/beeswax" in about),
+                 (True, True, True))
+    checks.check("and carries the version at the foot of the box",
+                 ("Version " + VERSION) in about, True)
+    checks.check("any key dismisses it",
+                 "About beeswax" in "".join(panel([alt("e"), ENTER, "z"])), False)
+    checks.check("the Category Manager reaches the same box",
+                 "About beeswax" in "".join(panel([F9, alt("e"), ENTER])), True)
+    # Properties answers to its i wherever it appears on a bar, which is the
+    # letter File > Properties... had to take and View > Properties now matches.
+    checks.check("View > Properties answers to its i",
+                 ("View Properties" in "".join(panel([alt("v"), "i"])),
+                  "View Properties" in "".join(panel([alt("v"), "p"]))),
+                 (True, False))
+    # Help is opened by its e because Alt+h adds a column, and open_menu_at is
+    # tried before the quick adds.  Naming it Help took the chord away and
+    # nothing said so; a unit test in src/menu.rs holds the bars to it now, and
+    # this pair is the behaviour that test protects.
+    checks.check("Alt+h still adds a column rather than opening Help",
+                 ("Add Column Left" in "".join(panel([alt("h")])),
+                  "About beeswax" in "".join(panel([alt("h")]))),
+                 (True, False))
 
     # Each screen's own bottom line.  The Category Manager's movement keys are
     # Ctrl+Arrow, which an F-key bar has no room to mention.
     cat_top, cat_status = bars([F9])
     checks.check("the Category Manager has its own menus and status",
-                 (cat_top.startswith(" File  Category  Print  Return"),
+                 (cat_top.startswith(" File  Category  Return  Help"),
                   "Category Manager" in cat_status,
                   "^\u2190Prm" in cat_status),
                  (True, True, True))
@@ -1976,10 +2055,10 @@ def main():
     # rather than the screen, because the file is the thing being checked.
     checks.section("Printing writes what the view shows")
 
-    PRINT_MENU = [alt("p"), ENTER]   # Print > Final
+    PRINT_MENU = [alt("f"), "p"]   # File > Print...
 
     def printed(keys, note=None, name="print.bwx"):
-        """Run Print > Final with `keys` in the box; return the file's lines.
+        """Run File > Print... with `keys` in the box; return the file's lines.
 
         save=False because the box is the last thing up and a save would
         confirm nothing; the print itself is what writes to disk.

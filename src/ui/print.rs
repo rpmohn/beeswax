@@ -1,4 +1,4 @@
-//! The printing dialogs: the Print Final box and the message that follows it.
+//! The printing dialogs: the Print box and the message that follows it.
 
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Rect};
@@ -38,7 +38,7 @@ fn render_final(
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Double)
-        .title_top(Line::from(" Print Final ").alignment(Alignment::Center))
+        .title_top(Line::from(" Print ").alignment(Alignment::Center))
         .title_bottom(
             Line::from(" SPACE or +/- to change, ENTER to print, ESC to cancel ")
                 .alignment(Alignment::Center),

@@ -728,6 +728,9 @@ pub struct App {
     pub print_settings: crate::print::PrintSettings,
     // Menu
     pub menu:        MenuState,
+    /// Whether the About box is up.  It holds nothing but itself: there is no
+    /// cursor in it and no field, so a bool is the whole of its state.
+    pub about_open:  bool,
     // Note
     pub pending_note: Option<NoteTarget>,
     // Persistence
@@ -2653,6 +2656,7 @@ impl App {
             print_mode:     PrintMode::Normal,
             print_settings: crate::print::PrintSettings::default(),
             menu:         MenuState::Closed,
+            about_open:   false,
             pending_note: None,
             file_path:        None,
             session_password: None,
@@ -2711,6 +2715,7 @@ impl App {
             print_mode:     PrintMode::Normal,
             print_settings: crate::print::PrintSettings::default(),
             menu:         MenuState::Closed,
+            about_open:   false,
             pending_note: None,
             file_path:        path,
             session_password: password,
@@ -3129,6 +3134,7 @@ impl App {
     fn apply_menu_action(&mut self, action: MenuAction) {
         match action {
             MenuAction::Quit         => { self.trigger_quit(); }
+            MenuAction::About        => { self.about_open = true; }
             MenuAction::ReturnToView => {
                 match self.screen {
                     AppScreen::CatMgr  => { self.toggle_catmgr(); }
@@ -8422,6 +8428,12 @@ impl App {
             file_cur:  file_buf.chars().count(),
             file_buf,
         };
+    }
+
+    /// Any key at all dismisses the About box.  It is a statement, not a
+    /// question, so there is nothing to confirm or cancel.
+    pub fn about_close(&mut self) {
+        self.about_open = false;
     }
 
     /// Any key dismisses the result message; ESC closes the Print Final box.

@@ -166,7 +166,7 @@ fn edit_text_field(app: &mut App, code: KeyCode, modifiers: KeyModifiers,
     result
 }
 
-/// The Print Final box's File field, when that is the field it is on.
+/// The Print box's File field, when that is the field it is on.
 fn print_file_field(app: &mut App) -> Option<TextField<'_>> {
     match &mut app.print_mode {
         PrintMode::Final { field: PrintField::File, file_buf, file_cur, .. } =>
@@ -175,7 +175,7 @@ fn print_file_field(app: &mut App) -> Option<TextField<'_>> {
     }
 }
 
-/// Print Final, and the message that reports what it did.
+/// The Print box, and the message that reports what it did.
 fn handle_print(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     // The message is only a message: anything at all dismisses it.
     if matches!(app.print_mode, PrintMode::Done { .. }) {
@@ -244,6 +244,14 @@ pub fn handle_event(app: &mut App, event: Event) {
     }
     if modifiers.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('s') {
         app.save_requested();
+        return;
+    }
+
+    // The About box takes priority over every other dialog, being the only one
+    // that can be opened over nothing and dismissed by anything.  Ctrl+Q and
+    // Ctrl+S still outrank it, as they outrank everything.
+    if app.about_open {
+        app.about_close();
         return;
     }
 
@@ -398,6 +406,25 @@ pub fn handle_event(app: &mut App, event: Event) {
     // View Properties dialog can appear over any screen
     if matches!(app.vmgr_state.mode, ViewMgrMode::Props { .. }) {
         handle_vmgr_props(app, code, modifiers);
+        return;
+    }
+
+    // Ctrl+P — print.  The third of the File menu's keys, placed to reach the
+    // same screens the File menu does: above the View Manager dispatch so that
+    // it works from there too, and below every modal that returns earlier so
+    // that each of those still refuses it by having gone first.
+    //
+    // The two modes dispatched further down rather than above here have to be
+    // named, or the box would open on top of them: the View Manager's delete
+    // confirmation and the Category Manager's move mode.  `is_editing()` covers
+    // the rest, the View Manager's rename included.
+    if modifiers.contains(KeyModifiers::CONTROL)
+        && code == KeyCode::Char('p')
+        && !app.is_editing()
+        && !matches!(app.vmgr_state.mode, ViewMgrMode::ConfirmDelete { .. })
+        && !matches!(app.cat_state.mode, CatMode::Move)
+    {
+        app.print_open_final();
         return;
     }
 

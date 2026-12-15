@@ -3,6 +3,7 @@
 pub enum MenuAction {
     Noop,
     Quit,
+    About,
     ReturnToView,
     ColumnAdd,
     ColumnRemove,
@@ -93,7 +94,10 @@ pub fn pick_width(label: &str) -> usize {
 
 static FILE_SUB: &[SubItem] = &[
     SubItem { label: "Save",        description: "Save current work to disk",                key: "Ctrl+S",   action: MenuAction::FileSave,       children: None },
-    SubItem { label: "Properties",  description: "View or change file properties",           key: "",         action: MenuAction::FileProperties, children: None },
+    // Print and Properties both want a P.  Print keeps it, as a File menu
+    // always gives it to Print, and Properties is picked by its i.
+    SubItem { label: "Print...",       description: "Print the current view to a file",        key: "Ctrl+P",   action: MenuAction::PrintFinal,     children: None },
+    SubItem { label: "Propert&ies...", description: "View or change file properties",          key: "",         action: MenuAction::FileProperties, children: None },
     // Picked by the x of Exit rather than the E, which is how a File menu has
     // spelled this since DOS.  Nothing else in the menu wants an E, so this is
     // the convention speaking and not a collision.
@@ -130,20 +134,12 @@ static SECTION_SUB: &[SubSubItem] = &[
 ];
 
 static VIEW_SUB: &[SubItem] = &[
-    SubItem { label: "Properties",  description: "View or change view properties",          key: "",         action: MenuAction::ViewProperties, children: None },
+    SubItem { label: "Propert&ies", description: "View or change view properties",          key: "",         action: MenuAction::ViewProperties, children: None },
     SubItem { label: "Add",         description: "Add a new view",                          key: "",         action: MenuAction::ViewAdd, children: None },
     SubItem { label: "Browse",      description: "Browse and select among all views",       key: "",         action: MenuAction::Noop, children: None },
     SubItem { label: "Discard",     description: "Discard the current view",                key: "",         action: MenuAction::Noop, children: None },
     SubItem { label: "Column",      description: "Edit view column definitions",            key: "",         action: MenuAction::Noop, children: Some(COLUMN_SUB) },
     SubItem { label: "Section",     description: "Edit view section definitions",           key: "",         action: MenuAction::Noop, children: Some(SECTION_SUB) },
-];
-
-static PRINT_SUB: &[SubItem] = &[
-    SubItem { label: "Final",       description: "Print final output to printer",           key: "",         action: MenuAction::PrintFinal, children: None },
-    SubItem { label: "Preview",     description: "Preview print output on screen",          key: "",         action: MenuAction::Noop, children: None },
-    SubItem { label: "Layout",      description: "Edit the print layout",                   key: "",         action: MenuAction::Noop, children: None },
-    SubItem { label: "Setup",       description: "Edit print setup options",                key: "",         action: MenuAction::Noop, children: None },
-    SubItem { label: "Named",       description: "Use a named print configuration",         key: "",         action: MenuAction::Noop, children: None },
 ];
 
 static UTILITIES_SUB: &[SubItem] = &[
@@ -155,13 +151,21 @@ static UTILITIES_SUB: &[SubItem] = &[
     SubItem { label: "Launch",      description: "Launch another program",                  key: "",         action: MenuAction::Noop, children: None },
 ];
 
+// Opened by Alt+e, not Alt+h.  The four quick adds have h, j, k and l, and
+// `open_menu_at` is tried before them, so a menu picked by one of those letters
+// would take the chord and the add would stop happening with nothing to say so.
+// Naming this menu Help did exactly that until the test below was written.
+static HELP_SUB: &[SubItem] = &[
+    SubItem { label: "About beeswax", description: "What beeswax is, where it lives, and which version this is", key: "", action: MenuAction::About, children: None },
+];
+
 pub static VIEW_MENU: &[TopItem] = &[
     TopItem { label: "File",        sub: FILE_SUB },
     TopItem { label: "Item",        sub: ITEM_SUB },
     TopItem { label: "Category",    sub: CATEGORY_SUB },
     TopItem { label: "View",        sub: VIEW_SUB },
-    TopItem { label: "Print",       sub: PRINT_SUB },
     TopItem { label: "Tools",       sub: UTILITIES_SUB },
+    TopItem { label: "H&elp",       sub: HELP_SUB },
 ];
 
 // ── Category Manager screen sub-menus ─────────────────────────────────────────
@@ -171,11 +175,6 @@ static CATMGR_CAT_SUB: &[SubItem] = &[
     SubItem { label: "Add",         description: "Add a new category",                      key: "",         action: MenuAction::Noop,         children: None },
     SubItem { label: "Discard",     description: "Discard the current category",            key: "",         action: MenuAction::Noop,         children: None },
     SubItem { label: "Move",        description: "Move the selected category or change its level", key: "",         action: MenuAction::CategoryMove, children: None },
-];
-
-static CATMGR_PRINT_SUB: &[SubItem] = &[
-    SubItem { label: "Final",       description: "Print the category list",                 key: "",         action: MenuAction::Noop, children: None },
-    SubItem { label: "Preview",     description: "Preview the category list print",         key: "",         action: MenuAction::Noop, children: None },
 ];
 
 static RETURN_SUB: &[SubItem] = &[
@@ -188,8 +187,8 @@ static RETURN_SUB: &[SubItem] = &[
 pub static CATMGR_MENU: &[TopItem] = &[
     TopItem { label: "File",        sub: FILE_SUB },
     TopItem { label: "Category",    sub: CATMGR_CAT_SUB },
-    TopItem { label: "Print",       sub: CATMGR_PRINT_SUB },
     TopItem { label: "Return",      sub: RETURN_SUB },
+    TopItem { label: "H&elp",       sub: HELP_SUB },
 ];
 
 #[cfg(test)]
@@ -228,6 +227,28 @@ mod tests {
                         unique(sub.label, children.iter().map(|c| c.label).collect());
                     }
                 }
+            }
+        }
+    }
+
+    /// No menu may be opened by `h`, `j`, `k` or `l`.
+    ///
+    /// Those four are the quick adds -- a column either side, a section above
+    /// or below -- and `App::open_menu_at` is tried before them, so a menu
+    /// whose letter is one of the four takes the chord and the add simply
+    /// stops happening: no compile error, nothing on the screen, no failing
+    /// check.  Naming the Help menu Help did precisely that, which is why this
+    /// test exists; it is the assertion MODKEYS finding F5 asked for.
+    #[test]
+    fn no_menu_is_opened_by_a_quick_add_letter() {
+        for (whose, menu) in [("the View bar", VIEW_MENU),
+                              ("the Category Manager bar", CATMGR_MENU)] {
+            for top in menu {
+                let pick = pick_letter(top.label)
+                    .unwrap_or_else(|| panic!("{whose} has a menu with no name"));
+                assert!(!matches!(pick, 'H' | 'J' | 'K' | 'L'),
+                        "{whose} opens {} with Alt+{}, which is a quick add",
+                        pick_text(top.label), pick.to_ascii_lowercase());
             }
         }
     }
