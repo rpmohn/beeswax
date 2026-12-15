@@ -115,12 +115,13 @@ pub static CUSTOMIZE_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "Choices", "", "", "", "", "", "", ""],
 };
 
-/// F2 and F6 are blank for the same reason as the two screens above, once the
-/// Edit menu's entries learned this screen's own verbs rather than falling
-/// through to the View screen's.  F4 stays: Delete has no menu entry anywhere,
-/// View ▸ Discard being one of the names beeswax does not answer to yet.
+/// F2, F4 and F6 are blank for the same reason as the two screens above, once
+/// the Edit menu's entries learned this screen's own verbs rather than falling
+/// through to the View screen's.  F4 went with its binding: Delete and x open
+/// that dialog, as they do for an item, a section and a category, and F4 means
+/// Done on the View screen.
 pub static VIEWMGR_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "", "", "Delete", "", "", "", "To View", "Cat Mgr", ""],
+    normal: ["Help", "", "", "", "", "", "", "To View", "Cat Mgr", ""],
 };
 
 pub static VIEW_PROPS_FKEYS: FKeyLabels = FKeyLabels {

@@ -626,18 +626,8 @@ fn handle_view_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
                         app.item_open_confirm_discard();
                     }
                 }
-            } else if app.col_cursor == 0 {
-                match app.cursor {
-                    CursorPos::SectionHead(_) => app.sec_open_confirm_remove(),
-                    CursorPos::Item { .. }    => app.item_open_confirm_delete(),
-                }
             } else {
-                match app.cursor {
-                    // On the column head: remove the column. On an item: drop that
-                    // item's assignment to the column's category.
-                    CursorPos::SectionHead(_) => app.col_open_confirm_remove(),
-                    CursorPos::Item { .. }    => app.col_clear_item_value(),
-                }
+                app.delete_at_cursor();
             }
         }
         KeyCode::F(8)   => app.open_view_mgr(),
@@ -688,14 +678,16 @@ fn handle_view_normal_vi(app: &mut App, ch: char) {
         'O' => app.begin_create_above(),
         'g' => app.vi_pending = Some('g'),
         'z' => app.vi_pending = Some('z'),
-        'x' => match app.cursor {
-            CursorPos::SectionHead(_) => app.sec_open_confirm_remove(),
-            CursorPos::Item { .. }    => app.item_open_confirm_delete(),
-        },
+        'x' => app.delete_at_cursor(),
         // Shift+Delete's vi twin.  x removes the item from this section's
         // category; X discards it from every category, the larger version of
         // the same verb, as O is of o and N of n.  It asks first, and
         // item_discard pushes undo.
+        //
+        // x goes through the same dispatch Delete does.  It used to have a
+        // shorter match of its own that never read col_cursor, so in a column
+        // it reached the wrong object: on a column head it offered to remove
+        // the section, and on a cell it did nothing.
         'X' => app.item_open_confirm_discard(),
         // Sort this section now, or every section.  Sections set to sort on
         // demand do nothing until one of these.
@@ -1728,7 +1720,9 @@ fn handle_vmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Insert   => app.view_add_open(),
         KeyCode::Delete   => app.vmgr_open_confirm_delete(),
         KeyCode::F(2)  => app.vmgr_begin_rename(),
-        KeyCode::F(4)  => app.vmgr_open_confirm_delete(),
+        // No F(4).  Delete and x both open the same dialog a few lines down,
+        // which is what they do to an item, a section and a category too, and
+        // F4 is Done on the View screen -- the one key that meant two things.
         KeyCode::F(6)  => app.vmgr_begin_props(),
         KeyCode::F(8) | KeyCode::Esc => app.close_view_mgr(),
         KeyCode::F(9)  => { app.close_view_mgr(); app.toggle_catmgr(); }

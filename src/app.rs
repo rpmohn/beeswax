@@ -3169,6 +3169,19 @@ impl App {
             // Already knows which screen it is on, and which of an item or a
             // category the note belongs to.  Dimmed on the View Manager, a view
             // having no note; again the arm is the second lock.
+            // x and Delete, through the one dispatch they share.
+            MenuAction::Delete => match self.screen {
+                AppScreen::CatMgr  => self.cat_open_confirm_delete(),
+                AppScreen::ViewMgr => self.vmgr_open_confirm_delete(),
+                AppScreen::View    => self.delete_at_cursor(),
+            },
+            // Dimmed anywhere a copy would have to be guessed at; the arms for
+            // those screens are the second lock.
+            MenuAction::Duplicate => match self.screen {
+                AppScreen::ViewMgr => self.vmgr_duplicate(),
+                AppScreen::CatMgr  => {}
+                AppScreen::View    => self.item_duplicate(),
+            },
             MenuAction::Note => match self.screen {
                 AppScreen::ViewMgr => {}
                 _                  => self.open_note(),
@@ -3217,6 +3230,22 @@ impl App {
     /// naming a key that does nothing here -- and Note and Find because a view
     /// has no note and the list has no search.
     fn sub_enabled(&self, item: &crate::menu::SubItem) -> bool {
+        // Duplicate is the one entry that reads the cursor and not just the
+        // screen, which it can because the cursor cannot move while a panel is
+        // open.  An item and a view have a plain copy; a second section backed
+        // by one category does not.  Nor, for now, does a category: Agenda had
+        // no category copy at all, its one category ALT-F9 being Copy
+        // Conditions/Actions, which writes a definition into a category that
+        // already exists.  Dimmed here until beeswax decides what its own
+        // category copy should be.
+        if item.action == MenuAction::Duplicate {
+            return match self.screen {
+                AppScreen::ViewMgr => true,
+                AppScreen::CatMgr  => false,
+                AppScreen::View    => self.col_cursor == 0
+                                      && matches!(self.cursor, CursorPos::Item { .. }),
+            };
+        }
         if self.screen == AppScreen::ViewMgr
             && matches!(item.action, MenuAction::Undo | MenuAction::Redo
                                    | MenuAction::Note | MenuAction::Find)
@@ -4183,6 +4212,64 @@ impl App {
 
     /// Open "Remove this item from the section?" dialog.
     /// Only valid when the cursor is on an Item in the main column.
+    /// Delete whatever the cursor is on: what `Delete`, `x` and Edit > Delete
+    /// all do.
+    ///
+    /// One function because they are one verb.  `Delete` and `x` were two
+    /// matches in `input.rs` and the bare key's was the shorter one -- it never
+    /// looked at `col_cursor`, so in a column it reached the wrong object
+    /// entirely: on a column head it offered to remove the *section*, and on a
+    /// cell it did nothing at all, `item_open_confirm_delete` returning early
+    /// off a column and making the key look unbound.
+    ///
+    /// Each arm asks first.  Nothing here deletes anything; the four methods it
+    /// calls all open a confirmation.
+    pub fn delete_at_cursor(&mut self) {
+        if self.col_cursor == 0 {
+            match self.cursor {
+                CursorPos::SectionHead(_) => self.sec_open_confirm_remove(),
+                CursorPos::Item { .. }    => self.item_open_confirm_delete(),
+            }
+        } else {
+            // On the column head: remove the column.  On an item: drop that
+            // item's assignment to the column's category.
+            match self.cursor {
+                CursorPos::SectionHead(_) => self.col_open_confirm_remove(),
+                CursorPos::Item { .. }    => self.col_clear_item_value(),
+            }
+        }
+    }
+
+    /// Copy the item under the cursor, putting the copy straight after it.
+    ///
+    /// Everything the item carries comes across except its identity, its Entry
+    /// stamp and its note file.  The stamp is taken fresh because the copy was
+    /// entered now and the Entry column means one thing.  The note file is
+    /// dropped rather than shared: two items pointing at one file on disk would
+    /// make editing either one edit both, which no part of the app expects.
+    /// The note written inline does come across, that being part of the item.
+    pub fn item_duplicate(&mut self) {
+        if !matches!(self.mode, Mode::Normal) { return; }
+        if self.col_cursor != 0 { return; }
+        let CursorPos::Item { section, item } = self.cursor else { return };
+        let Some(gi) = self.global_item_idx(section, item) else { return };
+        self.push_undo();
+        let mut copy = self.items[gi].clone();
+        copy.id        = self.alloc_id();
+        copy.note_file = String::new();
+        let flat = flatten_cats(&self.categories);
+        if let Some(entry) = flat.iter().find(|c| c.name == "Entry") {
+            copy.values.insert(entry.id, now_datetime_string());
+            copy.cond_cats.insert(entry.id);
+        }
+        let indices = visible_item_indices(&self.items, &self.view, section, &self.categories);
+        let global_pos = indices.get(item).map(|&g| g + 1).unwrap_or(self.items.len());
+        self.items.insert(global_pos, copy);
+        let new_local = visible_item_indices(&self.items, &self.view, section, &self.categories)
+            .iter().position(|&g| g == global_pos).unwrap_or(item);
+        self.cursor = CursorPos::Item { section, item: new_local };
+    }
+
     pub fn item_open_confirm_delete(&mut self) {
         if self.col_cursor != 0 { return; }
         if !matches!(self.cursor, CursorPos::Item { .. }) { return; }
@@ -8985,6 +9072,32 @@ impl App {
         let voi = self.view_order_idx;
         if c == voi { &self.view }
         else { self.inactive_views.get(Self::vmgr_inact_idx(c, voi)).unwrap_or(&self.view) }
+    }
+
+    /// Copy the view under the cursor, putting the copy straight after it.
+    ///
+    /// The copy is inactive whichever view was copied -- duplicating the one on
+    /// screen does not switch to the duplicate -- so it always goes into
+    /// `inactive_views`, and the arithmetic is which slot of that list lands on
+    /// the ordered position just after the cursor.  Below the active view the
+    /// two indexes agree and the active view shifts right by one; at or above
+    /// it the ordered position is one ahead of the inactive one, so the slot is
+    /// the cursor's own and the active view does not move.
+    pub fn vmgr_duplicate(&mut self) {
+        if !matches!(self.vmgr_state.mode, ViewMgrMode::Normal) { return; }
+        self.push_undo();
+        let idx = self.vmgr_state.cursor;
+        let voi = self.view_order_idx;
+        let mut copy = self.vmgr_view_ref().clone();
+        copy.id   = self.alloc_id();
+        copy.name = format!("{} copy", copy.name);
+        if idx < voi {
+            self.inactive_views.insert(idx + 1, copy);
+            self.view_order_idx += 1;
+        } else {
+            self.inactive_views.insert(idx, copy);
+        }
+        self.vmgr_state.cursor = idx + 1;
     }
 
     pub fn vmgr_begin_props(&mut self) {

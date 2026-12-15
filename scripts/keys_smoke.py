@@ -71,6 +71,7 @@ ESC = "\x1b"
 TAB = "\t"
 F2 = "\x1b[12~"
 F3 = "\x1b[13~"
+F4 = "\x1b[14~"
 F5 = "\x1b[15~"
 F6 = "\x1b[17~"
 INS = "\x1b[2~"
@@ -2006,9 +2007,10 @@ def main():
     edit_panel = panel([alt("e")])
     checks.check("Edit names its verbs and the key that does each one",
                  [panel_row(edit_panel, label) for label in
-                  ("Undo", "Redo", "Edit", "Note", "Find...", "Properties")],
-                 ["Undo Ctrl+Z", "Redo Ctrl+R", "Edit F2", "Note F5",
-                  "Find... /", "Properties... F6"])
+                  ("Undo", "Redo", "Delete", "Duplicate", "Edit", "Note",
+                   "Find...", "Properties")],
+                 ["Undo Ctrl+Z", "Redo Ctrl+R", "Delete x", "Duplicate",
+                  "Edit F2", "Note F5", "Find... /", "Properties... F6"])
     checks.check("and the Category Manager has the same one",
                  panel_row(panel([F9, alt("e")]), "Undo"), "Undo Ctrl+Z")
 
@@ -2029,6 +2031,48 @@ def main():
                   "xInitial Section" in "".join(panel([F9, alt("e"), "e", "x",
                                                        ENTER]))),
                  (True, True))
+    # Delete goes through the one dispatch x and Delete now share.  x had a
+    # shorter match of its own that never read col_cursor, so in a column it
+    # reached the wrong object: on a column head it offered to remove the
+    # *section*, and on a cell it did nothing at all.  These check the pair, not
+    # just the menu, because the menu entry's key column claims the x.
+    def col_screen(keys):
+        """One column quick-added to the right, then `keys`."""
+        return "".join(panel([alt("l"), ENTER] + keys))
+
+    checks.check("x on a column head removes the column, as Delete does",
+                 ("Remove Column" in col_screen(["k", "l", "x"]),
+                  "Remove Column" in col_screen(["k", "l", DEL]),
+                  "Remove Section" in col_screen(["k", "l", "x"])),
+                 (True, True, False))
+    # The fixture shows one pool of items under two sections, so clearing one
+    # item's cell takes two of the six marks off the screen.
+    cells = col_screen([]).count("\u00b7Entry")
+    checks.check("and x on a cell clears it, as Delete does",
+                 (cells, col_screen(["l", "x"]).count("\u00b7Entry"),
+                  col_screen(["l", DEL]).count("\u00b7Entry")),
+                 (6, 4, 4))
+    checks.check("Edit > Delete asks what the key asks, on each screen",
+                 ("Remove this section from the view?"
+                  in "".join(panel(["k", alt("e"), "d"])),
+                  "Remove this item from the section?"
+                  in "".join(panel(["j", alt("e"), "d"])),
+                  "Discard the category?" in "".join(panel([F9, alt("e"), "d"]))),
+                 (True, True, True))
+
+    # Duplicate: the copy lands straight after the original and the cursor goes
+    # with it.  Dimmed wherever a copy would have to be guessed at -- a second
+    # section backed by one category, or a category, which Agenda never copied
+    # and beeswax has not yet decided its own answer for.
+    checks.check("Duplicate copies the item straight after it",
+                 ("".join(panel([])).count("I01"),
+                  "".join(panel(["j", alt("e"), "p"])).count("I01")),
+                 (2, 4))
+    checks.check("and is dimmed where a copy is not defined",
+                 ["Ctrl+Z" in "".join(panel(keys + [alt("e"), "p"]))
+                  for keys in (["k"], [alt("l"), ENTER, "l"], [F9], ["j"])],
+                 [True, True, True, False])
+
     # Find borrows the status line, and the two screens word the prompt
     # differently, so each is checked against its own key rather than a literal.
     checks.check("Find opens the same prompt the slash does",
@@ -2077,23 +2121,48 @@ def main():
                   "View Properties" in "".join(panel([F8, alt("e"), "i"])),
                   "Item Properties" in "".join(panel([F8, alt("e"), "i"]))),
                  (True, True, False))
-    # The other four are dimmed rather than quietly inert: the popup swallows
-    # Ctrl+Z and Ctrl+R, and a view has neither a note nor a search.  So the
-    # panel opens on Edit, DOWN goes straight to Properties, and the three
-    # letters are refused.
+    # The four that do not hold there are dimmed rather than quietly inert: the
+    # popup swallows Ctrl+Z and Ctrl+R, and a view has neither a note nor a
+    # search.  Walking the panel is what shows it -- these four descriptions in
+    # this order mean Undo, Redo, Note and Find were all stepped over.
     checks.check("and the four that do not hold there are dimmed",
-                 (bars([F8, alt("e")])[1], bars([F8, alt("e"), DOWN])[1]),
-                 (" Edit whatever the cursor is on",
-                  " View or change properties of this row"))
+                 [bars([F8, alt("e")] + [DOWN] * i)[1] for i in range(4)],
+                 [" Delete whatever the cursor is on",
+                  " Make a copy just after this one",
+                  " Edit whatever the cursor is on",
+                  " View or change properties of this row"])
+    # Read by the panel's own Ctrl+Z, not by is_open: the View Manager's frame
+    # has the same box corner is_open looks for, so asking whether a box is on
+    # the screen there answers yes however the letter was treated.
     checks.check("so u, n and f choose nothing on that screen",
-                 [is_open(panel([F8, alt("e"), ch])) for ch in "unf"],
+                 ["Ctrl+Z" in "".join(panel([F8, alt("e"), ch])) for ch in "unf"],
                  [True, True, True])
     # Non-vacuous: the same letters do choose on the View screen.  Note is left
     # out of this pair only because choosing it launches $EDITOR; the round trip
     # through it is checked on its own below.
     checks.check("while the same letters choose on the View screen",
-                 [is_open(panel([alt("e"), ch])) for ch in "uf"],
+                 ["Ctrl+Z" in "".join(panel([alt("e"), ch])) for ch in "uf"],
                  [False, False])
+    # Duplicate is live there, a view being the other thing with a plain copy.
+    def views_screen(keys, views=3):
+        target = path("views.bwx")
+        fixtures.make(target, views=views)
+        return "".join(screen(app.run(target, keys, keep=True, save=False,
+                                      cols=100)).split("\n"))
+
+    checks.check("Duplicate copies the view and the cursor follows it",
+                 ("Initial View copy" in views_screen([F8, alt("e"), "p"]),
+                  "Initial View copy" in views_screen([F8, alt("e"), "p", F6])),
+                 (True, True))
+    # F4 was a third binding for this screen's delete and the one key that meant
+    # two things on two screens -- Done on the View screen.  Delete and x keep
+    # it, as they do for an item, a section and a category.
+    checks.check("F4 no longer deletes a view, and Delete and x still do",
+                 ("Delete View?" in views_screen([F8, F4]),
+                  "Delete View?" in views_screen([F8, DEL]),
+                  "Delete View?" in views_screen([F8, "x"]),
+                  "Delete View?" in views_screen([F8, alt("e"), "d"])),
+                 (False, True, True, True))
 
     # Properties left the Item menu when it came here; what is left there is
     # Agenda's assignment model, which is still dimmed throughout.
@@ -2131,7 +2200,7 @@ def main():
                   "Item Properties" in "".join(panel(["j", F6]))),
                  (True, True, True))
     checks.check("the View Manager's bar keeps only what no menu names",
-                 fkeys([F8]), "Help | | | Delete | | | | To View | Cat Mgr |")
+                 fkeys([F8]), "Help | | | | | | | To View | Cat Mgr |")
     # The dialogs keep theirs: no menu bar sits over a dialog, so the bottom bar
     # is the only thing there that names F2 and F6 at all.
     checks.check("a dialog's own bar still names Edit and Props",

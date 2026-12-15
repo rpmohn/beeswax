@@ -139,6 +139,7 @@ the modifier. `k` and ↑ always move up.
 | o or Insert | New item below the cursor |
 | O | New item above the cursor |
 | x or Delete | Main column — remove item from the section's category (on a section head: remove the section). Data column — clear the item's value for that column (on the column head: remove the column) |
+| Edit › Duplicate | Copy the item, placing the copy just below it |
 | X or Shift+Delete | Discard item from all categories permanently |
 | s / S | Sort this section now / every section |
 | u or Ctrl+Z | Undo |
@@ -181,14 +182,34 @@ thing in a column on the right where there is one.
 | *letter* | Choose the entry in the open panel whose underlined letter it is |
 | Esc | Shut the nested panel, then the menu |
 
-`Edit` holds the generic editor verbs — Undo, Redo, Edit, Note, Find... and
-Propert**i**es... — and is the only panel besides File on which nothing is
-dimmed: every entry is a verb that already worked, and every entry names the key
+`Edit` holds the generic editor verbs — Undo, Redo, Delete, Du**p**licate,
+Edit, Note, Find... and Propert**i**es... — and is all but one entry the only
+panel besides File on which nothing is dimmed: every entry is a verb that already worked, and every entry names the key
 that does it. They are generic on purpose. What each one edits is whatever the
 cursor is on, which is why Properties lives here rather than under Item: F6 is
 the section, item or column dialog on the View screen and the category dialog in
 the Category Manager, and an Item menu could only have named one of those four
-honestly.
+honestly. Delete is the same shape, and answers to the same `x`.
+
+**Duplicate** is the one entry that reads the cursor rather than just the
+screen. It copies an item or a view, putting the copy straight after the
+original and taking the cursor with it. It has no key yet, so its right-hand
+column is empty.
+
+What comes across depends on what was copied, and two things never do: an
+identity, and a note *file*. The file reference is dropped rather than shared,
+so editing one note cannot edit two things. An **item** copy also takes a fresh
+Entry stamp — it was entered now, not when the original was. A **view** copy is
+named "*name* copy" and stays inactive, so duplicating the view on screen does
+not switch to the duplicate.
+
+It is dimmed where a copy would have to be guessed at: on a section head and in
+a column, since a second section backed by one category is not a state the rest
+of the app expects, and throughout the Category Manager. Agenda never copied a
+category at all — its one category ALT-F9 was Copy Conditions/Actions, which
+writes a definition into a category that already exists rather than making a
+node — so there is no shape to borrow, and what a beeswax category copy should
+be is still open.
 
 Because the Edit menu names them, the F-key bar at the bottom no longer does:
 F2, F5 and F6 are blank cells on all three screens that carry a menu bar. The
@@ -460,9 +481,14 @@ is on the menu now, and does all four.
 ### View Manager (F8)
 
 Lists all views. Enter switches to the selected view, F2 or Edit › Edit renames
-inline, F4 deletes with confirmation, F6 or Edit › Properties opens the view
-properties dialog. Insert or
-`o` adds a view, and Ctrl+j / Ctrl+k (or Ctrl+↓ / Ctrl+↑) reorder the list.
+inline, Delete or `x` deletes with confirmation, F6 or Edit › Properties opens
+the view properties dialog, and Edit › Duplicate copies the selected view as
+"*name* copy". Insert or `o` adds a view, and Ctrl+j / Ctrl+k (or Ctrl+↓ /
+Ctrl+↑) reorder the list.
+
+F4 deleted a view too until it was dropped: Delete and `x` already did, which is
+what they do to an item, a section and a category, and F4 is Mark done on the
+View screen — the one key that meant two different things on two screens.
 
 In View Properties, Ctrl+j / Ctrl+k (or Ctrl+↓ / Ctrl+↑) reorder the Sections
 list while that field is active. Reordering is Ctrl on every screen that has

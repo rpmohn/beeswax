@@ -145,10 +145,15 @@ that same \key{i}. \key{Hel}\underline{\key{p}} is opened by its \key{p}:
 Two tests in \texttt{src/menu.rs} hold the tables to unique letters and to
 leaving \key{h j k l} alone.\\[3pt]
 \key{Edit} is the generic editor verbs --- \key{Undo} \key{Ctrl+Z},
-\key{Redo} \key{Ctrl+R}, \key{Edit} \key{F2}, \key{Note} \key{F5},
-\key{Find...} \key{/}, \key{Propert}\underline{\key{i}}\key{es...} \key{F6}
---- each asked of whatever the cursor is on, and the only panel besides File
-with nothing dimmed in it. Properties is here rather than under Item because
+\key{Redo} \key{Ctrl+R}, \key{Delete} \key{x},
+\key{Du}\underline{\key{p}}\key{licate},
+\key{Edit} \key{F2}, \key{Note} \key{F5}, \key{Find...} \key{/},
+\key{Propert}\underline{\key{i}}\key{es...} \key{F6} --- each asked of
+whatever the cursor is on.  \key{Duplicate} copies an item or a view just after
+itself and has no key yet.  It is the one entry that reads the cursor, being
+dimmed on a section head, in a column, and throughout the Category Manager,
+Agenda having had no category copy to borrow a shape from.
+Properties is here rather than under Item because
 \key{F6} is four dialogs: section, item or column on the View screen, category
 in the Category Manager. Because this menu names them, the F-key bar no longer
 does: \key{F2 F5 F6} are blank cells on all three screens that carry a menu bar,

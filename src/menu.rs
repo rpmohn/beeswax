@@ -25,6 +25,8 @@ pub enum MenuAction {
     Note,
     Find,
     Properties,
+    Delete,
+    Duplicate,
 }
 
 pub struct SubSubItem {
@@ -120,6 +122,10 @@ static FILE_SUB: &[SubItem] = &[
 static EDIT_SUB: &[SubItem] = &[
     SubItem { label: "Undo",           description: "Undo the last change",                    key: "Ctrl+Z",  action: MenuAction::Undo,       children: None },
     SubItem { label: "Redo",           description: "Redo the change just undone",             key: "Ctrl+R",  action: MenuAction::Redo,       children: None },
+    // Delete keeps the D a Delete entry has always had; Duplicate is picked by
+    // the p of Du&plicate, nothing else in this panel wanting one.
+    SubItem { label: "Delete",         description: "Delete whatever the cursor is on",        key: "x",       action: MenuAction::Delete,    children: None },
+    SubItem { label: "Du&plicate",     description: "Make a copy just after this one",         key: "",        action: MenuAction::Duplicate, children: None },
     SubItem { label: "Edit",           description: "Edit whatever the cursor is on",          key: "F2",      action: MenuAction::Edit,       children: None },
     SubItem { label: "Note",           description: "Open the note for this item in $EDITOR",  key: "F5",      action: MenuAction::Note,       children: None },
     SubItem { label: "Find...",        description: "Search forward for matching text",        key: "/",       action: MenuAction::Find,       children: None },

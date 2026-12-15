@@ -231,7 +231,7 @@ Shift+Tab, and it is handled both ways.
 \textbf{\#} & \textbf{Layer} & \textbf{Keys}\\\hline\hline
 1 & vi & \key{hjkl}, \key{HML}, \key{\{\}}, \key{G}, \key{gg}, \key{zz}/\key{z.}/\key{z-}/\key{zEnter}, \key{i}/\key{o}/\key{O}/\key{x}/\key{X}/\key{s}/\key{S}/\key{u}, \key{n}/\key{N}, \key{/}/\key{?}, \key{<\kern0pt<}/\key{>\kern0pt>}\\\hline
 2 & Conventional & arrows, Home/End, PgUp/PgDn, Tab, Enter, Esc, Insert, Delete --- a complete parallel set, so vi is never required\\\hline
-3 & F1--F9 & The menu-level verbs. \key{F10}'s slot is blank on every screen since the menu bar went to the top in 90ae567, and \key{F2 F5 F6} are blank on all three screens that carry a menu bar, the Edit menu naming those three in words above. All three stay bound, and every dialog's bar still names them --- nothing else there does. On the View Manager that menu's entries are the \textit{popup's} verbs, rename and view properties, and its other four are dimmed: \key{Ctrl+Z}/\key{Ctrl+R} do not reach undo through a popup, so naming them there would be a shortcut column telling a lie\\\hline
+3 & F1--F9 & The menu-level verbs. \key{F10}'s slot is blank on every screen since the menu bar went to the top in 90ae567, and \key{F2 F5 F6} are blank on all three screens that carry a menu bar, the Edit menu naming those three in words above --- as is \key{F4} on the View Manager, where it was a third binding for a dialog \key{Delete} and \key{x} already opened, and the one key meaning two things on two screens. The other three stay bound, and every dialog's bar still names them --- nothing else there does. On the View Manager that menu's entries are the \textit{popup's} verbs, rename and view properties, and its other four are dimmed: \key{Ctrl+Z}/\key{Ctrl+R} do not reach undo through a popup, so naming them there would be a shortcut column telling a lie\\\hline
 4 & Space & Cycles a fixed-option field, toggles a picker entry, resets a colour\\\hline
 \end{tabular}
 
@@ -239,7 +239,7 @@ Shift+Tab, and it is handled both ways.
 \texttt{line\_edit} first and returns \texttt{Handled}, so a letter reaches
 navigation only when no field claimed it.
 
-Where the two layers overlap they have to agree, and twice they did not.
+Where the two layers overlap they have to agree, and three times they did not.
 \key{Ctrl+F} paged ten rows while \key{PgDn} beside it paged a measured window,
 on thirteen lists, because the pair was implemented in two places: one in
 \texttt{handle\_vi\_list} and thirteen in the callers' own matches (307eef8).
@@ -249,6 +249,15 @@ pair was window-relative, so \key{G} could not reach the end of a scrolled
 list, while the View Manager and Item Properties had it list-absolute, so
 \key{H} and \key{L} were twins of \key{gg} and \key{G} (7306960). Both were
 invisible until paging a window at a time made these lists scroll.
+The third is \key{x} against \key{Delete} on the View screen. \key{Delete}
+read \texttt{col\_cursor} and branched four ways; \key{x} had a shorter match
+of its own that read only the cursor, so in a column it reached the wrong object
+altogether --- on a column head it offered to remove the \textit{section}, and
+on a cell it did nothing, \texttt{item\_open\_confirm\_delete} returning early
+off a column and leaving the key looking unbound. Both documents described the
+four-way behaviour correctly the whole time; it was the code that had two
+answers. They share \texttt{delete\_at\_cursor} now, which the Edit menu's
+\key{Delete} entry calls as well.
 
 Layer 2 had one hole until 940d5c4: the Category Manager's \key{Enter} renamed
 rather than moved, and \key{Shift+Enter} renamed with it, the arm having no
