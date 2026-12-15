@@ -122,8 +122,8 @@ underlined, and \key{Alt} with that letter opens one straight onto its entries.
 The bar stays where it is with that name highlighted, and the entries hang
 underneath it in a panel, one to a line, each with the key that does the same
 thing in a column on the right where there is one.\\[3pt]
-\textbf{View screen and View Manager} --- File, Item, Category, View, Tools,
-Help. \textbf{Category Manager} --- File, Category, Return, Help.
+\textbf{View screen and View Manager} --- File, Edit, Item, Category, View,
+Tools, Help. \textbf{Category Manager} --- File, Edit, Category, Return, Help.
 
 \begin{keytable}{12.6cm}
 \key{Alt+}\textit{letter} & Open the menu whose underlined letter that is\\\hline
@@ -139,10 +139,18 @@ The underlined letter is usually the first one but need not be: File's last
 entry is \key{E}\underline{\key{x}}\key{it beeswax}, picked by its \key{x} as a
 File menu has spelled that since DOS, and \key{e} picks nothing.
 \key{Propert}\underline{\key{i}}\key{es...} answers to its \key{i} for the same
-reason, \key{Print...} having the \key{P}, and View's Properties takes that same
-\key{i}. \key{H}\underline{\key{e}}\key{lp} is opened by its \key{e}, \key{Alt+h}
-being a column add; two tests in \texttt{src/menu.rs} hold the tables to unique
-letters and to leaving \key{h j k l} alone.
+reason, \key{Print...} having the \key{P}, and View's and Edit's Properties take
+that same \key{i}. \key{Hel}\underline{\key{p}} is opened by its \key{p}:
+\key{Alt+h} is a column add, and the \key{e} went to Edit, which wants it more.
+Two tests in \texttt{src/menu.rs} hold the tables to unique letters and to
+leaving \key{h j k l} alone.\\[3pt]
+\key{Edit} is the generic editor verbs --- \key{Undo} \key{Ctrl+Z},
+\key{Redo} \key{Ctrl+R}, \key{Edit} \key{F2}, \key{Note} \key{F5},
+\key{Find...} \key{/}, \key{Propert}\underline{\key{i}}\key{es...} \key{F6}
+--- each asked of whatever the cursor is on, and the only panel besides File
+with nothing dimmed in it. Properties is here rather than under Item because
+\key{F6} is four dialogs: section, item or column on the View screen, category
+in the Category Manager.
 \key{Help} \rgt\ \key{About beeswax} names the website, the repository and the
 running version.
 Letters are mnemonics here, not motions: \key{j} in an open panel picks nothing

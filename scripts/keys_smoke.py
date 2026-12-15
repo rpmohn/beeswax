@@ -1844,7 +1844,7 @@ def main():
                               cols=cols, **kw)).split("\n")
         return rows[0], rows[-1]
 
-    TOP = " File  Item  Category  View  Tools  Help"
+    TOP = " File  Edit  Item  Category  View  Tools  Help"
 
     top, status = bars([])
     checks.check("the bar names every menu", top.startswith(TOP), True)
@@ -1922,7 +1922,7 @@ def main():
     checks.check("and LEFT shuts it again",
                  "Width" in "".join(panel([alt("v"), DOWN, DOWN, RIGHT, LEFT])), False)
     checks.check("RIGHT on an entry without one moves to the next menu",
-                 "MakeAssign" in "".join(panel([alt("f"), RIGHT])), True)
+                 "Redo" in "".join(panel([alt("f"), RIGHT])), True)
     checks.check("and LEFT moves to the one before, wrapping off the left end",
                  "About beeswax" in "".join(panel([alt("f"), LEFT])), True)
 
@@ -1997,11 +1997,87 @@ def main():
                   "Line width" in "".join(panel(["j", "i"] + list("ab") + [CTRL_P]))),
                  (False, False))
 
+    # ── The Edit menu ───────────────────────────────────────────────────────
+    # Six entries, six verbs that already worked, six keys in the right-hand
+    # column: the first panel after File on which nothing is dimmed.  Properties
+    # heads it rather than Item because the key behind it, F6, is three dialogs
+    # on this screen and a fourth in the Category Manager -- an Item menu could
+    # only have named one of them honestly.
+    edit_panel = panel([alt("e")])
+    checks.check("Edit names its verbs and the key that does each one",
+                 [panel_row(edit_panel, label) for label in
+                  ("Undo", "Redo", "Edit", "Note", "Find...", "Properties")],
+                 ["Undo Ctrl+Z", "Redo Ctrl+R", "Edit F2", "Note F5",
+                  "Find... /", "Properties... F6"])
+    checks.check("and the Category Manager has the same one",
+                 panel_row(panel([F9, alt("e")]), "Undo"), "Undo Ctrl+Z")
+
+    # Each entry has to do what its key does, which is the whole of what earns a
+    # key that column.  Undo first, non-vacuously: the item is there without it
+    # and back again after the Redo.
+    added = ["j", "o"] + list("Zed") + [ENTER]
+    checks.check("Undo takes the last change back and Redo returns it",
+                 ("Zed" in "".join(panel(added)),
+                  "Zed" in "".join(panel(added + [alt("e"), ENTER])),
+                  "Zed" in "".join(panel(added + [alt("e"), ENTER, alt("e"), "r"]))),
+                 (True, False, True))
+    # Edit puts the row in the editor with the cursor at its front, so the x
+    # lands in the text.  A bare x on an item deletes it instead, which is what
+    # this would read if the entry did nothing.
+    checks.check("Edit opens the row for editing, here and in the Manager",
+                 ("xI01" in "".join(panel(["j", alt("e"), "e", "x", ENTER])),
+                  "xInitial Section" in "".join(panel([F9, alt("e"), "e", "x",
+                                                       ENTER]))),
+                 (True, True))
+    # Find borrows the status line, and the two screens word the prompt
+    # differently, so each is checked against its own key rather than a literal.
+    checks.check("Find opens the same prompt the slash does",
+                 (bars([alt("e"), "f"])[1] == bars(["/"])[1],
+                  bars([F9, alt("e"), "f"])[1] == bars([F9, "/"])[1]),
+                 (True, True))
+    # Properties is the one that justifies the menu: the cursor picks the
+    # dialog, exactly as F6 does.
+    checks.check("Properties opens the dialog the cursor calls for",
+                 ("Item Properties" in "".join(panel(["j", alt("e"), "i"])),
+                  "Section Properties" in "".join(panel(["k", alt("e"), "i"])),
+                  "Category Properties" in "".join(panel([F9, alt("e"), "i"]))),
+                 (True, True, True))
+    # Note goes out to $EDITOR and comes back, so it is checked by what the
+    # editor left behind: the bullet turns into a note mark and the text shows
+    # up in the Item Properties dialog.
+    def noted_by_menu(keys):
+        target = path("note.bwx")
+        fixtures.sections(target, 2, 3)
+        script = os.path.join(os.path.dirname(target), "ed.sh")
+        with open(script, "w") as fh:
+            fh.write("#!/bin/sh\nprintf 'Rang twice.\\n' > \"$1\"\n")
+        os.chmod(script, 0o755)
+        os.environ["EDITOR"] = script
+        try:
+            return screen(app.run(target, keys, keep=True, save=False,
+                                  cols=100, delay=0.6))
+        finally:
+            os.environ.pop("EDITOR", None)
+
+    note_screen = noted_by_menu([alt("e"), "n", F6])
+    checks.check("Note hands the item to $EDITOR and takes the note back",
+                 ("\u266a I00" in note_screen, "Rang twice." in note_screen),
+                 (True, True))
+    checks.check("and the item carried no note before that",
+                 "\u266a I00" in "".join(panel([F6])), False)
+
+    # Properties left the Item menu when it came here; what is left there is
+    # Agenda's assignment model, which is still dimmed throughout.
+    checks.check("Item no longer names Properties",
+                 ("Properties" in "".join(panel([alt("i")])),
+                  "MakeAssign" in "".join(panel([alt("i")]))),
+                 (False, True))
+
     # ── Help > About beeswax ────────────────────────────────────────────────
     # The box says what beeswax is, where it lives and which version this is.
     # The version is the line a reader comes here to copy into a bug report, so
     # it is checked against the crate's own, not against a literal.
-    about = "".join(panel([alt("e"), ENTER]))
+    about = "".join(panel([alt("p"), ENTER]))
     checks.check("About beeswax says what it is and where it lives",
                  ("About beeswax" in about,
                   "https://waxandwane.org/beeswax/" in about,
@@ -2010,19 +2086,21 @@ def main():
     checks.check("and carries the version at the foot of the box",
                  ("Version " + VERSION) in about, True)
     checks.check("any key dismisses it",
-                 "About beeswax" in "".join(panel([alt("e"), ENTER, "z"])), False)
+                 "About beeswax" in "".join(panel([alt("p"), ENTER, "z"])), False)
     checks.check("the Category Manager reaches the same box",
-                 "About beeswax" in "".join(panel([F9, alt("e"), ENTER])), True)
+                 "About beeswax" in "".join(panel([F9, alt("p"), ENTER])), True)
     # Properties answers to its i wherever it appears on a bar, which is the
     # letter File > Properties... had to take and View > Properties now matches.
     checks.check("View > Properties answers to its i",
                  ("View Properties" in "".join(panel([alt("v"), "i"])),
                   "View Properties" in "".join(panel([alt("v"), "p"]))),
                  (True, False))
-    # Help is opened by its e because Alt+h adds a column, and open_menu_at is
+    # Help is opened by its p because Alt+h adds a column, and open_menu_at is
     # tried before the quick adds.  Naming it Help took the chord away and
     # nothing said so; a unit test in src/menu.rs holds the bars to it now, and
-    # this pair is the behaviour that test protects.
+    # this pair is the behaviour that test protects.  It held the e for two
+    # commits and gave it up to the Edit menu, p having come free when Print
+    # moved into File.
     checks.check("Alt+h still adds a column rather than opening Help",
                  ("Add Column Left" in "".join(panel([alt("h")])),
                   "About beeswax" in "".join(panel([alt("h")]))),
@@ -2032,7 +2110,7 @@ def main():
     # Ctrl+Arrow, which an F-key bar has no room to mention.
     cat_top, cat_status = bars([F9])
     checks.check("the Category Manager has its own menus and status",
-                 (cat_top.startswith(" File  Category  Return  Help"),
+                 (cat_top.startswith(" File  Edit  Category  Return  Help"),
                   "Category Manager" in cat_status,
                   "^\u2190Prm" in cat_status),
                  (True, True, True))

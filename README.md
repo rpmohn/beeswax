@@ -168,8 +168,8 @@ thing in a column on the right where there is one.
 
 | Screen | Menus |
 |---|---|
-| View screen, View Manager | File, Item, Category, View, Tools, Help |
-| Category Manager | File, Category, Return, Help |
+| View screen, View Manager | File, Edit, Item, Category, View, Tools, Help |
+| Category Manager | File, Edit, Category, Return, Help |
 
 | Key | Action |
 |-----|--------|
@@ -181,6 +181,15 @@ thing in a column on the right where there is one.
 | *letter* | Choose the entry in the open panel whose underlined letter it is |
 | Esc | Shut the nested panel, then the menu |
 
+`Edit` holds the generic editor verbs — Undo, Redo, Edit, Note, Find... and
+Propert**i**es... — and is the only panel besides File on which nothing is
+dimmed: every entry is a verb that already worked, and every entry names the key
+that does it. They are generic on purpose. What each one edits is whatever the
+cursor is on, which is why Properties lives here rather than under Item: F6 is
+the section, item or column dialog on the View screen and the category dialog in
+the Category Manager, and an Item menu could only have named one of those four
+honestly.
+
 `Help > About beeswax` says what beeswax is, where its website and repository
 are, and which version is running — the line to quote in a bug report. Any key
 closes it.
@@ -189,9 +198,10 @@ The underlined letter is usually the first one, but it does not have to be:
 File's last entry is E**x**it beeswax with the `x` underlined, as a File menu
 has spelled that since DOS, and `x` is what chooses it. `e` chooses nothing.
 Propert**i**es... answers to its `i` for the same reason: Print... has the P,
-as a File menu always gives it to Print. View's Properties takes the same `i`,
-so the letter means one thing wherever it appears. H**e**lp is opened by its
-`e`, because `h` adds a column — see below.
+as a File menu always gives it to Print. View's and Edit's Properties take the
+same `i`, so the letter means one thing wherever it appears. Hel**p** is opened
+by its `p`, because `h` adds a column — see below — and because `e` went to the
+Edit menu, which wants it far more; `p` came free when Print moved into File.
 
 Letters are mnemonics in a panel, not vi motions: `j` picks nothing unless an
 entry answers to it. Entries that are not implemented yet are dimmed, refuse

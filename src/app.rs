@@ -3156,6 +3156,37 @@ impl App {
             MenuAction::FileProperties          => { self.open_file_props(); }
             MenuAction::PrintFinal              => { self.print_open_final(); }
             MenuAction::Customize => { self.open_customize(); return; }
+            // The Edit menu.  Each of these is the same verb its key column
+            // names, asked of whatever the cursor is on; where the Category
+            // Manager has a verb of its own, this is where the two part.
+            MenuAction::Undo => self.undo(),
+            MenuAction::Redo => self.redo(),
+            MenuAction::Edit => match self.screen {
+                AppScreen::CatMgr => self.cat_begin_edit(),
+                _                 => self.begin_edit(),
+            },
+            // Already knows which screen it is on, and which of an item, a
+            // column cell or a category the note belongs to.
+            MenuAction::Note => self.open_note(),
+            MenuAction::Find => match self.screen {
+                AppScreen::CatMgr => self.cat_search_open(),
+                _                 => self.search_open(),
+            },
+            // What F6 does, and for the same reason: there is no one
+            // Properties dialog, there are four, and the cursor picks.
+            MenuAction::Properties => match self.screen {
+                AppScreen::CatMgr => self.cat_open_props(),
+                _ => {
+                    if self.col_cursor == 0 {
+                        match self.cursor {
+                            CursorPos::SectionHead(_) => self.sec_open_props(),
+                            CursorPos::Item { .. }    => self.item_open_props(),
+                        }
+                    } else {
+                        self.col_open_props();
+                    }
+                }
+            },
             MenuAction::Noop => {}
         }
         self.menu = MenuState::Closed;

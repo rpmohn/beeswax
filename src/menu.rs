@@ -19,6 +19,12 @@ pub enum MenuAction {
     FileProperties,
     Customize,
     PrintFinal,
+    Undo,
+    Redo,
+    Edit,
+    Note,
+    Find,
+    Properties,
 }
 
 pub struct SubSubItem {
@@ -99,13 +105,31 @@ static FILE_SUB: &[SubItem] = &[
     SubItem { label: "Print...",       description: "Print the current view to a file",        key: "Ctrl+P",   action: MenuAction::PrintFinal,     children: None },
     SubItem { label: "Propert&ies...", description: "View or change file properties",          key: "",         action: MenuAction::FileProperties, children: None },
     // Picked by the x of Exit rather than the E, which is how a File menu has
-    // spelled this since DOS.  Nothing else in the menu wants an E, so this is
-    // the convention speaking and not a collision.
+    // spelled this since DOS.  Nothing else in this panel wants an E, so the
+    // convention is speaking here and not a collision -- though the Edit menu
+    // on the bar above does want one, and has it.
     SubItem { label: "E&xit beeswax", description: "Leave beeswax, asking about unsaved work",  key: "Ctrl+Q",   action: MenuAction::Quit,           children: None },
 ];
 
+// The generic editor verbs, every one of which already works and already has a
+// key to put in the right-hand column.  They are generic on purpose: what each
+// one edits is whatever the cursor is on, which is why Properties lives here
+// and not under Item.  F6 is three dialogs -- section, item, column on the View
+// screen, category in the Category Manager -- and an Item menu could only
+// honestly name one of them.
+static EDIT_SUB: &[SubItem] = &[
+    SubItem { label: "Undo",           description: "Undo the last change",                    key: "Ctrl+Z",  action: MenuAction::Undo,       children: None },
+    SubItem { label: "Redo",           description: "Redo the change just undone",             key: "Ctrl+R",  action: MenuAction::Redo,       children: None },
+    SubItem { label: "Edit",           description: "Edit whatever the cursor is on",          key: "F2",      action: MenuAction::Edit,       children: None },
+    SubItem { label: "Note",           description: "Open the note for this item in $EDITOR",  key: "F5",      action: MenuAction::Note,       children: None },
+    SubItem { label: "Find...",        description: "Search forward for matching text",        key: "/",       action: MenuAction::Find,       children: None },
+    SubItem { label: "Propert&ies...", description: "View or change properties of this row",   key: "F6",      action: MenuAction::Properties, children: None },
+];
+
+// Properties used to head this list.  It went to the Edit menu, where the key
+// behind it already lived; what is left here is Agenda's assignment model,
+// which is beeswax's own subject rather than any editor's.
 static ITEM_SUB: &[SubItem] = &[
-    SubItem { label: "Properties",  description: "View or change item properties",          key: "",         action: MenuAction::Noop, children: None },
     SubItem { label: "MakeAssign",  description: "Assign current item to a category",       key: "",         action: MenuAction::Noop, children: None },
     SubItem { label: "Discard",     description: "Discard the current item",                key: "",         action: MenuAction::Noop, children: None },
     SubItem { label: "Undisc",      description: "Undiscard a previously discarded item",   key: "",         action: MenuAction::Noop, children: None },
@@ -151,21 +175,26 @@ static UTILITIES_SUB: &[SubItem] = &[
     SubItem { label: "Launch",      description: "Launch another program",                  key: "",         action: MenuAction::Noop, children: None },
 ];
 
-// Opened by Alt+e, not Alt+h.  The four quick adds have h, j, k and l, and
+// Opened by Alt+p, not Alt+h.  The four quick adds have h, j, k and l, and
 // `open_menu_at` is tried before them, so a menu picked by one of those letters
 // would take the chord and the add would stop happening with nothing to say so.
 // Naming this menu Help did exactly that until the test below was written.
+//
+// It held the e for two commits.  The Edit menu wants that letter far more --
+// nobody drives a Help menu from the keyboard -- and p came free when Print
+// moved into File, so Help has it now.
 static HELP_SUB: &[SubItem] = &[
     SubItem { label: "About beeswax", description: "What beeswax is, where it lives, and which version this is", key: "", action: MenuAction::About, children: None },
 ];
 
 pub static VIEW_MENU: &[TopItem] = &[
     TopItem { label: "File",        sub: FILE_SUB },
+    TopItem { label: "Edit",        sub: EDIT_SUB },
     TopItem { label: "Item",        sub: ITEM_SUB },
     TopItem { label: "Category",    sub: CATEGORY_SUB },
     TopItem { label: "View",        sub: VIEW_SUB },
     TopItem { label: "Tools",       sub: UTILITIES_SUB },
-    TopItem { label: "H&elp",       sub: HELP_SUB },
+    TopItem { label: "Hel&p",       sub: HELP_SUB },
 ];
 
 // ── Category Manager screen sub-menus ─────────────────────────────────────────
@@ -186,9 +215,10 @@ static RETURN_SUB: &[SubItem] = &[
 // which to say so now that there is no Quit menu.
 pub static CATMGR_MENU: &[TopItem] = &[
     TopItem { label: "File",        sub: FILE_SUB },
+    TopItem { label: "Edit",        sub: EDIT_SUB },
     TopItem { label: "Category",    sub: CATMGR_CAT_SUB },
     TopItem { label: "Return",      sub: RETURN_SUB },
-    TopItem { label: "H&elp",       sub: HELP_SUB },
+    TopItem { label: "Hel&p",       sub: HELP_SUB },
 ];
 
 #[cfg(test)]

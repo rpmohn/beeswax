@@ -41,7 +41,7 @@
 {\footnotesize\textbf{The complete inventory}, derived mechanically rather than by reading ---
 nothing outside this set is bound anywhere:\\[2pt]
 \textbf{Ctrl} \key{a b e f h j k l p q r s u y z} (and the uppercase twins \key{A B E F K P U Y}), \key{Home End \textleftarrow\ \textrightarrow\ \textuparrow\ \textdownarrow\ PgUp PgDn}\\
-\textbf{Alt} \key{c e f i r t v} --- the menu names, either case --- and \key{h j k l}, \key{\textleftarrow\ \textrightarrow\ \textuparrow\ \textdownarrow}\\
+\textbf{Alt} \key{c e f i p r t v} --- the menu names, either case --- and \key{h j k l}, \key{\textleftarrow\ \textrightarrow\ \textuparrow\ \textdownarrow}\\
 \textbf{Shift} \key{Home End Enter Tab Delete}\\[2pt]
 Quit moved from \key{Alt+q} to \key{Ctrl+q} in 30ae904, and \key{Alt+s} and
 \key{Alt+F4} went the same way; the menu bar then gave Alt a set of global keys
@@ -52,7 +52,8 @@ Three of those letters have since gone back to being bound to nothing:
 beeswax does not do and nothing else; and \key{Alt+u} when Utilities was
 renamed Tools, which moved that menu to \key{Alt+t}.  \key{Alt+p} went the same
 way when Print followed Quit into File as \textit{Print...}, which is where
-\key{Ctrl+P} came from.}
+\key{Ctrl+P} came from --- and came back at once, the Help menu taking the free
+letter so the Edit menu could have the \key{e}.}
 
 \sect{Ctrl+ --- six dispatch sites, five jobs}
 
@@ -60,7 +61,7 @@ way when Print followed Quit into File as \textit{Print...}, which is where
 \hline
 \textbf{Job} & \textbf{Keys} & \textbf{Where}\\\hline\hline
 Emacs line editing & \key{Ctrl+U/K/Y/A/E}, \key{Ctrl+\textleftarrow/\textrightarrow} word-wise & Any live text field. One editor, \texttt{line\_edit}, reached through \texttt{edit\_text\_field} by all thirteen single-line fields. Item text is the exception: it wraps, so \texttt{handle\_view\_input} keeps its own \key{Home/End/Ctrl+A/Ctrl+E}\\\hline
-Screen verbs & \key{Ctrl+Z} undo, \key{Ctrl+Y}/\key{Ctrl+R} redo, \key{Ctrl+PgUp/PgDn} cycle view --- \textbf{plus the File menu's \key{Ctrl+S} save, \key{Ctrl+Q} quit and \key{Ctrl+P} print} & \texttt{handle\_event}, in three places along the chain rather than one --- see Precedence\\\hline
+Screen verbs & \key{Ctrl+Z} undo, \key{Ctrl+Y}/\key{Ctrl+R} redo, \key{Ctrl+PgUp/PgDn} cycle view --- \textbf{plus the File menu's \key{Ctrl+S} save, \key{Ctrl+Q} quit and \key{Ctrl+P} print}. The Edit menu names \key{Ctrl+Z} and \key{Ctrl+R} in its own right-hand column and calls the same two methods & \texttt{handle\_event}, in three places along the chain rather than one --- see Precedence\\\hline
 Structural move & \key{Ctrl+h/l} move column; \key{Ctrl+h/l} promote/demote; \key{Ctrl+k/j} reorder & View, CatMgr, View Manager, View Properties Sections\\\hline
 Paging & \key{Ctrl+f/b} & The View screen and every scrolling list. One \texttt{ListNav} field with \key{PgDn/PgUp} since 307eef8, and one measured window --- they were separate code until then and had drifted ten rows apart. The window is counted in screen rows since 55ac78c, not in the places the cursor can stop\\\hline
 Calendar steps & \key{Ctrl+h/l} a month, \key{Ctrl+k/j} a year, arrows as twins & \texttt{cal\_step\_for}\\\hline
@@ -120,8 +121,8 @@ them unable to refuse: 445b8d2 has the two bugs that came of it.
 
 Alt had one job and four keys until 90ae567 moved the menu bar to the top of the
 screen and gave the menus their chords. The two jobs do not argue today, because
-\textbf{no menu is opened by h, j, k or l} on either bar --- File, Item,
-Category, View, Tools, Help on the View screen and the View Manager; File,
+\textbf{no menu is opened by h, j, k or l} on either bar --- File, Edit, Item,
+Category, View, Tools, Help on the View screen and the View Manager; File, Edit,
 Category, Return, Help in the Category Manager. The letter is tried against the
 menu names first and the quick adds have what is left, so Alt plus a
 \textit{direction} is always an add and Alt plus any other letter is always a
@@ -129,11 +130,14 @@ menu.
 
 That held by luck until a Help menu was added and took \key{Alt+h} from the
 left-hand column add: \texttt{open\_menu\_at} is tried first, the add simply
-stopped happening, and nothing on the screen or in the build said so. Help is
-opened by the \key{e} of \key{H}\underline{\key{e}}\key{lp} now, and a \textbf{second
+stopped happening, and nothing on the screen or in the build said so. Help was
+moved to the \key{e} of \key{H}\underline{\key{e}}\key{lp}, and a \textbf{second
 unit test} in \texttt{src/menu.rs} holds every bar to leaving the four
 directions alone --- the assertion F5 asked for, written the day the finding
-came true.
+came true. Help has since moved again, to the \key{p} of
+\key{Hel}\underline{\key{p}}, because the Edit menu wanted the \key{e} and uses
+it far more often than any Help menu is driven from a keyboard; \key{Alt+p} was
+free, Print having moved into File.
 
 \textbf{No Alt+F-key is bound anywhere in the app}, and \textbf{every modifier is
 documented} --- Ctrl was the last one doing undisclosed work until 15d9661 put
