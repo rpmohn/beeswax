@@ -190,6 +190,19 @@ the section, item or column dialog on the View screen and the category dialog in
 the Category Manager, and an Item menu could only have named one of those four
 honestly.
 
+Because the Edit menu names them, the F-key bar at the bottom no longer does:
+F2, F5 and F6 are blank cells on all three screens that carry a menu bar. The
+keys are bound exactly as they were — the labels went, not the bindings — and
+every dialog's bar keeps its Edit and Props, since no menu bar sits over a
+dialog and the bottom bar is the only thing naming those keys there.
+
+On the **View Manager** the menu's entries are that screen's own: Edit renames
+the selected view and Properties opens its properties dialog, which is what F2
+and F6 do there. Undo, Redo, Note and Find are dimmed on that screen — the popup
+swallows Ctrl+Z and Ctrl+R (undo is on bare `u` in the list), and a view has
+neither a note nor a search — so the panel opens on Edit and those four refuse
+their letters, rather than quietly doing the wrong thing.
+
 `Help > About beeswax` says what beeswax is, where its website and repository
 are, and which version is running — the line to quote in a bug report. Any key
 closes it.
@@ -446,8 +459,9 @@ is on the menu now, and does all four.
 
 ### View Manager (F8)
 
-Lists all views. Enter switches to the selected view, F2 renames inline, F4
-deletes with confirmation, F6 opens the view properties dialog. Insert or
+Lists all views. Enter switches to the selected view, F2 or Edit › Edit renames
+inline, F4 deletes with confirmation, F6 or Edit › Properties opens the view
+properties dialog. Insert or
 `o` adds a view, and Ctrl+j / Ctrl+k (or Ctrl+↓ / Ctrl+↑) reorder the list.
 
 In View Properties, Ctrl+j / Ctrl+k (or Ctrl+↓ / Ctrl+↑) reorder the Sections

@@ -22,12 +22,24 @@ pub struct FKeyLabels {
     pub normal: [&'static str; 10],
 }
 
+/// F2, F5 and F6 are blank here, and bound as they always were.
+///
+/// The Edit menu names all three -- Edit F2, Note F5, Properties F6 -- on the
+/// bar along the top, which is on the screen at all times and says what each
+/// one does in words rather than in six characters.  Two places naming one key
+/// is two places to keep in step, and the bottom bar is the one that cannot
+/// explain itself.  The keys are untouched: nothing here binds anything.
+///
+/// Only the screens that carry a menu bar are thinned this way -- these two
+/// and the View Manager below.  Every dialog table keeps its Edit and Props,
+/// because a dialog has no menu bar over it: the bottom bar is the only thing
+/// naming those keys there.
 pub static VIEW_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Edit", "Choices", "Done", "Note", "Props", "Mark", "Vw Mgr", "Cat Mgr", ""],
+    normal: ["Help", "", "Choices", "Done", "", "", "Mark", "Vw Mgr", "Cat Mgr", ""],
 };
 
 pub static CATMGR_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Edit", "",  "",  "Note", "Props", "", "", "To View", ""],
+    normal: ["Help", "", "",  "",  "", "", "", "", "To View", ""],
 };
 
 /// Move mode ends with ENTER or ESC; F10 confirmed it too until F10 stopped
@@ -103,8 +115,12 @@ pub static CUSTOMIZE_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "Choices", "", "", "", "", "", "", ""],
 };
 
+/// F2 and F6 are blank for the same reason as the two screens above, once the
+/// Edit menu's entries learned this screen's own verbs rather than falling
+/// through to the View screen's.  F4 stays: Delete has no menu entry anywhere,
+/// View ▸ Discard being one of the names beeswax does not answer to yet.
 pub static VIEWMGR_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Edit", "", "Delete", "", "Props", "", "To View", "Cat Mgr", ""],
+    normal: ["Help", "", "", "Delete", "", "", "", "To View", "Cat Mgr", ""],
 };
 
 pub static VIEW_PROPS_FKEYS: FKeyLabels = FKeyLabels {

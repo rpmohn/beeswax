@@ -2066,12 +2066,77 @@ def main():
     checks.check("and the item carried no note before that",
                  "\u266a I00" in "".join(panel([F6])), False)
 
+    # The View Manager is a popup over the View screen and wears the View
+    # screen's bar, so this menu opens from it.  Only two of the six verbs hold
+    # there, and they are this screen's own: F2 renames a view, F6 opens its
+    # properties.  Both used to fall through to the View screen underneath --
+    # Properties drew the Item Properties dialog on top of the still-open popup.
+    checks.check("Edit does the View Manager's own verbs, not the View screen's",
+                 ("xInitial View" in "".join(panel([F8, alt("e"), "e", "x",
+                                                    ENTER])),
+                  "View Properties" in "".join(panel([F8, alt("e"), "i"])),
+                  "Item Properties" in "".join(panel([F8, alt("e"), "i"]))),
+                 (True, True, False))
+    # The other four are dimmed rather than quietly inert: the popup swallows
+    # Ctrl+Z and Ctrl+R, and a view has neither a note nor a search.  So the
+    # panel opens on Edit, DOWN goes straight to Properties, and the three
+    # letters are refused.
+    checks.check("and the four that do not hold there are dimmed",
+                 (bars([F8, alt("e")])[1], bars([F8, alt("e"), DOWN])[1]),
+                 (" Edit whatever the cursor is on",
+                  " View or change properties of this row"))
+    checks.check("so u, n and f choose nothing on that screen",
+                 [is_open(panel([F8, alt("e"), ch])) for ch in "unf"],
+                 [True, True, True])
+    # Non-vacuous: the same letters do choose on the View screen.  Note is left
+    # out of this pair only because choosing it launches $EDITOR; the round trip
+    # through it is checked on its own below.
+    checks.check("while the same letters choose on the View screen",
+                 [is_open(panel([alt("e"), ch])) for ch in "uf"],
+                 [False, False])
+
     # Properties left the Item menu when it came here; what is left there is
     # Agenda's assignment model, which is still dimmed throughout.
     checks.check("Item no longer names Properties",
                  ("Properties" in "".join(panel([alt("i")])),
                   "MakeAssign" in "".join(panel([alt("i")]))),
                  (False, True))
+
+    # ── What the F-key bar stopped naming ───────────────────────────────────
+    # F2, F5 and F6 came off the bottom bar of the two screens that carry a menu
+    # bar, the Edit menu naming all three in words above.  The keys are bound as
+    # they were; it is the labels that went, so each check here is a pair -- the
+    # label gone, the key still working.
+    def fkeys(keys, name="fkeys.bwx"):
+        """The F-key bar's label row, squeezed to single spaces."""
+        target = path(name)
+        fixtures.sections(target, 2, 3)
+        rows = screen(app.run(target, keys, keep=True, save=False,
+                              cols=100)).split("\n")
+        return " ".join(rows[-2].split())
+
+    view_bar, cat_bar = fkeys([]), fkeys([F9])
+    checks.check("the View screen's bar no longer names Edit, Note or Props",
+                 ("Edit" in view_bar, "Note" in view_bar, "Props" in view_bar),
+                 (False, False, False))
+    checks.check("and still names the verbs the menus do not reach",
+                 view_bar, "Help | | Choices | Done | | | Mark | Vw Mgr | Cat Mgr |")
+    checks.check("the Category Manager's bar is down to Help and To View",
+                 cat_bar, "Help | | | | | | | | To View |")
+    # Non-vacuous: all three keys still do their job, which is the half of this
+    # change that is easy to break by reaching for the bindings instead.
+    checks.check("F2, F5 and F6 are bound exactly as they were",
+                 ("xI01" in "".join(panel(["j", F2, "x", ENTER])),
+                  "\u266a I00" in noted_by_menu([F5, F6]),
+                  "Item Properties" in "".join(panel(["j", F6]))),
+                 (True, True, True))
+    checks.check("the View Manager's bar keeps only what no menu names",
+                 fkeys([F8]), "Help | | | Delete | | | | To View | Cat Mgr |")
+    # The dialogs keep theirs: no menu bar sits over a dialog, so the bottom bar
+    # is the only thing there that names F2 and F6 at all.
+    checks.check("a dialog's own bar still names Edit and Props",
+                 ("Edit" in fkeys([F6]), "Props" in fkeys([F6])),
+                 (True, True))
 
     # ── Help > About beeswax ────────────────────────────────────────────────
     # The box says what beeswax is, where it lives and which version this is.

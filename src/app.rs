@@ -3162,21 +3162,30 @@ impl App {
             MenuAction::Undo => self.undo(),
             MenuAction::Redo => self.redo(),
             MenuAction::Edit => match self.screen {
-                AppScreen::CatMgr => self.cat_begin_edit(),
-                _                 => self.begin_edit(),
+                AppScreen::CatMgr  => self.cat_begin_edit(),
+                AppScreen::ViewMgr => self.vmgr_begin_rename(),
+                AppScreen::View    => self.begin_edit(),
             },
-            // Already knows which screen it is on, and which of an item, a
-            // column cell or a category the note belongs to.
-            MenuAction::Note => self.open_note(),
+            // Already knows which screen it is on, and which of an item or a
+            // category the note belongs to.  Dimmed on the View Manager, a view
+            // having no note; again the arm is the second lock.
+            MenuAction::Note => match self.screen {
+                AppScreen::ViewMgr => {}
+                _                  => self.open_note(),
+            },
+            // Dimmed on the View Manager, which has no search; the arm is the
+            // second lock rather than the first, and says so where it is read.
             MenuAction::Find => match self.screen {
-                AppScreen::CatMgr => self.cat_search_open(),
-                _                 => self.search_open(),
+                AppScreen::CatMgr  => self.cat_search_open(),
+                AppScreen::ViewMgr => {}
+                AppScreen::View    => self.search_open(),
             },
             // What F6 does, and for the same reason: there is no one
             // Properties dialog, there are four, and the cursor picks.
             MenuAction::Properties => match self.screen {
-                AppScreen::CatMgr => self.cat_open_props(),
-                _ => {
+                AppScreen::CatMgr  => self.cat_open_props(),
+                AppScreen::ViewMgr => self.vmgr_begin_props(),
+                AppScreen::View => {
                     if self.col_cursor == 0 {
                         match self.cursor {
                             CursorPos::SectionHead(_) => self.sec_open_props(),
@@ -3197,7 +3206,23 @@ impl App {
     /// An entry with no action and no children is a name for something beeswax
     /// does not do yet.  It is still drawn, dimmed, because the menus are also
     /// a map of what Agenda had; it is simply not somewhere the cursor stops.
-    fn sub_enabled(item: &crate::menu::SubItem) -> bool {
+    ///
+    /// Some entries mean something on one screen and nothing on another, which
+    /// is why this takes `&self`.  The View Manager is a popup over the View
+    /// screen and wears the View screen's bar, so the Edit menu opens from it;
+    /// only two of its six verbs hold there, F2 renaming a view and F6 opening
+    /// its properties.  The other four are dimmed rather than left quietly
+    /// inert.  Undo and Redo because the popup swallows `Ctrl+Z` and `Ctrl+R`
+    /// -- undo is on bare `u` on this screen, so the right-hand column would be
+    /// naming a key that does nothing here -- and Note and Find because a view
+    /// has no note and the list has no search.
+    fn sub_enabled(&self, item: &crate::menu::SubItem) -> bool {
+        if self.screen == AppScreen::ViewMgr
+            && matches!(item.action, MenuAction::Undo | MenuAction::Redo
+                                   | MenuAction::Note | MenuAction::Find)
+        {
+            return false;
+        }
         item.children.is_some() || item.action != MenuAction::Noop
     }
 
@@ -3208,7 +3233,7 @@ impl App {
         match self.menu {
             MenuState::Closed => Vec::new(),
             MenuState::Sub { top, .. } =>
-                items[top].sub.iter().map(Self::sub_enabled).collect(),
+                items[top].sub.iter().map(|s| self.sub_enabled(s)).collect(),
             MenuState::SubSub { top, sub, .. } =>
                 items[top].sub[sub].children.unwrap_or(&[]).iter()
                     .map(|c| c.action != MenuAction::Noop).collect(),
@@ -3308,7 +3333,7 @@ impl App {
                 let item = &self.current_menu_items()[top].sub[cursor];
                 if item.children.is_some() {
                     self.menu = MenuState::SubSub { top, sub: cursor, cursor: 0 };
-                } else if Self::sub_enabled(item) {
+                } else if self.sub_enabled(item) {
                     let action = item.action;
                     self.apply_menu_action(action);
                 }
@@ -3349,7 +3374,7 @@ impl App {
             MenuState::Sub { top, .. } => {
                 let items = self.current_menu_items();
                 let pos = items[top].sub.iter()
-                    .position(|s| starts(s.label) && Self::sub_enabled(s));
+                    .position(|s| starts(s.label) && self.sub_enabled(s));
                 if let Some(i) = pos {
                     let item = &items[top].sub[i];
                     if item.children.is_some() {
