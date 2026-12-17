@@ -1927,12 +1927,14 @@ def main():
     checks.check("and LEFT moves to the one before, wrapping off the left end",
                  "About beeswax" in "".join(panel([alt("f"), LEFT])), True)
 
-    # An entry that does nothing cannot be chosen, by ENTER or by its letter:
-    # every entry of Item is one of those, so the panel stays where it is.
+    # An entry that does nothing cannot be chosen, by ENTER or by its letter, so
+    # the panel stays where it is.  The View screen's Category menu is the
+    # example: Properties, Add and Discard, Agenda's assignment commands, three
+    # Noops end to end.  Item used to be the example and is half live now.
     checks.check("a dimmed entry cannot be chosen",
-                 "MakeAssign" in "".join(panel([alt("i"), ENTER])), True)
+                 "Add" in "".join(panel([alt("c"), ENTER])), True)
     checks.check("nor answers to its letter",
-                 "MakeAssign" in "".join(panel([alt("i"), "m"])), True)
+                 "Add" in "".join(panel([alt("c"), "a"])), True)
     # Category Manager > Category is Properties, Add, Discard, Move, and Move is
     # the only one of the four that does anything.
     checks.check("a menu opens on the first entry that can be chosen",
@@ -2164,12 +2166,54 @@ def main():
                   "Delete View?" in views_screen([F8, alt("e"), "d"])),
                  (False, True, True, True))
 
-    # Properties left the Item menu when it came here; what is left there is
-    # Agenda's assignment model, which is still dimmed throughout.
+    # ── The Item menu ───────────────────────────────────────────────────────
+    # Properties left this menu when the Edit menu took it.  Three of what is
+    # left are verbs that have worked all along behind keys nothing advertised
+    # -- F3, X and x -- and the other three are names for things beeswax does
+    # not do yet, which stay dimmed.
+    item_panel = panel([alt("i")])
     checks.check("Item no longer names Properties",
-                 ("Properties" in "".join(panel([alt("i")])),
-                  "MakeAssign" in "".join(panel([alt("i")]))),
+                 ("Properties" in "".join(item_panel),
+                  "MakeAssign" in "".join(item_panel)),
                  (False, True))
+    checks.check("Item names its three live verbs and the keys behind them",
+                 [panel_row(item_panel, label) for label in
+                  ("MakeAssign", "Discard", "Undisc", "BrkAssign",
+                   "Reposition", "Alarm")],
+                 ["MakeAssign F3", "Discard X", "Undisc", "BrkAssign x",
+                  "Reposition", "Alarm"])
+
+    # Each entry against the key its column claims, both ways round, so that the
+    # two have to agree rather than merely both exist.
+    checks.check("MakeAssign opens the profile F3 opens",
+                 ("Assignment Profile" in "".join(panel(["j", alt("i"), "m"])),
+                  "Assignment Profile" in "".join(panel(["j", F3]))),
+                 (True, True))
+    checks.check("Discard asks what X asks",
+                 ["Discard this item completely?" in "".join(panel(keys))
+                  for keys in (["j", alt("i"), "d"], ["j", "X"])],
+                 [True, True])
+    # BrkAssign and Edit > Delete are deliberately the same dialog on an item.
+    # Agenda split them the same way and beeswax already matched it: DEL broke
+    # the assignment to the section head, ALT-F4 discarded the item from the
+    # file.  x removes from this section, X from everywhere.
+    checks.check("BrkAssign asks what x asks, and what Edit > Delete asks",
+                 ["Remove this item from the section?" in "".join(panel(keys))
+                  for keys in (["j", alt("i"), "b"], ["j", "x"],
+                               ["j", alt("e"), "d"])],
+                 [True, True, True])
+    # All three want what their keys want: the cursor on an item, in the item
+    # column, their verbs all returning early otherwise.  Read by the panel's
+    # own MakeAssign, which no other panel carries, so a letter that chose
+    # nothing leaves it on screen.  The View Manager is in here because it wears
+    # the View screen's bar, so this menu opens over it as well, where none of
+    # the three mean anything.  The item is the control.
+    checks.check("and all three are dimmed anywhere but on an item",
+                 [["MakeAssign" in "".join(panel(keys + [alt("i"), ch]))
+                   for ch in "mdb"]
+                  for keys in (["k"], [alt("l"), ENTER, "k", "l"],
+                               [alt("l"), ENTER, "l"], [F8], ["j"])],
+                 [[True] * 3, [True] * 3, [True] * 3, [True] * 3, [False] * 3])
 
     # ── What the F-key bar stopped naming ───────────────────────────────────
     # F2, F5 and F6 came off the bottom bar of the two screens that carry a menu

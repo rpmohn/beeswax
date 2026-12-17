@@ -140,11 +140,11 @@ the modifier. `k` and ↑ always move up.
 | O | New item above the cursor |
 | x or Delete | Main column — remove item from the section's category (on a section head: remove the section). Data column — clear the item's value for that column (on the column head: remove the column) |
 | Edit › Duplicate | Copy the item, placing the copy just below it |
-| X or Shift+Delete | Discard item from all categories permanently |
+| X or Shift+Delete or Item › Discard | Discard item from all categories permanently |
 | s / S | Sort this section now / every section |
 | u or Ctrl+Z | Undo |
 | Ctrl+R or Ctrl+Y | Redo |
-| F3 | Assign categories (main column) / pick value (data column) |
+| F3 or Item › MakeAssign (main column only) | Assign categories (main column) / pick value (data column) |
 | F4 | Mark item done |
 | F5 | Open note in `$EDITOR` |
 | F6 | Item / section / column properties |
@@ -210,6 +210,21 @@ category at all — its one category ALT-F9 was Copy Conditions/Actions, which
 writes a definition into a category that already exists rather than making a
 node — so there is no shape to borrow, and what a beeswax category copy should
 be is still open.
+
+`Item` is Agenda's assignment model, and three of its six entries are verbs
+beeswax has had all along behind keys nothing on screen advertised.
+**MakeAssign** opens the Assignment Profile, the toggle list F3 opens on an
+item. **Discard** asks before dropping the item from the file entirely, which
+is `X`. **BrkAssign** breaks the item's assignment to the section head so it
+leaves this section, which is `x` — and so is Edit › Delete on an item, the two
+entries being deliberately one dialog. Agenda split those two the same way and
+beeswax already matched it: `DEL` broke the assignment, `ALT-F4` discarded from
+the file. All three are dimmed unless the cursor is on an item in the main
+column, which is what their keys require too, the View Manager included since
+it wears this bar. Undisc, Reposition and Alarm stay dimmed: the first wants a
+trash the file format has no room for yet, and undo already recovers a discard
+within a session; the second has no verb yet; and alarms would need something
+to ring them while beeswax is not running.
 
 Because the Edit menu names them, the F-key bar at the bottom no longer does:
 F2, F5 and F6 are blank cells on all three screens that carry a menu bar. The

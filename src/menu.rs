@@ -27,6 +27,9 @@ pub enum MenuAction {
     Properties,
     Delete,
     Duplicate,
+    MakeAssign,
+    Discard,
+    BrkAssign,
 }
 
 pub struct SubSubItem {
@@ -136,10 +139,10 @@ static EDIT_SUB: &[SubItem] = &[
 // behind it already lived; what is left here is Agenda's assignment model,
 // which is beeswax's own subject rather than any editor's.
 static ITEM_SUB: &[SubItem] = &[
-    SubItem { label: "MakeAssign",  description: "Assign current item to a category",       key: "",         action: MenuAction::Noop, children: None },
-    SubItem { label: "Discard",     description: "Discard the current item",                key: "",         action: MenuAction::Noop, children: None },
+    SubItem { label: "MakeAssign",  description: "Assign this item to a category",          key: "F3",       action: MenuAction::MakeAssign, children: None },
+    SubItem { label: "Discard",     description: "Discard the item from the file entirely",  key: "X",        action: MenuAction::Discard,    children: None },
     SubItem { label: "Undisc",      description: "Undiscard a previously discarded item",   key: "",         action: MenuAction::Noop, children: None },
-    SubItem { label: "BrkAssign",   description: "Break a category assignment",             key: "",         action: MenuAction::Noop, children: None },
+    SubItem { label: "BrkAssign",   description: "Drop the item from this section, as Edit > Delete does", key: "x", action: MenuAction::BrkAssign, children: None },
     SubItem { label: "Reposition",  description: "Reposition item within a section",        key: "",         action: MenuAction::Noop, children: None },
     SubItem { label: "Alarm",       description: "Set or edit an alarm for this item",      key: "",         action: MenuAction::Noop, children: None },
 ];

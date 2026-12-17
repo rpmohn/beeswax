@@ -3182,6 +3182,15 @@ impl App {
                 AppScreen::CatMgr  => {}
                 AppScreen::View    => self.item_duplicate(),
             },
+            // Three verbs that were written long before they had a name on
+            // screen, each reachable only by a key nothing advertised: F3,
+            // Shift+Del and Del.  Agenda's own split, which beeswax already
+            // matched -- DEL broke the assignment to the section head, ALT-F4
+            // discarded the item from the file -- so BrkAssign and Edit's
+            // Delete are deliberately the same dialog on an item.
+            MenuAction::MakeAssign => self.assign_open(),
+            MenuAction::Discard    => self.item_open_confirm_discard(),
+            MenuAction::BrkAssign  => self.item_open_confirm_delete(),
             MenuAction::Note => match self.screen {
                 AppScreen::ViewMgr => {}
                 _                  => self.open_note(),
@@ -3230,20 +3239,34 @@ impl App {
     /// naming a key that does nothing here -- and Note and Find because a view
     /// has no note and the list has no search.
     fn sub_enabled(&self, item: &crate::menu::SubItem) -> bool {
-        // Duplicate is the one entry that reads the cursor and not just the
-        // screen, which it can because the cursor cannot move while a panel is
-        // open.  An item and a view have a plain copy; a second section backed
-        // by one category does not.  Nor, for now, does a category: Agenda had
-        // no category copy at all, its one category ALT-F9 being Copy
+        // Some entries read the cursor and not just the screen, which they can
+        // because the cursor cannot move while a panel is open.
+        //
+        // The Item menu's live verbs want what their keys want: the cursor on
+        // an item, in the item column.  F3, Shift+Del and Del all return early
+        // otherwise, so without this they would be entries that can be chosen
+        // and then do nothing.  The screen test is not redundant -- the View
+        // Manager is a popup wearing the View screen's bar, so the Item menu
+        // opens over it as well, and none of these mean anything to a view.
+        let on_an_item = self.screen == AppScreen::View
+            && self.col_cursor == 0
+            && matches!(self.cursor, CursorPos::Item { .. });
+        if matches!(item.action, MenuAction::MakeAssign | MenuAction::Discard
+                               | MenuAction::BrkAssign)
+        {
+            return on_an_item;
+        }
+        // An item and a view have a plain copy; a second section backed by one
+        // category does not.  Nor, for now, does a category: Agenda had no
+        // category copy at all, its one category ALT-F9 being Copy
         // Conditions/Actions, which writes a definition into a category that
-        // already exists.  Dimmed here until beeswax decides what its own
+        // already exists.  Dimmed there until beeswax decides what its own
         // category copy should be.
         if item.action == MenuAction::Duplicate {
             return match self.screen {
                 AppScreen::ViewMgr => true,
                 AppScreen::CatMgr  => false,
-                AppScreen::View    => self.col_cursor == 0
-                                      && matches!(self.cursor, CursorPos::Item { .. }),
+                AppScreen::View    => on_an_item,
             };
         }
         if self.screen == AppScreen::ViewMgr
