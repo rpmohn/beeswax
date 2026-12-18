@@ -140,6 +140,8 @@ the modifier. `k` and ↑ always move up.
 | O | New item above the cursor |
 | x or Delete | Main column — remove item from the section's category (on a section head: remove the section). Data column — clear the item's value for that column (on the column head: remove the column) |
 | Edit › Duplicate | Copy the item, placing the copy just below it |
+| Item › Reposition | Walk the item up or down its section (`j`/`k` or ↑/↓; Enter keeps it, Esc puts it back) |
+| Ctrl+k / Ctrl+j or Ctrl+↑ / Ctrl+↓ | Move the item up / down one row in its section (main column only) |
 | X or Shift+Delete or Item › Discard | Discard item from all categories permanently |
 | s / S | Sort this section now / every section |
 | u or Ctrl+Z | Undo |
@@ -221,10 +223,41 @@ entries being deliberately one dialog. Agenda split those two the same way and
 beeswax already matched it: `DEL` broke the assignment, `ALT-F4` discarded from
 the file. All three are dimmed unless the cursor is on an item in the main
 column, which is what their keys require too, the View Manager included since
-it wears this bar. Undisc, Reposition and Alarm stay dimmed: the first wants a
-trash the file format has no room for yet, and undo already recovers a discard
-within a session; the second has no verb yet; and alarms would need something
-to ring them while beeswax is not running.
+it wears this bar. Undisc and Alarm stay dimmed: the first wants a trash the
+file format has no room for yet, and undo already recovers a discard within a
+session, while alarms would need something to ring them when beeswax is not
+running.
+
+**Reposition** puts the item in flight. Its row takes an ↕ for a bullet, the
+F-key bar goes blank, and the status line names the keys: `j`/`k` or ↑/↓ walk
+the item up and down its own section, Enter keeps it where the walk left it,
+Esc puts it back where it started. There is no left or right — an item has no
+level to change, which is the one way this differs from the Category Manager's
+move mode.
+
+The whole walk is one edit. Nothing reaches the undo stack while the item is in
+flight, which is what lets Esc abandon the walk: there is nothing to take back,
+only an item to walk home. Enter commits it as a single undo step however many
+rows it covered, and a walk that wandered off and came home again is no edit at
+all. Ctrl+S mid-walk commits it first, the way it commits a half-typed item, so
+what lands on disk is what the screen shows.
+
+**Ctrl+k**/**Ctrl+j**, and **Ctrl+↑**/**Ctrl+↓**, are the same move without the
+mode: one row per press, one undo step per press. They are the pair the Category
+Manager and the View Manager already use to reorder whatever is under the cursor
+— items were the one reorderable thing in the app without it. Both want the
+cursor on an item in the main column, exactly as Reposition does, and a press
+with nowhere to go is not an undo step. Ctrl+↑ and Ctrl+↓ used to fall through
+to the bare arrows and move the cursor a row; they move the item now.
+
+Order is the file's, not the view's: an item showing in two sections sits in one
+place in the file, so repositioning it against another item it shares a section
+with reorders both sections. Sorting does not undo the work, because the sort is
+stable — a section sorted on a date category gathers the items with no such date
+into a block at one end, and arranging that block by hand is the only ordering
+it will ever have. Two items the sort key *can* tell apart are a different
+matter: the next sort will put those back, which is what sorting is for.
+Reposition is dimmed on anything but an item, and on a section showing only one.
 
 Because the Edit menu names them, the F-key bar at the bottom no longer does:
 F2, F5 and F6 are blank cells on all three screens that carry a menu bar. The

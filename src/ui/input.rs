@@ -397,6 +397,12 @@ pub fn handle_event(app: &mut App, event: Event) {
         return;
     }
 
+    // Item move mode (Item > Reposition)
+    if matches!(app.mode, Mode::ItemMove { .. }) {
+        BareKey::dispatch(code, modifiers, app, handle_item_move);
+        return;
+    }
+
     // Tools Customize dialog takes priority
     if app.customize_state.is_some() {
         handle_customize(app, code, modifiers);
@@ -547,6 +553,17 @@ fn handle_view_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             // Move the column under the cursor.  Alt+direction adds one instead.
             KeyCode::Char('h') | KeyCode::Left  => { app.col_move_left();  return; }
             KeyCode::Char('l') | KeyCode::Right => { app.col_move_right(); return; }
+            // Reorder the item under the cursor, the same job Ctrl does in the
+            // Category Manager and the View Manager.  Item > Reposition is this
+            // move again as a sticky mode.
+            //
+            // Ctrl+Up and Ctrl+Down were not free the way Ctrl+k and Ctrl+j
+            // were: they fell through to the bare arms below, whose Up and Down
+            // ignore modifiers, so holding Ctrl used to move the cursor a row.
+            // They are swallowed off an item now, as Ctrl+h and Ctrl+l are off
+            // a column.
+            KeyCode::Char('k') | KeyCode::Up    => { app.item_nudge_up();   return; }
+            KeyCode::Char('j') | KeyCode::Down  => { app.item_nudge_down(); return; }
             _ => {}
         }
     }
@@ -1195,6 +1212,24 @@ fn handle_col_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 }
 
 // ── Column move handler ───────────────────────────────────────────────────────
+
+/// Item move mode: the item travels, nothing else does.
+///
+/// No left and right -- an item has no level to change, which is the one way
+/// this differs from the Category Manager's move mode.
+///
+/// Enter and Esc part company here, where in the column's move mode they do
+/// not.  The walk is one edit held open, so there is a difference to express:
+/// Enter keeps the item where it was left, Esc walks it home.
+fn handle_item_move(app: &mut App, key: BareKey) {
+    match key.code() {
+        KeyCode::Up   | KeyCode::Char('k') => app.item_move_up(),
+        KeyCode::Down | KeyCode::Char('j') => app.item_move_down(),
+        KeyCode::Enter                     => app.item_move_confirm(),
+        KeyCode::Esc                       => app.item_move_cancel(),
+        _ => {}
+    }
+}
 
 fn handle_col_move(app: &mut App, key: BareKey) {
     let code = key.code();

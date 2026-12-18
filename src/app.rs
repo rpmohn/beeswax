@@ -27,6 +27,13 @@ pub enum Mode {
     ConfirmDeleteItem { yes: bool },
     /// "Discard this item?" confirmation dialog — removes from all categories.
     ConfirmDiscardItem { yes: bool },
+    /// Item Reposition (Item > Reposition): j/k and the arrows walk the item
+    /// up and down its own section until Enter or Esc.
+    ///
+    /// `origin` is the visible row the walk started on. It is what Esc walks
+    /// the item back to, and what tells a real move from a walk that wandered
+    /// off and came home again.
+    ItemMove { origin: usize },
     /// Item Properties modal (F6 on an item in the main column).
     /// cursor: 0=Item text, 1=Note, 2=Note file, 3=Item statistics, 4+=assigned list
     /// edit_buf: Some((buffer, cur, scroll)) when in-place text editing is active (cursor==0 only)
@@ -1004,6 +1011,14 @@ fn section_item_indices_sorted(items: &[Item], view: &View, sec_idx: usize, cats
         let flat = flatten_cats(cats);
         let flat_order: HashMap<usize, usize> = flat.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
 
+        // sort_by is stable, and that is load-bearing rather than incidental:
+        // this comparator answers Equal for any pair it cannot tell apart --
+        // two items both N/A on the key, or two with the same key -- so a tie
+        // group comes out in physical order, which is the order Item >
+        // Reposition exists to set.  A section sorted on a date category keeps
+        // its unscheduled items in a block at one end, and by hand is the only
+        // way that block is ever ordered.  sort_unstable_by would look like a
+        // free optimisation here and would quietly scramble it.
         indices.sort_by(|&a, &b| {
             use std::cmp::Ordering;
             let na_a = item_is_na(&items[a], p_on, p_cat_id, cat_id, &parent_map);
@@ -3188,6 +3203,7 @@ impl App {
             // matched -- DEL broke the assignment to the section head, ALT-F4
             // discarded the item from the file -- so BrkAssign and Edit's
             // Delete are deliberately the same dialog on an item.
+            MenuAction::Reposition => self.item_begin_move(),
             MenuAction::MakeAssign => self.assign_open(),
             MenuAction::Discard    => self.item_open_confirm_discard(),
             MenuAction::BrkAssign  => self.item_open_confirm_delete(),
@@ -3255,6 +3271,15 @@ impl App {
                                | MenuAction::BrkAssign)
         {
             return on_an_item;
+        }
+        // Reposition wants one thing more: somewhere to go.  A section holding
+        // a single visible item offers no move, and an entry that can be chosen
+        // and then does nothing is the thing these flags exist to prevent.
+        if item.action == MenuAction::Reposition {
+            if !on_an_item { return false; }
+            let CursorPos::Item { section, .. } = self.cursor else { return false };
+            return visible_item_indices(&self.items, &self.view, section,
+                                        &self.categories).len() > 1;
         }
         // An item and a view have a plain copy; a second section backed by one
         // category does not.  Nor, for now, does a category: Agenda had no
@@ -4149,7 +4174,7 @@ impl App {
                     }
                 }
             }
-            Mode::Normal | Mode::ConfirmDeleteItem { .. } | Mode::ConfirmDiscardItem { .. } | Mode::ItemProps { .. } => {}
+            Mode::Normal | Mode::ItemMove { .. } | Mode::ConfirmDeleteItem { .. } | Mode::ConfirmDiscardItem { .. } | Mode::ItemProps { .. } => {}
         }
         self.sort_after_item_change();
     }
@@ -4292,6 +4317,127 @@ impl App {
             .iter().position(|&g| g == global_pos).unwrap_or(item);
         self.cursor = CursorPos::Item { section, item: new_local };
     }
+
+    // ── Item Reposition (Item > Reposition) ──────────────────────────────────
+
+    /// The visible row the item under the cursor would move to, or None when
+    /// it is already at that end of its section.  Asked before the swap so
+    /// that a nudge with nowhere to go can decline to be an undo step.
+    fn item_move_target(&self, up: bool) -> Option<usize> {
+        let CursorPos::Item { section, item } = self.cursor else { return None };
+        let n = visible_item_indices(&self.items, &self.view, section,
+                                     &self.categories).len();
+        if up { item.checked_sub(1) } else { Some(item + 1).filter(|&i| i < n) }
+    }
+
+    /// Swap the item with its neighbour, up or down, within its own section,
+    /// and carry the cursor along.  False when there was nowhere to go.
+    ///
+    /// A swap rather than a remove-and-insert, because a section is the items
+    /// assigned to its category and not a stretch of `self.items`: two items of
+    /// one section can trade places without touching the order any other
+    /// section sees.
+    ///
+    /// The neighbour is the *visible* one.  With done items hidden, one sitting
+    /// between the two keeps its own slot and so ends up on the far side of the
+    /// moved item.  That is invisible either way, and the alternative would be
+    /// a move that depends on rows the user cannot see.
+    ///
+    /// Touches nothing but `self.items` and `self.cursor`, and pushes no undo
+    /// step: both callers below decide for themselves what one edit is.
+    fn item_swap_step(&mut self, up: bool) -> bool {
+        let Some(other) = self.item_move_target(up) else { return false };
+        let CursorPos::Item { section, item } = self.cursor else { return false };
+        let vis = visible_item_indices(&self.items, &self.view, section, &self.categories);
+        let (Some(&a), Some(&b)) = (vis.get(item), vis.get(other)) else { return false };
+        self.items.swap(a, b);
+        self.cursor = CursorPos::Item { section, item: other };
+        true
+    }
+
+    /// Walk the item under the cursor to visible row `target`, one swap at a
+    /// time.  The guard is `item_swap_step` returning false: a target that
+    /// cannot be reached stops the walk instead of spinning.
+    fn item_walk_to(&mut self, target: usize) {
+        while let CursorPos::Item { item, .. } = self.cursor {
+            if item == target { break; }
+            if !self.item_swap_step(item > target) { break; }
+        }
+    }
+
+    // ── The sticky mode: one walk is one edit ────────────────────────────────
+
+    /// Enter move mode, where j/k and the arrows walk the item up and down its
+    /// own section until Enter keeps it or Esc puts it back.
+    ///
+    /// The whole walk is a single edit.  Nothing reaches the undo stack while
+    /// the item is in flight, which is what lets Esc abandon the walk: there is
+    /// nothing to take back, only an item to walk home.  Ctrl+k and Ctrl+j
+    /// nudge without the mode and are one undo step each -- see `item_nudge`.
+    pub fn item_begin_move(&mut self) {
+        if !matches!(self.mode, Mode::Normal) { return; }
+        if self.col_cursor != 0 { return; }
+        let CursorPos::Item { item, .. } = self.cursor else { return };
+        self.mode = Mode::ItemMove { origin: item };
+    }
+
+    /// Enter: keep the item where the walk left it, as one undo step.
+    ///
+    /// That step has to hold the arrangement as it stood *before* the walk, and
+    /// the only copy of it is the one we can rebuild.  Walking the item back to
+    /// `origin` rebuilds it exactly: every step was a swap with a neighbour, so
+    /// the others kept their relative order throughout and the arrangement is
+    /// fixed by where the travelling item sits.  Put it back, snapshot that,
+    /// walk it out again.
+    ///
+    /// A walk that ended where it began changed nothing and is not an edit.
+    pub fn item_move_confirm(&mut self) {
+        let Mode::ItemMove { origin } = self.mode else { return };
+        self.mode = Mode::Normal;
+        let CursorPos::Item { item: dest, .. } = self.cursor else { return };
+        if dest == origin { return; }
+        self.item_walk_to(origin);
+        self.push_undo();
+        self.item_walk_to(dest);
+    }
+
+    /// Esc: abandon the walk and put the item back on the row it started on.
+    /// Nothing reaches the undo stack, because nothing is left changed.
+    pub fn item_move_cancel(&mut self) {
+        let Mode::ItemMove { origin } = self.mode else { return };
+        self.mode = Mode::Normal;
+        self.item_walk_to(origin);
+    }
+
+    fn item_move(&mut self, up: bool) {
+        if !matches!(self.mode, Mode::ItemMove { .. }) { return; }
+        self.item_swap_step(up);
+    }
+
+    pub fn item_move_up(&mut self)   { self.item_move(true);  }
+    pub fn item_move_down(&mut self) { self.item_move(false); }
+
+    // ── The nudge: one key is one edit ───────────────────────────────────────
+
+    /// Ctrl+k / Ctrl+j and Ctrl+Up / Ctrl+Down on the View screen: one row per
+    /// press, one undo step per row, no mode.  The same pair the Category
+    /// Manager and the View Manager already use to reorder what is under the
+    /// cursor -- items were the one reorderable thing without it.
+    ///
+    /// Same two preconditions as the mode, because it is the same move: the
+    /// main column, on an item.  A nudge with nowhere to go is not an undo
+    /// step, so a Ctrl+k held at the top of a section leaves the stack alone.
+    fn item_nudge(&mut self, up: bool) {
+        if !matches!(self.mode, Mode::Normal) { return; }
+        if self.col_cursor != 0 { return; }
+        if !matches!(self.cursor, CursorPos::Item { .. }) { return; }
+        if self.item_move_target(up).is_none() { return; }
+        self.push_undo();
+        self.item_swap_step(up);
+    }
+
+    pub fn item_nudge_up(&mut self)   { self.item_nudge(true);  }
+    pub fn item_nudge_down(&mut self) { self.item_nudge(false); }
 
     pub fn item_open_confirm_delete(&mut self) {
         if self.col_cursor != 0 { return; }
@@ -8431,6 +8577,11 @@ impl App {
     fn commit_pending_edit(&mut self) -> bool {
         if matches!(&self.mode, Mode::Edit { .. } | Mode::Create { .. }) {
             self.confirm();
+        } else if matches!(&self.mode, Mode::ItemMove { .. }) {
+            // A walk in flight is an uncommitted edit like any other.  Commit
+            // it, so that what lands on disk is what the screen shows and a
+            // later Esc cannot put the item back behind the save.
+            self.item_move_confirm();
         } else if matches!(&self.mode, Mode::ItemProps { edit_buf: Some(_), .. }) {
             self.item_props_text_confirm();
         } else if matches!(&self.cat_state.mode,
@@ -10457,5 +10608,67 @@ pub fn set_custom_field(ct: &mut crate::config::CustomTheme, idx: usize, value: 
         16 => ct.view_sec_head       = value,
         17 => ct.view_head_bg        = value,
         _  => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    /// Item > Reposition rests on `section_item_indices_sorted` being stable.
+    ///
+    /// The comparator answers Equal for any pair it cannot tell apart, so items
+    /// it ties come out in the order they sit in `self.items` -- the order
+    /// Reposition exists to set.  A section sorted on a date category keeps the
+    /// items carrying no such date in a block at one end, and arranging that
+    /// block by hand is the only ordering it will ever have.
+    ///
+    /// The fixture is deliberately 32 items in two key groups rather than a
+    /// couple of tied ones: `sort_unstable_by` leaves a short run alone and
+    /// leaves an all-equal run of any length alone, so a smaller case would
+    /// pass whether the sort were stable or not.  At this size it does permute
+    /// within a group, which is the regression this is here to catch.
+    #[test]
+    fn a_sorted_section_keeps_tied_items_in_physical_order() {
+        const N: usize = 32;
+
+        let mut app = App::new();
+        let sec_cat = app.view.sections[0].cat_id;
+        let when = flatten_cats(&app.categories).iter()
+            .find(|c| c.name == "When").map(|c| c.id).expect("the When category");
+
+        // Sorted on a date category half the items are not assigned to.  Within
+        // each half every pair is Equal -- the key is the category, not the
+        // value -- so only stability decides the order inside a half.
+        app.view.sections[0].primary_on     = SortOn::Category;
+        app.view.sections[0].primary_cat_id = Some(when);
+        app.view.sections[0].primary_na     = SortNa::Bottom;
+
+        for i in 0..N {
+            let mut values = HashMap::new();
+            values.insert(sec_cat, String::new());
+            if i % 2 == 0 { values.insert(when, "01/02/03".to_string()); }
+            app.items.push(Item {
+                id: 100 + i, text: format!("item {i}"), values,
+                cond_cats: HashSet::new(), note: String::new(), note_file: String::new(),
+            });
+        }
+
+        let order = |app: &App| {
+            section_item_indices_sorted(&app.items, &app.view, 0, &app.categories)
+                .iter().map(|&gi| app.items[gi].id).collect::<Vec<_>>()
+        };
+        let dated:   Vec<usize> = (0..N).filter(|i| i % 2 == 0).map(|i| 100 + i).collect();
+        let undated: Vec<usize> = (0..N).filter(|i| i % 2 == 1).map(|i| 100 + i).collect();
+        let expect   = [dated.clone(), undated.clone()].concat();
+        assert_eq!(order(&app), expect, "ties must come out in physical order");
+
+        // Exactly what one move step does, to two items in the undated block.
+        app.items.swap(1, 3);
+        let mut swapped = undated.clone();
+        swapped.swap(0, 1);
+        assert_eq!(order(&app), [dated, swapped].concat(),
+                   "a reposition inside a tied block must show through the sort");
     }
 }

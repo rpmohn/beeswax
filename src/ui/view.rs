@@ -19,6 +19,7 @@ const SECTION_PREFIX:    &str = " ";
 const ITEM_PREFIX:       &str = "    \u{2022} ";   // bullet  •
 const ITEM_NOTE_PREFIX:  &str = "    \u{266A} ";   // musical eighth note ♪ (single note indicator)
 const ITEM_DONE_PREFIX:  &str = "    \u{203C} ";   // double exclamation mark ‼
+const ITEM_MOVE_PREFIX:  &str = "    \u{2195} ";   // up-down arrow ↕ (item in flight)
 use crate::model::{FilterOp, SortNewItems, SortOn, SortOrder, SortSeq};
 use crate::model::ColFormat;
 use crate::model::{CategoryKind, Column, DateDisplay, Clock, DateFmtCode};
@@ -44,6 +45,10 @@ fn status_line(app: &App, width: u16) -> Line<'static> {
     }
     if let Some(desc) = menu::current_description(app) {
         return Line::from(Span::raw(format!(" {}", desc)));
+    }
+    if matches!(app.mode, Mode::ItemMove { .. }) {
+        return Line::from(Span::raw(
+            " Moving: j/k or \u{2191}/\u{2193} to place the item, Enter to keep it, Esc to put it back."));
     }
     if let Mode::ItemProps { cursor, edit_buf, .. } = &app.mode {
         let s = if edit_buf.is_some() {
@@ -261,7 +266,10 @@ pub fn render(frame: &mut Frame, app: &App) {
             // item should lose its selection highlight immediately.
             let show_selected = cursor_on_item && !matches!(app.mode, Mode::Create { .. });
 
-            let item_pfx   = if it.done { ITEM_DONE_PREFIX }
+            let item_pfx   = if cursor_on_item && matches!(app.mode, Mode::ItemMove { .. }) {
+                                 ITEM_MOVE_PREFIX
+                             }
+                             else if it.done { ITEM_DONE_PREFIX }
                              else if !it.has_note() { ITEM_PREFIX }
                              else { ITEM_NOTE_PREFIX };
             let pfx_w      = item_pfx.chars().count();
@@ -385,7 +393,7 @@ pub fn render(frame: &mut Frame, app: &App) {
 
                 let mut item_spans: Vec<Span<'static>> = if show_selected && is_text_row {
                     match &app.mode {
-                        Mode::Normal => {
+                        Mode::Normal | Mode::ItemMove { .. } => {
                             // Prefix (indent + icon) always gets line style; only the text gets field style.
                             let text_style = if app.col_cursor == 0 {
                                 app.theme.item_selected_field

@@ -1995,10 +1995,14 @@ def main():
                   "Line width" in "".join(panel([F9, CTRL_P])),
                   "Line width" in "".join(panel([F8, CTRL_P]))),
                  (True, True, True))
-    checks.check("and nothing opens it from under a dialog or mid-edit",
+    # A move mode refuses it too, by being dispatched above the guard and
+    # returning first -- the same way the column's does, and the reason the
+    # Category Manager's has to be named in the guard instead.
+    checks.check("and nothing opens it from under a dialog, mid-edit or mid-move",
                  ("Line width" in "".join(panel([F6, CTRL_P])),
-                  "Line width" in "".join(panel(["j", "i"] + list("ab") + [CTRL_P]))),
-                 (False, False))
+                  "Line width" in "".join(panel(["j", "i"] + list("ab") + [CTRL_P])),
+                  "Line width" in "".join(panel(["j", alt("i"), "r", CTRL_P]))),
+                 (False, False, False))
 
     # ── The Edit menu ───────────────────────────────────────────────────────
     # Six entries, six verbs that already worked, six keys in the right-hand
@@ -2169,8 +2173,8 @@ def main():
     # ── The Item menu ───────────────────────────────────────────────────────
     # Properties left this menu when the Edit menu took it.  Three of what is
     # left are verbs that have worked all along behind keys nothing advertised
-    # -- F3, X and x -- and the other three are names for things beeswax does
-    # not do yet, which stay dimmed.
+    # -- F3, X and x -- one is Reposition, and the last two are names for things
+    # beeswax does not do yet, which stay dimmed.
     item_panel = panel([alt("i")])
     checks.check("Item no longer names Properties",
                  ("Properties" in "".join(item_panel),
@@ -2214,6 +2218,117 @@ def main():
                   for keys in (["k"], [alt("l"), ENTER, "k", "l"],
                                [alt("l"), ENTER, "l"], [F8], ["j"])],
                  [[True] * 3, [True] * 3, [True] * 3, [True] * 3, [False] * 3])
+
+    # Reposition is the one entry here that is new behaviour rather than a name
+    # for a verb that already existed.  Its mode is the Category Manager's
+    # without left and right, an item having no level to change.
+    def item_rows(keys, name="move.bwx"):
+        """The item rows, top to bottom, squeezed to single spaces."""
+        return [" ".join(r.split()) for r in panel(keys, name=name) if "I0" in r]
+
+    C_J, C_K   = "\x0a", "\x0b"            # Ctrl+j / Ctrl+k as a plain terminal
+    C_DN, C_UP = "\x1b[1;5B", "\x1b[1;5A"  # sends them, and the two arrows
+
+    # One pool of items under two sections, so a move shows in both: there is
+    # one order and it is the file's.
+    PLAIN = ["\u2022 I00", "\u2022 I01", "\u2022 I02"] * 2
+    MOVED = ["\u2022 I00", "\u2022 I02", "\u2022 I01"] * 2
+    checks.check("the fixture starts in file order", item_rows([]), PLAIN)
+    checks.check("Reposition walks the item down its section",
+                 item_rows(["j", alt("i"), "r", "j", ENTER]), MOVED)
+    # Three UPs from the last item, the third with nowhere to go.
+    checks.check("and the arrows move it as j and k do",
+                 item_rows(["j", "j", alt("i"), "r", UP, UP, UP, ENTER]),
+                 ["\u2022 I02", "\u2022 I00", "\u2022 I01"] * 2)
+    checks.check("Esc puts the item back where the walk started",
+                 item_rows(["j", alt("i"), "r", "j", ESC]), PLAIN)
+    # Up and down again first, so what Esc undoes is a walk and not one swap.
+    checks.check("however far it wandered on the way",
+                 item_rows(["j", alt("i"), "r", "j", "k", "k", ESC]), PLAIN)
+    # While it travels the row says so, and the bottom bar stands down: the keys
+    # that matter are on the status line, where Agenda's instructions were too.
+    checks.check("the travelling row carries a mark of its own",
+                 ("\u2195 I01" in "".join(panel(["j", alt("i"), "r", "j"])),
+                  "\u2195" in "".join(panel(["j", alt("i"), "r", "j", ENTER]))),
+                 (True, False))
+    def fkey_row(keys):
+        """The F-key bar's label row; fkeys() below is this with its own file."""
+        return " ".join(panel(keys)[-2].split())
+
+    checks.check("the F-key bar is blank until the move is over",
+                 (fkey_row(["j", alt("i"), "r"]),
+                  fkey_row(["j", alt("i"), "r", ENTER])),
+                 ("| | | | | | | | |",
+                  "Help | | Choices | Done | | | Mark | Vw Mgr | Cat Mgr |"))
+    checks.check("and the status line names the keys that do work",
+                 bars(["j", alt("i"), "r"])[1],
+                 " Moving: j/k or \u2191/\u2193 to place the item,"
+                 " Enter to keep it, Esc to put it back.")
+    # The walk is one edit held open until Enter, so one u takes the item all
+    # the way home however many swaps it took to get there -- two here, the
+    # third UP having had nowhere to go.
+    checks.check("the whole walk is a single undo step",
+                 [item_rows(["j", "j", alt("i"), "r", UP, UP, UP, ENTER]
+                            + ["u"] * n) for n in (0, 1)],
+                 [["\u2022 I02", "\u2022 I00", "\u2022 I01"] * 2, PLAIN])
+    # Both of these need a real edit underneath to be worth anything: the u has
+    # to reach past the walk to the nudge, which it could not do if the walk had
+    # left a step of its own behind.
+    checks.check("a walk that ends where it began is no edit at all",
+                 item_rows([C_J, alt("i"), "r", "j", "k", ENTER, "u"]), PLAIN)
+    checks.check("nor are the steps that had nowhere to go",
+                 item_rows([C_J, "k", alt("i"), "r", "k", "k", ENTER, "u"]), PLAIN)
+
+    def lone_panel(keys):
+        """Sections holding a single item each, where no move is possible."""
+        target = path("lone.bwx")
+        fixtures.sections(target, 2, 1)
+        return "".join(screen(app.run(target, keys, keep=True, save=False,
+                                      cols=100)).split("\n"))
+
+    checks.check("Reposition is dimmed wherever there is nowhere to go",
+                 ["MakeAssign" in s for s in
+                  ("".join(panel(["k", alt("i"), "r"])),
+                   "".join(panel([alt("l"), ENTER, "l", alt("i"), "r"])),
+                   "".join(panel([F8, alt("i"), "r"])),
+                   lone_panel(["j", alt("i"), "r"]),
+                   "".join(panel(["j", alt("i"), "r"])))],
+                 [True, True, True, True, False])
+
+    # ── The nudge: the same move with no mode around it ─────────────────────
+    # Ctrl+k and Ctrl+j reorder what is under the cursor in the Category
+    # Manager and the View Manager already.  Items were the one reorderable
+    # thing in the app without them, which left the Ctrl+K/Ctrl+J row in
+    # MODKEYS.tex naming a screen that did not honour it.
+    checks.check("Ctrl+j moves the item under the cursor down",
+                 item_rows(["j", C_J]), MOVED)
+    checks.check("and Ctrl+k moves it back up",
+                 item_rows(["j", C_J, C_K]), PLAIN)
+    # Ctrl+Up and Ctrl+Down were not spare keys the way Ctrl+k and Ctrl+j were:
+    # they fell through to the bare arms, whose Up and Down ignore modifiers, so
+    # they used to move the cursor a row.  They move the item now.
+    checks.check("the arrows under Ctrl do the same two jobs",
+                 (item_rows([C_DN]), item_rows(["j", "j", C_UP])),
+                 (["\u2022 I01", "\u2022 I00", "\u2022 I02"] * 2, MOVED))
+    # One press, one step -- where the mode's whole walk is one step.
+    checks.check("each press is an undo step of its own",
+                 [item_rows(["j", C_J, C_K, C_J] + ["u"] * n)
+                  for n in (0, 1, 2, 3)],
+                 [MOVED, PLAIN, MOVED, PLAIN])
+    checks.check("and a press with nowhere to go is not a step",
+                 item_rows([C_J, "k", C_K, C_K, "u"]), PLAIN)
+    # The same two preconditions the menu entry is dimmed by, because it is the
+    # same move.  item_order rather than item_rows: the second of these adds a
+    # column, so the rows carry its cells too.
+    def item_order(keys):
+        """Just the item labels, top to bottom -- survives extra columns."""
+        return [r.split()[1] for r in item_rows(keys)]
+
+    ORDER = ["I00", "I01", "I02"] * 2
+    checks.check("nothing moves off an item or outside the main column",
+                 (item_order(["k", C_J]),
+                  item_order(["j", alt("l"), ENTER, "l", C_J])),
+                 (ORDER, ORDER))
 
     # ── What the F-key bar stopped naming ───────────────────────────────────
     # F2, F5 and F6 came off the bottom bar of the two screens that carry a menu

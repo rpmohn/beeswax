@@ -44,7 +44,9 @@ pub static CATMGR_FKEYS: FKeyLabels = FKeyLabels {
 
 /// Move mode ends with ENTER or ESC; F10 confirmed it too until F10 stopped
 /// meaning anything, and two keys for one job is enough.
-static CATMGR_MOVE_FKEYS: FKeyLabels = FKeyLabels {
+/// Either move mode: the keys that matter are on the status line, and none of
+/// the F-keys do anything until the move is finished.
+static MOVE_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["", "", "", "", "", "", "", "", "", ""],
 };
 
@@ -167,6 +169,8 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
         &CHOICES_FKEYS   // F3 = Choices (opens filter picker)
     } else if matches!(app.sec_mode, SectionMode::Props { .. }) {
         &MENU_FKEYS   // Head field — no F3
+    } else if matches!(app.mode, Mode::ItemMove { .. }) {
+        &MOVE_FKEYS
     } else if matches!(app.mode, Mode::ItemProps { .. }) {
         &ITEM_PROPS_FKEYS
     } else if matches!(app.mode, Mode::ConfirmDeleteItem { .. } | Mode::ConfirmDiscardItem { .. }) {
@@ -193,7 +197,7 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
     } else if matches!(app.cat_state.mode, CatMode::ProtectedWarning { .. } | CatMode::ConfirmDelete { .. }) {
         &MENU_FKEYS   // self-describing dialog
     } else if matches!(app.cat_state.mode, CatMode::Move) {
-        &CATMGR_MOVE_FKEYS
+        &MOVE_FKEYS
     } else if matches!(app.cat_state.mode, CatMode::Props { .. }) {
         &CATPROPS_FKEYS
     } else if matches!(app.mode, Mode::Edit { .. } | Mode::Create { .. }) {

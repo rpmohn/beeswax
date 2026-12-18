@@ -30,6 +30,7 @@ pub enum MenuAction {
     MakeAssign,
     Discard,
     BrkAssign,
+    Reposition,
 }
 
 pub struct SubSubItem {
@@ -143,7 +144,7 @@ static ITEM_SUB: &[SubItem] = &[
     SubItem { label: "Discard",     description: "Discard the item from the file entirely",  key: "X",        action: MenuAction::Discard,    children: None },
     SubItem { label: "Undisc",      description: "Undiscard a previously discarded item",   key: "",         action: MenuAction::Noop, children: None },
     SubItem { label: "BrkAssign",   description: "Drop the item from this section, as Edit > Delete does", key: "x", action: MenuAction::BrkAssign, children: None },
-    SubItem { label: "Reposition",  description: "Reposition item within a section",        key: "",         action: MenuAction::Noop, children: None },
+    SubItem { label: "Reposition",  description: "Move the item up or down its section",     key: "",         action: MenuAction::Reposition, children: None },
     SubItem { label: "Alarm",       description: "Set or edit an alarm for this item",      key: "",         action: MenuAction::Noop, children: None },
 ];
 

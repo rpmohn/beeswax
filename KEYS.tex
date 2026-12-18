@@ -91,6 +91,7 @@ that carry the modifier.
 \key{Alt+h} / \key{Alt+l} \sep \key{Alt+}\lft\ / \key{Alt+}\rgt & New column left / right\\\hline
 \key{Ctrl+h} / \key{Ctrl+l} \sep \key{Ctrl+}\lft\ / \key{Ctrl+}\rgt & Move this column left / right\\\hline
 \key{Alt+v} \rgt\ Column \rgt\ Move & Move mode: \key{h}/\key{l}, no Ctrl, \key{Enter} to finish\\\hline
+\key{Ctrl+k} / \key{Ctrl+j} \sep \key{Ctrl+}\up\ / \key{Ctrl+}\dn & Move this item up / down its section; \key{Alt+i} \rgt\ Reposition is the same move as a mode\\\hline
 \end{keytable}
 
 Alt plus a direction adds, Ctrl plus a direction moves. The adds are quick: a
@@ -111,9 +112,8 @@ chosen. The full Add forms are on \key{Alt+v} \rgt\ Section \rgt\ Add and
 \key{F6} & Category properties\\\hline
 \end{keytable}
 
-On a root category \key{o} and \key{O} both create a first child, a root having
-no siblings. Alt here opens the menus and nothing else --- no verb on this
-screen takes it.
+On a root category \key{o} and \key{O} both create a first child, a root
+having no siblings. Alt opens the menus here and nothing else.
 
 \newpage
 \heading{Menus}
@@ -169,15 +169,21 @@ opens the Assignment Profile, \key{Discard} \key{X} drops the item from the file
 entirely, and \key{BrkAssign} \key{x} breaks its assignment to the section head
 --- one dialog with \key{Edit} \rgt\ \key{Delete} on an item, Agenda having split
 those two the same way.  All three want the cursor on an item in the main
-column, as their keys do, and are dimmed anywhere else.
+column, as their keys do, and are dimmed anywhere else.  \key{Reposition} puts
+the item in flight: its bullet becomes \key{\textup{$\updownarrow$}}, the F-key
+bar goes blank, and \key{j}\key{k} or \up\dn\ walk it up and down its own
+section.  No left or right --- an item has no level.  The walk is one edit:
+\key{Enter} keeps the item, as one undo step however far it went, and \key{Esc}
+walks it home for none.  \key{Ctrl+k}/\key{Ctrl+j} and \key{Ctrl+}\up/\dn\ are
+that move without the mode, a row and a step per press.
 \key{Help} \rgt\ \key{About beeswax} names the website, the repository and the
 running version.
 Letters are mnemonics here, not motions: \key{j} in an open panel picks nothing
 unless an entry answers to it. Entries not yet implemented are dimmed, refuse
 \key{Enter} and do not answer to their letter either --- the View screen's
-Category menu is dimmed throughout today, as is half of its Item menu:
-\key{Undisc} wants a trash, \key{Reposition} a verb, \key{Alarm} something to
-ring it while beeswax is not running. \key{F10} opened the menu
+Category menu is dimmed throughout today, as are two of its Item entries:
+\key{Undisc} wants a trash, \key{Alarm} something to ring it while beeswax is
+not running. \key{F10} opened the menu
 until the bar moved to the top of the screen; it is unbound now, the bar being
 on screen already.
 
