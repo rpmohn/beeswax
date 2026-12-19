@@ -11,6 +11,20 @@ use ratatui::widgets::BorderType;
 use crate::model::CategoryKind;
 use super::{centered_rect, cursor_split, fkeys, menu, status_bar};
 
+/// The mark the category in flight wears in place of its kind indicator, as an
+/// item in flight wears one in place of its bullet.  Both indicators stand down
+/// for the length of the move; neither is worth more than saying which row is
+/// the one travelling.
+///
+/// Not the item's \u{2195}, though, because a category moves in four directions
+/// and an item in two.  Unicode has no four-headed arrow -- the move cursor
+/// everyone pictures comes from icon fonts -- so this is the nearest single
+/// cell that radiates from a centre.  It is also East Asian Width Narrow, which
+/// matches the `*` and `#` indicators it stands in for; the item's \u{2195} is
+/// Ambiguous, which is right there, because the bullet it replaces is Ambiguous
+/// too and the two agree on a terminal that draws Ambiguous wide.
+const MOVE_MARK: &str = "\u{2725}";   // four club-spoked asterisk
+
 /// Spaces before the indicator column at a given depth.
 fn base_indent(depth: usize) -> String {
     " ".repeat(depth * 2)
@@ -46,12 +60,22 @@ pub fn leading(entry: &FlatCat, note_ind: &'static str) -> (String, &'static str
 /// describe what the cursor is on; otherwise it names the screen and the keys
 /// that move a category about, which are Ctrl+Arrow and nowhere near an F-key
 /// bar that only has room for F-keys.
+///
+/// Reposition borrows it too, and has to: inside the mode the four keys are
+/// bare, and `BareKey::dispatch` swallows chords, so the permanent bar's
+/// `^<-Prm ^->Dem ^^Up ^vDwn` was naming four keys that all did nothing for
+/// exactly as long as it was the only instruction on screen.
 fn status_line(app: &App, width: u16) -> Line<'static> {
     if let Some(buf) = &app.cat_search {
         return Line::from(Span::raw(format!(" Search for: {}", buf)));
     }
     if let Some(desc) = menu::current_description(app) {
         return Line::from(Span::raw(format!(" {}", desc)));
+    }
+    if matches!(app.cat_state.mode, CatMode::Move) {
+        return Line::from(Span::raw(
+            " Moving: j/k or \u{2191}/\u{2193} reorder, h/l or \u{2190}/\u{2192} change level, \
+ Enter keeps, Esc reverts."));
     }
     status_bar(
         width,
@@ -183,9 +207,18 @@ pub fn render(frame: &mut Frame, app: &App) {
             // ── Category row ─────────────────────────────────────────────
             let line = if cursor_here {
                 match &app.cat_state.mode {
-                    CatMode::Normal | CatMode::Move | CatMode::ConfirmDelete { .. } | CatMode::ProtectedWarning { .. } => Line::from(vec![
+                    CatMode::Normal | CatMode::ConfirmDelete { .. } | CatMode::ProtectedWarning { .. } => Line::from(vec![
                         Span::raw(ind),
                         Span::raw(kchar),
+                        Span::raw(" "),
+                        Span::styled(entry.name.clone(), app.theme.item_selected_field),
+                    ]),
+                    // Reposition: the kind indicator stands down for the mark,
+                    // so the row in flight reads as one here the way an item
+                    // does on the View screen.
+                    CatMode::Move => Line::from(vec![
+                        Span::raw(ind),
+                        Span::raw(MOVE_MARK),
                         Span::raw(" "),
                         Span::styled(entry.name.clone(), app.theme.item_selected_field),
                     ]),

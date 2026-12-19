@@ -1586,10 +1586,10 @@ def main():
     checks.check("F4 alone still marks the item done", "5" in cats_on([F4]), True)
     checks.check("and Alt+F4 does not", "5" in cats_on([ALT_F4]), False)
 
-    # Move mode is Menu > Category > Move now; Alt+F10 is unbound. Inside it
-    # j/k reorder among siblings and h/l change level, so it covers all of
+    # Move mode is Menu > Category > Reposition now; Alt+F10 is unbound. Inside
+    # it j/k reorder among siblings and h/l change level, so it covers all of
     # moving rather than the half it used to.
-    checks.section("Category Move mode")
+    checks.section("Category Reposition mode")
 
     MENU_CAT_MOVE = [alt("c"), ENTER]
     BASE_CATS = ["MAIN", "  Entry", "  When", "  Done", "  Initial Section"]
@@ -1599,7 +1599,10 @@ def main():
         app.run(target, [F9, "G"] + keys)
         return flat_categories(read_save(target)["categories"])
 
-    mm = screen(app.run(path("mv.bwx"), [F9, "G"] + MENU_CAT_MOVE))
+    # save=False, because the trailing Ctrl+S commits a walk in flight and
+    # leaves the mode: a screen photographed with one on the end is the screen
+    # after the mode, F-key bar and all.
+    mm = screen(app.run(path("mv.bwx"), [F9, "G"] + MENU_CAT_MOVE, save=False))
     checks.check("the menu opens Move mode",
                  ("Done" in mm, "To View" in mm), (True, False))
     checks.check("entering it changes nothing", move_mode(MENU_CAT_MOVE), BASE_CATS)
@@ -1613,6 +1616,93 @@ def main():
     # Non-vacuous: if Alt+F10 still opened the mode, the k would move the
     # category instead of the cursor.
     checks.check("Alt+F10 no longer opens it", move_mode([ALT_F10, "k"]), BASE_CATS)
+
+    def cat_screen(keys):
+        """The whole Category Manager screen after `keys`."""
+        # keep=False so the previous check's saved tree is cleared first and
+        # the app rebuilds its defaults; mv.bwx has no fixture of its own.
+        return screen(app.run(path("mv.bwx"), [F9, "G"] + keys,
+                              save=False, cols=100)).split("\n")
+
+    def cat_menu_row(label):
+        """The open panel's line carrying `label`.  panel_row below is this
+        with its own fixture, and is defined too late to borrow here."""
+        for r in cat_screen([alt("c")]):
+            if "\u2502" in r and label in r:
+                return " ".join(r.split("\u2502")[1].split())
+        return ""
+
+    # The entry carries the Item menu's name for the same move.
+    checks.check("the entry is called Reposition, as the Item menu's is",
+                 cat_menu_row("Reposition"), "Reposition")
+
+    # The permanent bar names Ctrl+Arrow, which is right everywhere but here:
+    # the mode's keys are bare and BareKey::dispatch swallows chords, so until
+    # now the only instruction on screen named four keys that all did nothing.
+    checks.check("the mode takes the status line over while it lasts",
+                 (cat_screen(MENU_CAT_MOVE)[-1],
+                  "Category Manager" in cat_screen(MENU_CAT_MOVE + [ENTER])[-1]),
+                 (" Moving: j/k or \u2191/\u2193 reorder,"
+                  " h/l or \u2190/\u2192 change level, Enter keeps, Esc reverts.",
+                  True))
+    # And the row in flight wears a mark in place of its kind indicator, the way
+    # an item in flight wears one in place of its bullet -- a four-way one,
+    # because a category moves in four directions and an item in two.
+    checks.check("the travelling row carries a mark where its kind goes",
+                 ([r.strip() for r in cat_screen(MENU_CAT_MOVE) if "Initial Section" in r],
+                  [r.strip() for r in cat_screen(MENU_CAT_MOVE + [ENTER])
+                   if "Initial Section" in r]),
+                 (["\u2725 Initial Section"], ["Initial Section"]))
+
+    # The walk is one edit held open, as the item's is.  Esc abandons it --
+    # by restoring the state the mode captured, not by stepping backwards:
+    # promote and demote are not inverses.
+    checks.check("Esc puts the category back where the walk started",
+                 (move_mode(MENU_CAT_MOVE + ["k"]),
+                  move_mode(MENU_CAT_MOVE + ["k", ESC])),
+                 (["MAIN", "  Entry", "  When", "  Initial Section", "  Done"],
+                  BASE_CATS))
+    checks.check("however far it wandered on the way",
+                 move_mode(MENU_CAT_MOVE + ["k", "l", "h", "k", ESC]), BASE_CATS)
+    # Two rows travelled, one u to take them back.
+    MOVED_TWO = ["MAIN", "  Entry", "  Initial Section", "  When", "  Done"]
+    checks.check("the whole walk is a single undo step",
+                 [move_mode(MENU_CAT_MOVE + ["k", "k", ENTER] + ["u"] * n)
+                  for n in (0, 1)],
+                 [MOVED_TWO, BASE_CATS])
+    # These two need the Ctrl+k underneath to be worth anything: the one u has
+    # to reach past the walk to a real edit, and finds it only if the walk left
+    # nothing of its own on the stack.
+    checks.check("a walk that ends in the shape it began in is no edit at all",
+                 move_mode([C_K] + MENU_CAT_MOVE + ["l", "h", ENTER, "u"]),
+                 BASE_CATS)
+    checks.check("and an abandoned one leaves the stack as it found it",
+                 move_mode([C_K] + MENU_CAT_MOVE + ["k", ESC, "u"]), BASE_CATS)
+    # An undo reached from inside the walk replaces the very state the walk's
+    # Esc would put back, so the walk goes with it: the mode closes, and the
+    # Esc that follows does nothing rather than undoing the undo.
+    C_Z = "\x1a"
+    checks.check("an undo inside a walk closes the walk",
+                 (move_mode([C_K] + MENU_CAT_MOVE + ["k", C_Z, ESC]),
+                  "Category Manager" in
+                      cat_screen([C_K] + MENU_CAT_MOVE + ["k", C_Z])[-1]),
+                 (BASE_CATS, True))
+    # A save mid-walk commits it, the way it commits a half-typed item, so the
+    # Esc that follows cannot put the category back behind what went to disk.
+    checks.check("a save mid-walk commits the walk",
+                 move_mode(MENU_CAT_MOVE + ["k", CTRL_S, ESC]),
+                 ["MAIN", "  Entry", "  When", "  Initial Section", "  Done"])
+
+    # cat_promote and cat_demote pushed their undo step before the two tests
+    # that can refuse the move, so a promote at the top of the tree was a step
+    # that undid nothing and the real edit under it took a second u.  Both of
+    # these need the Ctrl+k underneath to be worth anything: the one u has to
+    # reach past the refusals to it.
+    checks.check("a promote with nowhere to go is not an undo step",
+                 move_mode([C_K, C_H, C_H, "u"]), BASE_CATS)
+    # Demote refuses on a first child, having no previous sibling to go under.
+    checks.check("nor is a demote with no previous sibling",
+                 move_mode([C_K] + GG + ["j", C_L, C_L, "u"]), BASE_CATS)
 
     # Reordering siblings changes tree order, and a view sorted by
     # CategoryOrder follows it. Only the exit from Move mode used to re-sort,
@@ -1935,11 +2025,11 @@ def main():
                  "Add" in "".join(panel([alt("c"), ENTER])), True)
     checks.check("nor answers to its letter",
                  "Add" in "".join(panel([alt("c"), "a"])), True)
-    # Category Manager > Category is Properties, Add, Discard, Move, and Move is
-    # the only one of the four that does anything.
+    # Category Manager > Category is Properties, Add, Discard, Reposition, and
+    # Reposition is the only one of the four that does anything.
     checks.check("a menu opens on the first entry that can be chosen",
                  bars([F9, alt("c")])[1],
-                 " Move the selected category or change its level")
+                 " Move the category up or down, or in and out a level")
 
     # ── The right-hand column ───────────────────────────────────────────────
     # A key goes there only where it does the same thing as the entry, which is

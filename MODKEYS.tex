@@ -74,7 +74,13 @@ paging, the jumps to the ends of the view and the calendar's steps become one
 job --- ``a coarser step than the bare key'' --- while ``screen verbs'' splits
 in two, because \key{Ctrl+S}/\key{Ctrl+Q} being unrefusable is a real
 difference from undo and view cycling. The grouping differs; the inventory does
-not.}
+not.
+
+Both \key{Reposition} modes drop the \key{Ctrl}: inside them the keys are bare
+and \texttt{BareKey::dispatch} swallows every chord. That is why the Category
+Manager's permanent status bar, which names the \key{Ctrl} spellings, has to
+stand aside for a hint of the mode's own --- it was naming four keys that all
+did nothing for exactly as long as it was the only instruction on screen.}
 
 \sub{Five letters mean more than one thing}
 
@@ -149,8 +155,10 @@ documented} --- Ctrl was the last one doing undisclosed work until 15d9661 put
 its five jobs in \texttt{README.md} and \texttt{KEYS.tex}. The strays are all
 gone: quit went to \key{Ctrl+Q} in 30ae904, the unconfirmed discard in 4d8502a,
 sorting to bare \key{s} in 7056cb4, Category Move mode to its menu entry in
-b58a7c0. \key{Alt+s} came back for a while as the System menu and went again
-with it; it has never meant sorting since.
+b58a7c0 --- where it is now called \key{Reposition}, the name the Item menu
+gives the same idea, and where it now behaves like it: one edit for the whole
+walk, which \key{Esc} abandons. \key{Alt+s} came back for a while as the System
+menu and went again with it; it has never meant sorting since.
 
 \texttt{handle\_catmgr\_normal} and \texttt{handle\_vmgr\_normal} offer an Alt
 letter to the menus and then \texttt{return} on \textit{any} Alt chord, claimed

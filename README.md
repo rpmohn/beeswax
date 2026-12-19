@@ -328,10 +328,11 @@ left-hand side, and the rightmost on the left-hand side moves right. A column
 only stops when it reaches the outer edge of the row, not at the main section.
 
 Alt+V › Column › Move opens a sticky move mode for the current column, the
-same idea as the Category Manager's: `h`/`l` or ←/→ move it without a
-modifier held, for as long as you stay in it, and Enter or Esc leaves. Worth
-it when a column has several places to travel; `Ctrl+h`/`Ctrl+l` is quicker
-for one step.
+same idea as the two Repositions: `h`/`l` or ←/→ move it without a modifier
+held, for as long as you stay in it, and Enter or Esc leaves. Worth it when a
+column has several places to travel; `Ctrl+h`/`Ctrl+l` is quicker for one step.
+This one is still a step at a time, though: each press is its own undo step,
+and Esc leaves the column where it stands rather than putting it back.
 
 ### Lists and pickers
 
@@ -510,7 +511,7 @@ to this screen:
 | Ctrl+j / Ctrl+k or Ctrl+↓ / Ctrl+↑ | Move the category down / up among its siblings |
 | F2 or `i` | Rename the current category |
 | Enter / Shift+Enter | Move down / up, the same as on the View screen |
-| Alt+C › Move | Enter move mode |
+| Alt+C › Reposition | Move mode: Enter keeps, Esc puts it back |
 | Delete or `x` | Delete the current category |
 | F6 | Category properties |
 
@@ -520,11 +521,40 @@ first child, since a root category cannot have a sibling. Level and order are
 Ctrl here, as they are on the View screen, where Ctrl+direction moves a column.
 Alt on this screen only opens the menus; no verb here takes it.
 
-Move mode is the same four moves without the Ctrl: `h`/`j`/`k`/`l` and the
-plain arrows reorder among siblings and change level, for as long as you stay
-in it, and Enter or Esc leaves. It is worth it when a category has a long way
-to travel. It used to be reachable by Alt+F10 and to handle only up and down; it
-is on the menu now, and does all four.
+**Reposition** — Category › Reposition, named as the Item menu's entry is,
+since it is the same idea — is those four moves without the Ctrl: `h`/`j`/`k`/`l`
+and the plain arrows reorder among siblings and change level, for as long as you
+stay in it. Enter keeps the category where the walk left it, Esc puts it back
+where it started. It is worth it when a category has a long way to travel. It
+used to be reachable by Alt+F10 and to handle only up and down; it is on the
+menu now, and does all four.
+
+While it lasts, the category in flight shows a ✥ where its kind indicator
+goes, as an item in flight shows an ↕ in place of its bullet, the F-key bar
+goes blank, and the status line names the keys. It has to: the permanent bar
+there names Ctrl+←/→/↑/↓, which is right everywhere else on the screen but
+wrong inside the mode, where the keys are bare and a chord is swallowed.
+
+The mark is not the item's ↕, because a category moves in four directions and
+an item in two. Unicode has no four-headed arrow — the move cursor everyone
+pictures lives in icon fonts, not in the arrow blocks — so this is the nearest
+single cell that radiates from a centre. It is East Asian Width Narrow into the
+bargain, which matches the `*` and `#` indicators it stands in for. The item's
+↕ is Ambiguous, which is right where it is: the bullet it replaces is Ambiguous
+too, so the two agree on a terminal that draws Ambiguous wide.
+
+The whole walk is one edit, exactly as an item's is. Nothing reaches the undo
+stack while the category is in flight, Enter commits it as a single step however
+far it travelled, and a walk that ends in the shape it started in is no edit at
+all. Ctrl+S mid-walk commits it first, so what lands on disk is what the screen
+shows.
+
+Esc is not an undo, though: it restores the state the mode captured on the way
+in. An item walks home one swap at a time because each step is its own inverse,
+but a category move cannot be stepped backwards — promote and demote are not
+inverses, and a move can add or drop whole sections across every view. An undo
+from inside the walk closes it for the same reason: what the walk would put
+back is the very state the undo has just replaced.
 
 ### View Manager (F8)
 

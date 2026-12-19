@@ -14,7 +14,7 @@ pub enum MenuAction {
     SectionRemove,
     ViewAdd,
     ViewProperties,
-    CategoryMove,
+    CategoryReposition,
     FileSave,
     FileProperties,
     Customize,
@@ -213,7 +213,7 @@ static CATMGR_CAT_SUB: &[SubItem] = &[
     SubItem { label: "Properties",  description: "View or change category properties",      key: "",         action: MenuAction::Noop,         children: None },
     SubItem { label: "Add",         description: "Add a new category",                      key: "",         action: MenuAction::Noop,         children: None },
     SubItem { label: "Discard",     description: "Discard the current category",            key: "",         action: MenuAction::Noop,         children: None },
-    SubItem { label: "Move",        description: "Move the selected category or change its level", key: "",         action: MenuAction::CategoryMove, children: None },
+    SubItem { label: "Reposition",  description: "Move the category up or down, or in and out a level", key: "",   action: MenuAction::CategoryReposition, children: None },
 ];
 
 static RETURN_SUB: &[SubItem] = &[

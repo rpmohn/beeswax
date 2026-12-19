@@ -1007,6 +1007,9 @@ fn handle_catmgr_input(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     }
 }
 
+/// Enter and Esc part company here, as they do in the item's Reposition: the
+/// walk is one edit held open, so Enter keeps the category where it was left
+/// and Esc puts it back where the walk started.
 fn handle_catmgr_move(app: &mut App, key: BareKey) {
     let code = key.code();
     app.vi_pending = None;   // clear any stale pending
@@ -1016,7 +1019,8 @@ fn handle_catmgr_move(app: &mut App, key: BareKey) {
         KeyCode::Char('j') | KeyCode::Down  => app.cat_move_down(),
         KeyCode::Char('h') | KeyCode::Left  => app.cat_promote(),
         KeyCode::Char('l') | KeyCode::Right => app.cat_demote(),
-        KeyCode::Enter | KeyCode::Esc => app.cat_move_confirm(),
+        KeyCode::Enter                     => app.cat_move_confirm(),
+        KeyCode::Esc                       => app.cat_move_cancel(),
         _ => {}
     }
 }

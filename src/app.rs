@@ -687,6 +687,24 @@ struct Snapshot {
     next_id:        usize,
 }
 
+/// What a Category Reposition has to put back when Esc aborts it, captured
+/// before its first step.
+///
+/// A category move cannot be walked backwards the way an item move can:
+/// promote and demote are not inverses, and `sync_dynamic_sections` can add or
+/// drop sections across every view and move `next_id`. The only honest revert
+/// is the whole snapshot, so the mode carries one.
+struct CatMoveStart {
+    snap:   Snapshot,
+    /// The row the walk started on. The tree restored is the tree it started
+    /// from, so this is where the category is found again.
+    cursor: usize,
+    /// `dirty` as the mode found it. An abort changed nothing and must not
+    /// leave the file looking edited, but `apply_snapshot` is undo's restore
+    /// and marks it dirty.
+    dirty:  bool,
+}
+
 // ── App ───────────────────────────────────────────────────────────────────────
 
 pub struct App {
@@ -707,6 +725,10 @@ pub struct App {
     // CatMgr
     pub categories:  Vec<Category>,
     pub cat_state:   CatMgrState,
+    /// Set for exactly as long as a Category Reposition is in flight: what Esc
+    /// puts back, and the flag that tells the four restructuring verbs they are
+    /// steps of one edit rather than edits of their own.
+    cat_move_start:  Option<CatMoveStart>,
     // ViewMgr
     pub vmgr_state:  ViewMgrState,
     // Column
@@ -1597,6 +1619,13 @@ pub fn cat_is_ancestor_or_equal(flat: &[FlatCat], candidate_id: usize, descendan
         (Some(cp), Some(dp)) => dp.starts_with(cp),
         _ => false,
     }
+}
+
+/// The tree's shape as undo cares about it: every category's id in tree order,
+/// each with the path it sits at. Two of these being equal is what tells a
+/// Reposition that went somewhere from a walk that came home again.
+fn cat_shape(cats: &[Category]) -> Vec<(usize, Vec<usize>)> {
+    flatten_cats(cats).into_iter().map(|e| (e.id, e.path)).collect()
 }
 
 pub fn flatten_cats(cats: &[Category]) -> Vec<FlatCat> {
@@ -2658,6 +2687,7 @@ impl App {
             mode:       Mode::Normal,
             categories: vec![main_cat],
             cat_state:  CatMgrState { cursor: 0, mode: CatMode::Normal, scroll_offset: std::cell::Cell::new(0), body_height: std::cell::Cell::new(0) },
+            cat_move_start: None,
             vmgr_state:  ViewMgrState { cursor: 0, mode: ViewMgrMode::Normal },
             col_cursor:  0,
             col_mode:    ColMode::Normal,
@@ -2717,6 +2747,7 @@ impl App {
             mode:       Mode::Normal,
             categories: data.categories,
             cat_state:  CatMgrState { cursor: 0, mode: CatMode::Normal, scroll_offset: std::cell::Cell::new(0), body_height: std::cell::Cell::new(0) },
+            cat_move_start: None,
             vmgr_state:  ViewMgrState { cursor: 0, mode: ViewMgrMode::Normal },
             col_cursor:  0,
             col_mode:    ColMode::Normal,
@@ -2777,14 +2808,22 @@ impl App {
     /// Call at the start of every mutation method. Saves current state for undo,
     /// clears the redo stack, and marks the file dirty.
     fn push_undo(&mut self) {
+        // Sync live cursor into the view struct so snapshots capture the correct position.
+        self.sync_cursor_to_view();
+        let snap = self.snapshot();
+        self.push_undo_snapshot(snap);
+    }
+
+    /// The bookkeeping half of `push_undo`, for the caller that cannot know
+    /// whether there is an edit to record until after it has tried to make one
+    /// and so has to take its snapshot early.  Hand-rolling this was how
+    /// `cat_move_up` and `cat_move_down` came to skip the save-point check.
+    fn push_undo_snapshot(&mut self, snap: Snapshot) {
         // If the save point was in the redo direction (we had undone past it),
         // branching now makes it permanently unreachable — invalidate it.
         if self.save_depth.map_or(false, |d| self.undo_stack.len() < d) {
             self.save_depth = None;
         }
-        // Sync live cursor into the view struct so snapshots capture the correct position.
-        self.sync_cursor_to_view();
-        let snap = self.snapshot();
         self.undo_stack.push(snap);
         self.redo_stack.clear();
         if self.file_path.is_some() { self.dirty = true; }
@@ -2835,6 +2874,13 @@ impl App {
         self.sec_mode  = SectionMode::Normal;
         self.vmgr_state.mode = ViewMgrMode::Normal;
         self.customize_state = None;
+        // A Category Reposition in flight is holding a snapshot of the state
+        // being replaced here.  Undoing out from under it would leave its Esc
+        // able to put the tree back to before the undo, so the mode goes with
+        // the state it belongs to.
+        if self.cat_move_start.take().is_some() {
+            self.cat_state.mode = CatMode::Normal;
+        }
         if self.file_path.is_some() { self.dirty = true; }
 
         // A window is not a dialog, though, and the screen is left as it was.
@@ -3164,7 +3210,7 @@ impl App {
             MenuAction::ColumnMove       => self.col_begin_move(),
             MenuAction::SectionAdd       => self.sec_open_add(SectionInsert::Below),
             MenuAction::SectionRemove    => self.sec_open_confirm_remove(),
-            MenuAction::CategoryMove     => self.cat_begin_move(),
+            MenuAction::CategoryReposition => self.cat_begin_move(),
             MenuAction::ViewAdd          => self.view_add_open(),
             MenuAction::ViewProperties   => self.open_view_props(),
             MenuAction::FileSave                => { self.handle_file_save(); }
@@ -7996,12 +8042,18 @@ impl App {
     pub fn cat_promote(&mut self) {
         // Move mode does all of moving, levels included, so it is allowed here.
         if !matches!(self.cat_state.mode, CatMode::Normal | CatMode::Move) { return; }
-        self.push_undo();
         let flat = flatten_cats(&self.categories);
         if flat.is_empty() { return; }
         let idx  = self.cat_state.cursor.min(flat.len() - 1);
         let path = flat[idx].path.clone();
         if path.len() <= 2 { return; }  // already top-level, or would become a second top-level
+        // After the two refusals above, not before: a promote at the top of the
+        // tree used to push a step that undid nothing, so a u following one did
+        // nothing either and the real edit under it took a second press.
+        //
+        // And not at all inside Reposition, where this is one step of a single
+        // edit that `cat_move_confirm` records once at the end.
+        if self.cat_move_start.is_none() { self.push_undo(); }
 
         let cat_id     = flat[idx].id;
         let parent_idx = path[path.len() - 2];
@@ -8021,13 +8073,14 @@ impl App {
     /// Demote: make current category the last child of its previous sibling.
     pub fn cat_demote(&mut self) {
         if !matches!(self.cat_state.mode, CatMode::Normal | CatMode::Move) { return; }
-        self.push_undo();
         let flat = flatten_cats(&self.categories);
         if flat.is_empty() { return; }
         let idx  = self.cat_state.cursor.min(flat.len() - 1);
         let path = flat[idx].path.clone();
         let my_idx = *path.last().unwrap();
         if my_idx == 0 { return; }  // no previous sibling
+        // After the refusals, and not inside Reposition -- see cat_promote.
+        if self.cat_move_start.is_none() { self.push_undo(); }
 
         let cat_id    = flat[idx].id;
         let prev_idx  = my_idx - 1;
@@ -8048,18 +8101,51 @@ impl App {
         self.sync_dynamic_sections();
     }
 
-    // ── Category Move (Alt+F10) ───────────────────────────────────────────────
+    // ── Category Reposition (Category > Reposition) ──────────────────────────
 
+    /// Category Reposition (Category > Reposition): hjkl and the arrows walk the
+    /// category through the tree, bare, until Enter or Esc.
     pub fn cat_begin_move(&mut self) {
-        if matches!(self.cat_state.mode, CatMode::Normal) {
-            self.cat_state.mode = CatMode::Move;
-        }
+        if !matches!(self.cat_state.mode, CatMode::Normal) { return; }
+        // Taken before the first step, because it is both what Esc puts back and
+        // what tells a real move from a walk that wandered off and came home.
+        self.sync_cursor_to_view();
+        self.cat_move_start = Some(CatMoveStart {
+            snap:   self.snapshot(),
+            cursor: self.cat_state.cursor,
+            dirty:  self.dirty,
+        });
+        self.cat_state.mode = CatMode::Move;
     }
 
+    /// Enter: keep the category where the walk left it, and record the walk as
+    /// the one edit it was -- or as no edit at all, if the shape it ends in is
+    /// the shape it began in.
     pub fn cat_move_confirm(&mut self) {
         self.cat_state.mode = CatMode::Normal;
         // Moving a category changes tree order, which Category order sections follow.
         self.resort_sections();
+        let Some(start) = self.cat_move_start.take() else { return };
+        if cat_shape(&start.snap.categories) == cat_shape(&self.categories) { return; }
+        // The pre-walk state, pushed after the fact rather than before: only the
+        // end of the walk can say whether there was an edit to record. The stack
+        // holds pre-states either way, so undo finds what it expects.
+        self.push_undo_snapshot(start.snap);
+    }
+
+    /// Esc: put the category back where the walk started, as Esc does in the
+    /// item's Reposition. Restores the snapshot whole and leaves the undo stack
+    /// alone -- nothing happened, so there is nothing to undo.
+    pub fn cat_move_cancel(&mut self) {
+        if !matches!(self.cat_state.mode, CatMode::Move) { return; }
+        self.cat_state.mode = CatMode::Normal;
+        let Some(start) = self.cat_move_start.take() else { return };
+        self.apply_snapshot(start.snap);
+        // apply_snapshot clamps the Category Manager's cursor but cannot know
+        // which row the walk began on, and marks the file dirty the way undo's
+        // restore does. Both go back as they were found.
+        self.cat_state.cursor = start.cursor;
+        self.dirty = start.dirty;
     }
 
     pub fn cat_move_up(&mut self) {
@@ -8067,15 +8153,20 @@ impl App {
         let Some(entry) = flat.get(self.cat_state.cursor) else { return };
         let id = entry.id;
         let path = entry.path.clone();
-        let snap = self.snapshot();
+        // Snapshot first, because only the swap itself can say whether there
+        // was anywhere to go -- and through push_undo_snapshot, so that the
+        // save point is invalidated the way every other edit invalidates it.
+        // None of it inside Reposition, which records the walk once at the end.
+        let snap = self.cat_move_start.is_none().then(|| {
+            self.sync_cursor_to_view();
+            self.snapshot()
+        });
         if swap_cat_in_tree(&mut self.categories, &path, true) {
-            self.undo_stack.push(snap);
-            self.redo_stack.clear();
+            if let Some(snap) = snap { self.push_undo_snapshot(snap); }
             let new_flat = flatten_cats(&self.categories);
             if let Some(pos) = new_flat.iter().position(|f| f.id == id) {
                 self.cat_state.cursor = pos;
             }
-            if self.file_path.is_some() { self.dirty = true; }
             // Reordering siblings changes tree order, which a view sorted by
             // CategoryOrder follows.  cat_promote and cat_demote have always
             // done this; these two did it only when Move mode was left, so a
@@ -8089,15 +8180,16 @@ impl App {
         let Some(entry) = flat.get(self.cat_state.cursor) else { return };
         let id = entry.id;
         let path = entry.path.clone();
-        let snap = self.snapshot();
+        let snap = self.cat_move_start.is_none().then(|| {   // see cat_move_up
+            self.sync_cursor_to_view();
+            self.snapshot()
+        });
         if swap_cat_in_tree(&mut self.categories, &path, false) {
-            self.undo_stack.push(snap);
-            self.redo_stack.clear();
+            if let Some(snap) = snap { self.push_undo_snapshot(snap); }
             let new_flat = flatten_cats(&self.categories);
             if let Some(pos) = new_flat.iter().position(|f| f.id == id) {
                 self.cat_state.cursor = pos;
             }
-            if self.file_path.is_some() { self.dirty = true; }
             self.sync_dynamic_sections();   // see cat_move_up
         }
     }
@@ -8587,6 +8679,11 @@ impl App {
         } else if matches!(&self.cat_state.mode,
                            CatMode::Edit { .. } | CatMode::Create { .. }) {
             self.cat_confirm();
+        } else if matches!(&self.cat_state.mode, CatMode::Move) {
+            // As with Mode::ItemMove above: a walk in flight is an uncommitted
+            // edit, and a save must not leave an Esc able to put the category
+            // back behind what has gone to disk.
+            self.cat_move_confirm();
         } else if matches!(&self.vmgr_state.mode, ViewMgrMode::Rename { .. }) {
             self.vmgr_rename_confirm();
         }
