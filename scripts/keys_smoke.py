@@ -620,6 +620,82 @@ def main():
     checks.check("the last of them crosses back right",
                  layout(["\x08", "\x08", "l", "l", "\x08", "\x0c"]), (1, ["When", "Entry"]))
 
+    checks.section("Column Reposition mode")
+
+    CH, CL, CZ = "\x08", "\x0c", "\x1a"       # Ctrl+h / Ctrl+l / Ctrl+z
+    COL_ADD    = [alt("l"), "j", ENTER] + [alt("l"), "j", "j", ENTER]
+    MENU_COL_MOVE = [alt("v"), "c", "r"]      # View > Column > Reposition
+    BASE_COLS  = (0, ["Entry", "When"])
+    SWAPPED    = (0, ["When", "Entry"])
+
+    def col_screen(keys):
+        """The whole View screen after `keys`, with two columns and one item."""
+        item = ["o"] + list("Buy milk") + [ENTER]
+        return screen(app.run(path("cols.bwx"), item + COL_ADD + keys,
+                              save=False, cols=100)).split("\n")
+
+    def col_menu_row(label):
+        """The open Column panel's line carrying `label`."""
+        for r in col_screen([alt("v"), "c"]):
+            if "\u2502" in r and label in r:
+                return " ".join(r.split("\u2502")[-2].split())
+        return ""
+
+    # Ctrl+h and Ctrl+l recorded no undo step whatever, so a u pressed to take a
+    # column move back reached past it to the column's creation and deleted the
+    # column instead.  Both of these failed as (0, ["Entry"]) before.
+    checks.check("Ctrl+h is an undo step of its own, which it was not",
+                 layout(["l", "l", CH, "u"]), BASE_COLS)
+    checks.check("and so is crossing the main section",
+                 layout(["h", CH, "u"]), BASE_COLS)
+
+    # The entry carries the name the Item and Category menus give the same move.
+    checks.check("the entry is called Reposition, as the other two are",
+                 col_menu_row("eposition"), "Reposition")
+    checks.check("the mode takes the status line over while it lasts",
+                 (col_screen(["l", "l"] + MENU_COL_MOVE)[-1],
+                  "View: " in col_screen(["l", "l"] + MENU_COL_MOVE + [ENTER])[-1]),
+                 (" Moving: h/l or \u2190/\u2192 to place the column,"
+                  " Enter to keep it, Esc to put it back.",
+                  True))
+    # The mark takes the first cell of the header name, a column having no
+    # indicator of its own to stand down the way an item has a bullet.
+    def head_cell(keys):
+        for r in col_screen(keys):
+            if "Entry" in r and "When" in r:
+                return r.split()[-2:]
+        return []
+    checks.check("the travelling column wears a mark in its header",
+                 (head_cell(["l", "l"] + MENU_COL_MOVE),
+                  head_cell(["l", "l"] + MENU_COL_MOVE + [ENTER])),
+                 (["Entry", "\u2194When"], ["Entry", "When"]))
+
+    # The walk is one edit held open, as the other two are.
+    checks.check("Esc puts the column back where the walk started",
+                 (layout(["l", "l"] + MENU_COL_MOVE + ["h"]),
+                  layout(["l", "l"] + MENU_COL_MOVE + ["h", ESC])),
+                 (SWAPPED, BASE_COLS))
+    # Three steps: a swap, then a crossing, then a press with nowhere to go.
+    checks.check("the whole walk is a single undo step",
+                 [layout(["l", "l"] + MENU_COL_MOVE + ["h", "h", "h", ENTER] + ["u"] * n)
+                  for n in (0, 1)],
+                 [(1, ["When", "Entry"]), BASE_COLS])
+    # These two need the Ctrl+h underneath to be worth anything: the one u has
+    # to reach past the walk to a real edit, and finds it only if the walk left
+    # nothing of its own on the stack.
+    checks.check("a walk that ends in the layout it began in is no edit at all",
+                 layout(["l", "l", CH] + MENU_COL_MOVE + ["l", "h", ENTER, "u"]),
+                 BASE_COLS)
+    checks.check("and an abandoned one leaves the stack as it found it",
+                 layout(["l", "l", CH] + MENU_COL_MOVE + ["h", ESC, "u"]), BASE_COLS)
+    checks.check("a save mid-walk commits the walk",
+                 layout(["l", "l"] + MENU_COL_MOVE + ["h", CTRL_S, ESC]), SWAPPED)
+    # Unlike the Category Manager's, this mode is dispatched above the undo
+    # chords, so Ctrl+Z cannot be reached from inside it at all -- which is why
+    # it needs no guard against undoing the state its Esc would put back.
+    checks.check("undo cannot be reached from inside the mode",
+                 layout(["l", "l"] + MENU_COL_MOVE + ["h", CZ, ENTER]), SWAPPED)
+
     # `O` anchors the cursor one row up so confirm() inserts before it. Backing
     # out of the create has to undo that anchor, on both exit paths, or the
     # cursor creeps upward every time.
@@ -2006,12 +2082,17 @@ def main():
 
     # RIGHT opens a nested panel where there is one, and otherwise moves along
     # the bar; LEFT shuts the nested panel, and otherwise moves the other way.
+    # Reposition is the witness that the Column panel is the one open: it is an
+    # entry of that panel and of no menu on the bar.  Width used to be, and was
+    # dropped -- it opened the Properties form on its own second field, which is
+    # one Tab away once the form is up.
     nested = panel([alt("v"), DOWN, DOWN, RIGHT])
     checks.check("RIGHT opens a nested panel beside its parent",
-                 ("Width" in "".join(nested), panel_x(nested) == nested[0].index("View")),
+                 ("Reposition" in "".join(nested),
+                  panel_x(nested) == nested[0].index("View")),
                  (True, True))
     checks.check("and LEFT shuts it again",
-                 "Width" in "".join(panel([alt("v"), DOWN, DOWN, RIGHT, LEFT])), False)
+                 "Reposition" in "".join(panel([alt("v"), DOWN, DOWN, RIGHT, LEFT])), False)
     checks.check("RIGHT on an entry without one moves to the next menu",
                  "Redo" in "".join(panel([alt("f"), RIGHT])), True)
     checks.check("and LEFT moves to the one before, wrapping off the left end",
@@ -2055,6 +2136,58 @@ def main():
                  "Remove x")
     checks.check("and so does the Category Manager's own menu",
                  panel_row(panel([F9, alt("r")]), "View"), "View F9")
+
+    # ── Alt re-aims an open menu ────────────────────────────────────────────
+    # The chord that opens a menu moves between them too, which is what a menu
+    # bar is expected to do.  It has to be caught above BareKey::dispatch,
+    # which swallows every chord, so until this went in the bar was the one
+    # place in the app where the Alt letters did nothing.
+    reaimed = "".join(panel([alt("f"), alt("i")]))
+    checks.check("Alt and a letter re-aim an open menu",
+                 ("BrkAssign" in reaimed, "Exit beeswax" in reaimed),
+                 (True, False))
+    # The nested panel belongs to the menu that was open, so it goes with it
+    # rather than following the cursor into the new one.
+    nested_reaimed = "".join(panel([alt("v"), DOWN, DOWN, RIGHT, alt("e")]))
+    checks.check("even from inside a nested panel, which shuts with it",
+                 ("Redo" in nested_reaimed, "Width" in nested_reaimed),
+                 (True, False))
+    # An unclaimed Alt chord is swallowed rather than falling through to be read
+    # as a bare letter: Alt+w must not choose Width the way a bare w would.
+    checks.check("and a letter that names no menu leaves the open one alone",
+                 bars([alt("v"), DOWN, DOWN, alt("z")])[1],
+                 " Edit view column definitions")
+    checks.check("the Category Manager's bar answers the same way",
+                 panel_row(panel([F9, alt("f"), alt("r")]), "View"), "View F9")
+
+    # View > Column was Properties, Add, Remove, Move, Width.  Remove held the R
+    # that Reposition wanted and is Delete now, which is also the verb the entry
+    # has always called; Width opened the Properties form on its own second
+    # field and is gone, the form being one Tab wide.
+    def nested_entries(rows):
+        """Entries of the rightmost open panel, read down its own box.
+
+        Rows carry two panels side by side here, and not at the same indices on
+        every line, so the nested box is found by where its corner sits.
+        """
+        x = max((r.index("\u250c") for r in rows if "\u250c" in r), default=-1)
+        out = []
+        for r in rows:
+            cell = r[x:]
+            if cell.startswith("\u2502") and cell.count("\u2502") > 1:
+                out.append(" ".join(cell.split("\u2502")[1].split()))
+        return out
+
+    column_panel = panel([alt("v"), DOWN, DOWN, RIGHT])
+    checks.check("View > Column is Properties, Add, Delete, Reposition",
+                 (nested_entries(column_panel),
+                  ("Remove" in "".join(column_panel),
+                   "Width" in "".join(column_panel))),
+                 (["Properties", "Add", "Delete", "Reposition"], (False, False)))
+    checks.check("which lets Reposition answer to its R",
+                 " Moving: h/l" in panel([alt("l"), ENTER, "l",
+                                          alt("v"), "c", "r"])[-1],
+                 True)
 
     # ── A letter that is not the first ──────────────────────────────────────
     # "E&xit beeswax" is drawn without its marker and picked by the x, which is

@@ -275,6 +275,24 @@ pub fn handle_event(app: &mut App, event: Event) {
 
     // Menu takes priority over all other input
     if !matches!(app.menu, MenuState::Closed) {
+        // Alt+letter re-aims at another root menu from inside an open one --
+        // the same chord that opened this one, and the thing a menu bar is
+        // expected to do.  It has to be caught here, above BareKey::dispatch,
+        // because that swallows every chord: the bar was the one place in the
+        // app where the Alt letters did nothing.
+        //
+        // `open_menu_at` replaces MenuState outright, so a nested panel left
+        // open under the old menu goes with it rather than following the
+        // cursor into the new one.  An unclaimed Alt chord is swallowed all
+        // the same -- as it is in handle_catmgr_normal -- so that it cannot
+        // reach handle_menu below and be read as a bare letter, where Alt+w
+        // would choose Width.
+        if modifiers.contains(KeyModifiers::ALT) {
+            if let KeyCode::Char(ch) = code {
+                app.open_menu_at(ch);
+                return;
+            }
+        }
         BareKey::dispatch(code, modifiers, app, handle_menu);
         return;
     }
@@ -1235,12 +1253,16 @@ fn handle_item_move(app: &mut App, key: BareKey) {
     }
 }
 
+/// Enter and Esc part company here, as they do in the item and category
+/// Repositions: the walk is one edit held open, so Enter keeps the column where
+/// it was left and Esc puts it back where the walk started.
 fn handle_col_move(app: &mut App, key: BareKey) {
     let code = key.code();
     match code {
         KeyCode::Left  | KeyCode::Char('h') => app.col_move_left(),
         KeyCode::Right | KeyCode::Char('l') => app.col_move_right(),
-        KeyCode::Enter | KeyCode::Esc => { app.col_mode = ColMode::Normal; }
+        KeyCode::Enter                      => app.col_move_confirm(),
+        KeyCode::Esc                        => app.col_move_cancel(),
         _ => {}
     }
 }

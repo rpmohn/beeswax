@@ -169,8 +169,9 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
         &CHOICES_FKEYS   // F3 = Choices (opens filter picker)
     } else if matches!(app.sec_mode, SectionMode::Props { .. }) {
         &MENU_FKEYS   // Head field — no F3
-    } else if matches!(app.mode, Mode::ItemMove { .. }) {
-        &MOVE_FKEYS
+    } else if matches!(app.mode, Mode::ItemMove { .. })
+           || matches!(app.col_mode, ColMode::Move) {
+        &MOVE_FKEYS   // all three Reposition modes blank the bar
     } else if matches!(app.mode, Mode::ItemProps { .. }) {
         &ITEM_PROPS_FKEYS
     } else if matches!(app.mode, Mode::ConfirmDeleteItem { .. } | Mode::ConfirmDiscardItem { .. }) {

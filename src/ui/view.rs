@@ -20,6 +20,13 @@ const ITEM_PREFIX:       &str = "    \u{2022} ";   // bullet  •
 const ITEM_NOTE_PREFIX:  &str = "    \u{266A} ";   // musical eighth note ♪ (single note indicator)
 const ITEM_DONE_PREFIX:  &str = "    \u{203C} ";   // double exclamation mark ‼
 const ITEM_MOVE_PREFIX:  &str = "    \u{2195} ";   // up-down arrow ↕ (item in flight)
+/// The mark the column in flight wears at the head of its header cell.
+///
+/// ↔ to the item's ↕, because a column moves left and right where an item
+/// moves up and down.  It costs the first cell of the header name: a column has
+/// no indicator of its own to stand down, the way an item has a bullet and a
+/// category a kind glyph, so there is nowhere else for it to go.
+const COL_MOVE_MARK:     &str = "\u{2194}";        // left-right arrow ↔ (column in flight)
 use crate::model::{FilterOp, SortNewItems, SortOn, SortOrder, SortSeq};
 use crate::model::ColFormat;
 use crate::model::{CategoryKind, Column, DateDisplay, Clock, DateFmtCode};
@@ -49,6 +56,10 @@ fn status_line(app: &App, width: u16) -> Line<'static> {
     if matches!(app.mode, Mode::ItemMove { .. }) {
         return Line::from(Span::raw(
             " Moving: j/k or \u{2191}/\u{2193} to place the item, Enter to keep it, Esc to put it back."));
+    }
+    if matches!(app.col_mode, ColMode::Move) {
+        return Line::from(Span::raw(
+            " Moving: h/l or \u{2190}/\u{2192} to place the column, Enter to keep it, Esc to put it back."));
     }
     if let Mode::ItemProps { cursor, edit_buf, .. } = &app.mode {
         let s = if edit_buf.is_some() {
@@ -146,7 +157,8 @@ pub fn render(frame: &mut Frame, app: &App) {
         } else {
             app.theme.view_col_head
         };
-        let left_head_vals: Vec<String> = left_cols.iter().map(|c| c.name.clone()).collect();
+        let left_head_vals: Vec<String> =
+            left_cols.iter().enumerate().map(|(i, c)| head_name(app, i, c)).collect();
         let left_active  = if cursor_on_head { active_col.filter(|&i| i < lc) } else { None };
         let left_head_edit = head_cell_edit(left_active, &app.mode);
         let left_head_spans = col_cells(left_cols, &left_head_vals,
@@ -211,7 +223,8 @@ pub fn render(frame: &mut Frame, app: &App) {
         }
 
         // Right column header cells
-        let right_head_vals: Vec<String> = right_cols.iter().map(|c| c.name.clone()).collect();
+        let right_head_vals: Vec<String> =
+            right_cols.iter().enumerate().map(|(i, c)| head_name(app, lc + i, c)).collect();
         let right_active = if cursor_on_head { active_col.filter(|&i| i >= lc).map(|i| i - lc) } else { None };
         let right_head_edit = head_cell_edit(right_active.map(|i| i + lc), &app.mode);
         let right_head_spans = col_cells(right_cols, &right_head_vals,
@@ -1833,6 +1846,20 @@ fn head_cell_edit<'a>(active_col: Option<usize>, mode: &'a Mode) -> Option<(&'a 
 /// `active_col` (0-indexed within `columns`) highlights that cell.
 /// `cell_edit` supplies (buffer, cursor) to show an edit cursor in the active cell.
 /// `autocomplete_hint` is a dim suffix shown after the cursor in the active edit cell.
+/// A column header's text: its name, or the name behind the Reposition mark
+/// while this is the column in flight.
+///
+/// `idx` is the column's index into `view.columns`, which `col_cursor` numbers
+/// from one.  `col_cells` runs the result through `pad_or_trunc`, so a column
+/// too narrow for both shows the mark and as much of the name as will fit.
+fn head_name(app: &App, idx: usize, col: &Column) -> String {
+    if matches!(app.col_mode, ColMode::Move) && app.col_cursor == idx + 1 {
+        format!("{}{}", COL_MOVE_MARK, col.name)
+    } else {
+        col.name.clone()
+    }
+}
+
 fn col_cells(
     columns: &[Column],
     values: &[String],

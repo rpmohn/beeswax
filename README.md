@@ -62,8 +62,8 @@ everywhere as well, so nothing requires the vi bindings.
 The modifiers divide up as follows. Unprefixed keys are vi verbs and motions
 acting on the item under the cursor. **Shift** gives the reverse or the larger
 version of the unshifted key. **Alt** has two jobs, split by the kind of key:
-a letter opens the menu of that name, and a direction adds structure around the
-items — a section or a column. Structural editing follows VimOutliner, which
+a letter opens the menu of that name — or re-aims an open menu at it — and a
+direction adds structure around the items — a section or a column. Structural editing follows VimOutliner, which
 leaves it to plain vim: `o`/`O` to make a sibling, `>>`/`<<` to change its
 level.
 
@@ -169,6 +169,13 @@ bar stays where it is with that name highlighted, and the entries hang
 underneath it in a panel, one to a line, each with the key that does the same
 thing in a column on the right where there is one.
 
+The same chord moves between menus with one already open: Alt+I from inside the
+File menu shuts File and opens Item, including from inside a nested panel, which
+shuts with the menu it belonged to rather than following the cursor across. An
+Alt letter that names no menu leaves the open one exactly as it was — it is
+swallowed rather than read as a bare letter, so Alt+W cannot choose an entry
+the way a bare `w` would.
+
 | Screen | Menus |
 |---|---|
 | View screen, View Manager | File, Edit, Item, Category, View, Tools, Help |
@@ -176,7 +183,7 @@ thing in a column on the right where there is one.
 
 | Key | Action |
 |-----|--------|
-| Alt+*letter* | Open the menu whose underlined letter that is |
+| Alt+*letter* | Open the menu whose underlined letter that is, or re-aim an open one at it |
 | ↑ / ↓ | Up / down the open panel, stepping over entries that do nothing |
 | → | Open a nested panel; where the entry has none, the next menu |
 | ← | Shut a nested panel; where none is open, the previous menu |
@@ -233,7 +240,7 @@ F-key bar goes blank, and the status line names the keys: `j`/`k` or ↑/↓ wal
 the item up and down its own section, Enter keeps it where the walk left it,
 Esc puts it back where it started. There is no left or right — an item has no
 level to change, which is the one way this differs from the Category Manager's
-move mode.
+Reposition.
 
 The whole walk is one edit. Nothing reaches the undo stack while the item is in
 flight, which is what lets Esc abandon the walk: there is nothing to take back,
@@ -327,12 +334,31 @@ it across: the leftmost column on the right-hand side moves left onto the
 left-hand side, and the rightmost on the left-hand side moves right. A column
 only stops when it reaches the outer edge of the row, not at the main section.
 
-Alt+V › Column › Move opens a sticky move mode for the current column, the
-same idea as the two Repositions: `h`/`l` or ←/→ move it without a modifier
-held, for as long as you stay in it, and Enter or Esc leaves. Worth it when a
-column has several places to travel; `Ctrl+h`/`Ctrl+l` is quicker for one step.
-This one is still a step at a time, though: each press is its own undo step,
-and Esc leaves the column where it stands rather than putting it back.
+**Reposition** — Alt+V › Column › Reposition, the third of the three modes of
+that name — is the same move without the Ctrl: `h`/`l` or ←/→ walk the column
+across the row for as long as you stay in it. Enter keeps it where the walk
+left it, Esc puts it back where it started. Worth it when a column has several
+places to travel; `Ctrl+h`/`Ctrl+l` is quicker for one step.
+
+While it lasts, the column in flight wears a ↔ at the head of its header cell,
+on every section-head row the header appears on — ↔ to the item's ↕, because a
+column moves left and right where an item moves up and down. The mark costs the
+first cell of the header name, since a column has no indicator of its own to
+stand down; a column too narrow for both shows the mark and as much of the name
+as will fit. The F-key bar goes blank and the status line names the keys, as in
+the other two modes.
+
+The whole walk is one edit, as the other two are: Enter commits it as a single
+undo step however far the column travelled, including across the main section,
+and a walk that ends in the layout it started in is no edit at all. Ctrl+S
+mid-walk commits it first. Undo is simply out of reach inside this mode — the
+keys are bare, so the chord is swallowed — which is why it needs no equivalent
+of the Category Manager's guard against undoing out from under a walk.
+
+**Ctrl+h**/**Ctrl+l** were not undoable at all until this went in. They never
+recorded a step, so a `u` pressed to take a column move back reached straight
+past it to the column's creation and deleted the column instead. Each press is
+now its own undo step, crossing the main section included.
 
 ### Lists and pickers
 

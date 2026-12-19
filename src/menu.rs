@@ -6,10 +6,9 @@ pub enum MenuAction {
     About,
     ReturnToView,
     ColumnAdd,
-    ColumnRemove,
+    ColumnDelete,              // was ColumnRemove, and labelled Remove
     ColumnProperties,
-    ColumnMove,
-    ColumnWidth,
+    ColumnReposition,          // was ColumnMove
     SectionAdd,
     SectionRemove,
     ViewAdd,
@@ -157,9 +156,8 @@ static CATEGORY_SUB: &[SubItem] = &[
 static COLUMN_SUB: &[SubSubItem] = &[
     SubSubItem { label: "Properties", description: "Edit the current column's name and width", key: "",         action: MenuAction::ColumnProperties },
     SubSubItem { label: "Add",        description: "Add a new column to the view",              key: "",         action: MenuAction::ColumnAdd },
-    SubSubItem { label: "Remove",     description: "Remove the current column from the view",   key: "",         action: MenuAction::ColumnRemove },
-    SubSubItem { label: "Move",       description: "Move the current column left or right",     key: "",         action: MenuAction::ColumnMove },
-    SubSubItem { label: "Width",      description: "Change the width of the current column",    key: "",         action: MenuAction::ColumnWidth },
+    SubSubItem { label: "Delete",     description: "Delete the current column from the view",   key: "",         action: MenuAction::ColumnDelete },
+    SubSubItem { label: "Reposition", description: "Move the current column left or right",     key: "",         action: MenuAction::ColumnReposition },
 ];
 
 static SECTION_SUB: &[SubSubItem] = &[

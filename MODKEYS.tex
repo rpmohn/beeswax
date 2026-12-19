@@ -76,11 +76,15 @@ in two, because \key{Ctrl+S}/\key{Ctrl+Q} being unrefusable is a real
 difference from undo and view cycling. The grouping differs; the inventory does
 not.
 
-Both \key{Reposition} modes drop the \key{Ctrl}: inside them the keys are bare
-and \texttt{BareKey::dispatch} swallows every chord. That is why the Category
-Manager's permanent status bar, which names the \key{Ctrl} spellings, has to
-stand aside for a hint of the mode's own --- it was naming four keys that all
-did nothing for exactly as long as it was the only instruction on screen.}
+All three \key{Reposition} modes drop the \key{Ctrl}: inside them the keys are
+bare and \texttt{BareKey::dispatch} swallows every chord. That is why the
+Category Manager's permanent status bar, which names the \key{Ctrl} spellings,
+has to stand aside for a hint of the mode's own --- it was naming four keys that
+all did nothing for exactly as long as it was the only instruction on screen.
+The swallowing cuts both ways: \key{Ctrl+Z} cannot be reached from inside the
+column's mode, which is dispatched above the undo chords, but it can from inside
+the Category Manager's, which is dispatched below them --- so only that one
+needs a guard against undoing the state its \key{Esc} would put back.}
 
 \sub{Five letters mean more than one thing}
 
@@ -111,9 +115,10 @@ the View Manager's own dispatch, which is the one height that reaches every
 screen the File menu reaches while leaving every modal that returns earlier to
 refuse it by having gone first. Two modes are dispatched \textit{below} that
 point and so are named in the guard rather than fallen through --- the View
-Manager's delete confirmation and the Category Manager's move mode.  The two
-move modes on the View screen, a column's and an item's, need no naming: both
-are dispatched above the guard and refuse it by having returned first.
+Manager's delete confirmation and the Category Manager's \key{Reposition}.  The
+two \key{Reposition} modes on the View screen, a column's and an item's, need no
+naming: both are dispatched above the guard and refuse it by having returned
+first.
 
 Undo, redo and view cycling sit at the \textit{other} end, below every dialog
 and just above the screen dispatch, so an open modal swallows them by not
@@ -125,7 +130,7 @@ them unable to refuse: 445b8d2 has the two bugs that came of it.
 \begin{tabular}{|L{2.4cm}|L{6.0cm}|L{4.5cm}|}
 \hline
 \textbf{Key} & \textbf{Action} & \textbf{Job}\\\hline\hline
-\key{Alt+}\textit{letter} & Open the menu of that name, straight onto its entries & name a menu\\\hline
+\key{Alt+}\textit{letter} & Open the menu of that name, straight onto its entries; with one already open, re-aim it at that menu instead & name a menu\\\hline
 \key{Alt+h/l} & Add a column left / right            & add structure\\\hline
 \key{Alt+j/k} & Add a section below / above          & add structure\\\hline
 \end{tabular}
@@ -138,6 +143,16 @@ Category, Return, Help in the Category Manager. The letter is tried against the
 menu names first and the quick adds have what is left, so Alt plus a
 \textit{direction} is always an add and Alt plus any other letter is always a
 menu.
+
+Re-aiming had to be caught in \texttt{handle\_event} \textit{above} the menu's
+own \texttt{BareKey::dispatch}, which swallows every chord: the bar was the one
+place in the app where the Alt letters did nothing, so the chord that opened a
+menu could not move off it.  \texttt{open\_menu\_at} replaces
+\texttt{MenuState} outright, which is what makes a nested panel shut with the
+menu it hung under.  An unclaimed Alt chord is swallowed there too, for the
+reason \texttt{handle\_catmgr\_normal} swallows one: reaching
+\texttt{handle\_menu} below, it would be read as a bare letter and choose an
+entry.
 
 That held by luck until a Help menu was added and took \key{Alt+h} from the
 left-hand column add: \texttt{open\_menu\_at} is tried first, the add simply

@@ -705,6 +705,19 @@ struct CatMoveStart {
     dirty:  bool,
 }
 
+/// What a Column Reposition has to put back when Esc aborts it.
+///
+/// Narrower than `CatMoveStart` because `Snapshot` already carries `col_cursor`
+/// and the whole `view`, where the Category Manager's cursor lives outside it.
+/// A column walk could have been stepped backwards instead -- unlike a
+/// category's, its two moves really are inverses -- but the snapshot is what
+/// the "did anything actually move?" test needs anyway, so both modes use the
+/// one mechanism.
+struct ColMoveStart {
+    snap:  Snapshot,
+    dirty: bool,
+}
+
 // ── App ───────────────────────────────────────────────────────────────────────
 
 pub struct App {
@@ -734,6 +747,10 @@ pub struct App {
     // Column
     pub col_cursor:  usize,
     pub col_mode:    ColMode,
+    /// Set for exactly as long as a Column Reposition is in flight: what Esc
+    /// puts back, and the flag that tells the two move verbs they are steps of
+    /// one edit rather than edits of their own.
+    col_move_start:  Option<ColMoveStart>,
     /// Which sub-row within the current multi-assignment item is highlighted (col_cursor > 0 only).
     pub sub_row:     usize,
     // Assignment Profile
@@ -1626,6 +1643,14 @@ pub fn cat_is_ancestor_or_equal(flat: &[FlatCat], candidate_id: usize, descendan
 /// Reposition that went somewhere from a walk that came home again.
 fn cat_shape(cats: &[Category]) -> Vec<(usize, Vec<usize>)> {
     flatten_cats(cats).into_iter().map(|e| (e.id, e.path)).collect()
+}
+
+/// A view's column layout as undo cares about it: the columns in order by id,
+/// and where the main section sits among them.  `left_count` has to be in here
+/// because crossing the main section changes only that -- the vector is left
+/// alone -- so a shape without it would call a crossing no move at all.
+fn col_shape(view: &View) -> (usize, Vec<usize>) {
+    (view.left_count, view.columns.iter().map(|c| c.id).collect())
 }
 
 pub fn flatten_cats(cats: &[Category]) -> Vec<FlatCat> {
@@ -2691,6 +2716,7 @@ impl App {
             vmgr_state:  ViewMgrState { cursor: 0, mode: ViewMgrMode::Normal },
             col_cursor:  0,
             col_mode:    ColMode::Normal,
+            col_move_start: None,
             sub_row:     0,
             assign_mode: AssignMode::Normal,
             cat_search:  None,
@@ -2751,6 +2777,7 @@ impl App {
             vmgr_state:  ViewMgrState { cursor: 0, mode: ViewMgrMode::Normal },
             col_cursor:  0,
             col_mode:    ColMode::Normal,
+            col_move_start: None,
             sub_row:     0,
             assign_mode: AssignMode::Normal,
             cat_search:  None,
@@ -2874,13 +2901,15 @@ impl App {
         self.sec_mode  = SectionMode::Normal;
         self.vmgr_state.mode = ViewMgrMode::Normal;
         self.customize_state = None;
-        // A Category Reposition in flight is holding a snapshot of the state
-        // being replaced here.  Undoing out from under it would leave its Esc
-        // able to put the tree back to before the undo, so the mode goes with
-        // the state it belongs to.
+        // A Reposition in flight is holding a snapshot of the state being
+        // replaced here.  Undoing out from under it would leave its Esc able to
+        // put things back to before the undo, so the mode goes with the state it
+        // belongs to.  `col_mode` is reset above already; the Category Manager's
+        // is not, being a window rather than a dialog.
         if self.cat_move_start.take().is_some() {
             self.cat_state.mode = CatMode::Normal;
         }
+        self.col_move_start = None;
         if self.file_path.is_some() { self.dirty = true; }
 
         // A window is not a dialog, though, and the screen is left as it was.
@@ -3205,9 +3234,8 @@ impl App {
             }
             MenuAction::ColumnAdd        => self.col_open_form(true,  ColFormField::Head),
             MenuAction::ColumnProperties => self.col_open_form(false, ColFormField::Head),
-            MenuAction::ColumnWidth      => self.col_open_form(false, ColFormField::Width),
-            MenuAction::ColumnRemove     => self.col_delete(),
-            MenuAction::ColumnMove       => self.col_begin_move(),
+            MenuAction::ColumnDelete     => self.col_delete(),
+            MenuAction::ColumnReposition => self.col_begin_move(),
             MenuAction::SectionAdd       => self.sec_open_add(SectionInsert::Below),
             MenuAction::SectionRemove    => self.sec_open_confirm_remove(),
             MenuAction::CategoryReposition => self.cat_begin_move(),
@@ -4926,10 +4954,43 @@ impl App {
         self.clamp_cursor_to_visible();
     }
 
+    /// Column Reposition (View > Column > Reposition): h/l and the arrows walk
+    /// the column across the row, bare, until Enter or Esc.
     pub fn col_begin_move(&mut self) {
-        if self.col_cursor > 0 && !self.view.columns.is_empty() {
-            self.col_mode = ColMode::Move;
-        }
+        if self.col_cursor == 0 || self.view.columns.is_empty() { return; }
+        if !matches!(self.col_mode, ColMode::Normal) { return; }
+        // Taken before the first step: what Esc puts back, and what tells a real
+        // move from a walk that wandered off and came home again.
+        self.sync_cursor_to_view();
+        self.col_move_start = Some(ColMoveStart { snap: self.snapshot(), dirty: self.dirty });
+        self.col_mode = ColMode::Move;
+    }
+
+    /// Enter: keep the column where the walk left it, and record the walk as the
+    /// one edit it was -- or as no edit at all, if the layout it ends in is the
+    /// layout it began in.
+    pub fn col_move_confirm(&mut self) {
+        self.col_mode = ColMode::Normal;
+        let Some(start) = self.col_move_start.take() else { return };
+        if col_shape(&start.snap.view) == col_shape(&self.view) { return; }
+        // The pre-walk state, pushed after the fact: only the end of the walk
+        // can say whether there was an edit to record.  See cat_move_confirm.
+        self.push_undo_snapshot(start.snap);
+    }
+
+    /// Esc: put the column back where the walk started, as Esc does in the item
+    /// and category Repositions.  Leaves the undo stack alone -- nothing
+    /// happened, so there is nothing to undo.
+    pub fn col_move_cancel(&mut self) {
+        if !matches!(self.col_mode, ColMode::Move) { return; }
+        self.col_mode = ColMode::Normal;
+        let Some(start) = self.col_move_start.take() else { return };
+        let dirty = start.dirty;
+        // apply_snapshot restores col_cursor and the whole view, and resets
+        // col_mode itself; only the dirty flag has to be put back by hand,
+        // because undo's restore marks it and an abort changed nothing.
+        self.apply_snapshot(start.snap);
+        self.dirty = dirty;
     }
 
     // ── Quick-add column (Alt-l / Alt-h) ─────────────────────────────────────
@@ -5381,6 +5442,17 @@ impl App {
         }
     }
 
+    /// The undo step one column move records.
+    ///
+    /// Called after each refusal rather than before, and not at all while a
+    /// Reposition is holding the walk open -- `col_move_confirm` records that
+    /// once at the end.  These two moves used to record nothing whatever, so a
+    /// `u` pressed to take one back reached straight past it to the column's
+    /// creation and deleted the column instead.
+    fn col_move_undo(&mut self) {
+        if self.col_move_start.is_none() { self.push_undo(); }
+    }
+
     pub fn col_move_left(&mut self) {
         if self.col_cursor == 0 { return; }  // not on a column
         let lc = self.view.left_count;
@@ -5389,10 +5461,12 @@ impl App {
         // first right column IS the leftmost one, and crossing the main
         // section is the only move it has.
         if self.col_cursor == lc + 1 {
+            self.col_move_undo();
             self.view.left_count += 1;
             return; // col_cursor unchanged; column is now classified as left
         }
         if self.col_cursor <= 1 { return; }  // already leftmost
+        self.col_move_undo();
         self.view.columns.swap(self.col_cursor - 1, self.col_cursor - 2);
         self.col_cursor -= 1;
     }
@@ -5405,10 +5479,12 @@ impl App {
         // on the left, the last one is last in the vector and still has the
         // main section to cross.
         if self.col_cursor == lc && lc > 0 {
+            self.col_move_undo();
             self.view.left_count -= 1;
             return; // col_cursor unchanged; column is now classified as right
         }
         if self.col_cursor >= self.view.columns.len() { return; }  // already rightmost
+        self.col_move_undo();
         self.view.columns.swap(self.col_cursor - 1, self.col_cursor);
         self.col_cursor += 1;
     }
@@ -8679,6 +8755,11 @@ impl App {
         } else if matches!(&self.cat_state.mode,
                            CatMode::Edit { .. } | CatMode::Create { .. }) {
             self.cat_confirm();
+        } else if matches!(&self.col_mode, ColMode::Move) {
+            // Same as the item and category walks: a Reposition in flight is an
+            // uncommitted edit, and a save must not leave an Esc able to put the
+            // column back behind what has gone to disk.
+            self.col_move_confirm();
         } else if matches!(&self.cat_state.mode, CatMode::Move) {
             // As with Mode::ItemMove above: a walk in flight is an uncommitted
             // edit, and a save must not leave an Esc able to put the category
