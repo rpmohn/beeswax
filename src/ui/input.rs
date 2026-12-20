@@ -632,17 +632,8 @@ fn handle_view_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Insert => app.begin_create_blank(),
         KeyCode::F(2)   => app.begin_edit(),
         KeyCode::F(4)   => app.item_mark_done(),
-        KeyCode::F(3)   => {
-            if app.col_cursor == 0 {
-                app.assign_open();
-            } else {
-                let is_date = app.view.columns.get(app.col_cursor - 1)
-                    .map(|c| c.date_fmt.is_some())
-                    .unwrap_or(false);
-                if is_date { app.col_open_calendar(); }
-                else       { app.col_open_sub_pick(); }
-            }
-        }
+        // Edit > Choices is this same verb; both go through one method.
+        KeyCode::F(3)   => app.choices_open(),
         KeyCode::F(5)   => app.open_note(),
         KeyCode::F(6)   => {
             if app.col_cursor == 0 {

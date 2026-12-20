@@ -1,4 +1,4 @@
-use crate::menu::{MenuAction, CATMGR_MENU, VIEW_MENU};
+use crate::menu::{MenuAction, MENU_BAR};
 use crate::model::{Category, CategoryKind, ColFormat, Column, DateFmt, DateDisplay, Clock, DateFmtCode, DateBound, OffsetUnit, DateFilter, DateFilterRange, FilterEntry, FilterOp, Item, Section, SectionSortMethod, SortNewItems, SortNa, SortOn, SortOrder, SortSeq, View};
 use crate::persist;
 use std::collections::HashMap;
@@ -3213,25 +3213,16 @@ impl App {
         true
     }
 
+    /// The bar, which is one bar on every screen.  Which entries under it can
+    /// be chosen is `sub_enabled`'s business, not this one's.
     fn current_menu_items(&self) -> &'static [crate::menu::TopItem] {
-        match self.screen {
-            AppScreen::View    => VIEW_MENU,
-            AppScreen::CatMgr  => CATMGR_MENU,
-            AppScreen::ViewMgr => VIEW_MENU,
-        }
+        MENU_BAR
     }
 
     fn apply_menu_action(&mut self, action: MenuAction) {
         match action {
             MenuAction::Quit         => { self.trigger_quit(); }
             MenuAction::About        => { self.about_open = true; }
-            MenuAction::ReturnToView => {
-                match self.screen {
-                    AppScreen::CatMgr  => { self.toggle_catmgr(); }
-                    AppScreen::ViewMgr => { self.close_view_mgr(); }
-                    AppScreen::View    => {}
-                }
-            }
             MenuAction::ColumnAdd        => self.col_open_form(true,  ColFormField::Head),
             MenuAction::ColumnProperties => self.col_open_form(false, ColFormField::Head),
             MenuAction::ColumnDelete     => self.col_delete(),
@@ -3239,6 +3230,15 @@ impl App {
             MenuAction::SectionAdd       => self.sec_open_add(SectionInsert::Below),
             MenuAction::SectionRemove    => self.sec_open_confirm_remove(),
             MenuAction::CategoryReposition => self.cat_begin_move(),
+            // F9's own two steps, in F9's own order: from the View Manager the
+            // key shuts the popup before it leaves, and shutting it first is
+            // also what gives `toggle_catmgr` a View screen to read the cursor
+            // from and so a category to open on.
+            MenuAction::CategoryManager => {
+                if self.screen == AppScreen::ViewMgr { self.close_view_mgr(); }
+                self.toggle_catmgr();
+            }
+            MenuAction::ViewManager      => self.open_view_mgr(),
             MenuAction::ViewAdd          => self.view_add_open(),
             MenuAction::ViewProperties   => self.open_view_props(),
             MenuAction::FileSave                => { self.handle_file_save(); }
@@ -3278,7 +3278,10 @@ impl App {
             // discarded the item from the file -- so BrkAssign and Edit's
             // Delete are deliberately the same dialog on an item.
             MenuAction::Reposition => self.item_begin_move(),
-            MenuAction::MakeAssign => self.assign_open(),
+            // The same verb F3 is, and through the same method, so the key and
+            // the entry cannot drift apart.
+            MenuAction::Choices    => self.choices_open(),
+            MenuAction::MarkDone   => self.item_mark_done(),
             MenuAction::Discard    => self.item_open_confirm_discard(),
             MenuAction::BrkAssign  => self.item_open_confirm_delete(),
             MenuAction::Note => match self.screen {
@@ -3320,14 +3323,18 @@ impl App {
     /// a map of what Agenda had; it is simply not somewhere the cursor stops.
     ///
     /// Some entries mean something on one screen and nothing on another, which
-    /// is why this takes `&self`.  The View Manager is a popup over the View
-    /// screen and wears the View screen's bar, so the Edit menu opens from it;
-    /// only two of its six verbs hold there, F2 renaming a view and F6 opening
-    /// its properties.  The other four are dimmed rather than left quietly
-    /// inert.  Undo and Redo because the popup swallows `Ctrl+Z` and `Ctrl+R`
-    /// -- undo is on bare `u` on this screen, so the right-hand column would be
-    /// naming a key that does nothing here -- and Note and Find because a view
-    /// has no note and the list has no search.
+    /// is why this takes `&self`, and why it carries more weight than it used
+    /// to: there is one bar now, the same seven menus on all three screens, so
+    /// everything that used to be said by giving a screen a bar of its own has
+    /// to be said here instead.
+    ///
+    /// The View Manager has always needed it, being a popup that wears the bar
+    /// of the screen behind it.  Only two of the Edit menu's verbs hold there,
+    /// F2 renaming a view and F6 opening its properties.  The rest are dimmed
+    /// rather than left quietly inert: Undo and Redo because the popup swallows
+    /// `Ctrl+Z` and `Ctrl+R` -- undo is on bare `u` on this screen, so the
+    /// right-hand column would be naming a key that does nothing here -- and
+    /// Note and Find because a view has no note and the list has no search.
     fn sub_enabled(&self, item: &crate::menu::SubItem) -> bool {
         // Some entries read the cursor and not just the screen, which they can
         // because the cursor cannot move while a panel is open.
@@ -3335,16 +3342,75 @@ impl App {
         // The Item menu's live verbs want what their keys want: the cursor on
         // an item, in the item column.  F3, Shift+Del and Del all return early
         // otherwise, so without this they would be entries that can be chosen
-        // and then do nothing.  The screen test is not redundant -- the View
-        // Manager is a popup wearing the View screen's bar, so the Item menu
-        // opens over it as well, and none of these mean anything to a view.
+        // and then do nothing.  The screen test is not redundant: this menu is on
+        // the bar of all three screens, and none of its verbs mean anything to a
+        // view in the View Manager or to a category in the Category Manager.
         let on_an_item = self.screen == AppScreen::View
             && self.col_cursor == 0
             && matches!(self.cursor, CursorPos::Item { .. });
-        if matches!(item.action, MenuAction::MakeAssign | MenuAction::Discard
-                               | MenuAction::BrkAssign)
-        {
+        if matches!(item.action, MenuAction::Discard | MenuAction::BrkAssign) {
             return on_an_item;
+        }
+        // Done wants an item too, and one thing more: somewhere to put the
+        // timestamp.  `item_mark_done` finds the category by name and returns
+        // quietly when there is none, which a user who has renamed or discarded
+        // Done can arrange -- and an entry that can be chosen and then does
+        // nothing is what these flags exist to prevent.
+        if item.action == MenuAction::MarkDone {
+            return on_an_item
+                && flatten_cats(&self.categories).iter().any(|c| c.name == "Done");
+        }
+        // Choices is F3, which is three pickers and picks by the column the
+        // cursor is in.  It means nothing off the View screen -- F3 is unbound
+        // in both managers -- nothing on a section head, and nothing on a
+        // column whose category has no children to choose among.  The entry
+        // dims wherever the key is inert, which is the same set of tests the
+        // three verbs make for themselves.
+        if item.action == MenuAction::Choices {
+            if self.screen != AppScreen::View { return false; }
+            if !matches!(self.cursor, CursorPos::Item { .. }) { return false; }
+            if self.col_cursor == 0 { return true; }
+            let Some(col) = self.view.columns.get(self.col_cursor - 1) else {
+                return false;
+            };
+            return col.date_fmt.is_some()
+                || !self.col_sub_cat_list(self.col_cursor - 1).is_empty();
+        }
+        // The two Managers, and the Reposition that belongs to one of them.
+        //
+        // Each Manager entry is live everywhere except on the screen it opens,
+        // where its key shuts that screen instead: an entry naming F8 or F9 and
+        // meaning "open" would be the shortcut column telling a lie, which is
+        // why Undo and Redo are dimmed on the View Manager too.  The way back
+        // is not named at all now -- a Return menu holding one entry said what
+        // the same key and Esc both already do.
+        //
+        // Reposition is the Category Manager's own verb and reaches a tree no
+        // other screen is showing, so the gate is the first lock and
+        // `cat_begin_move` -- which would otherwise set the mode behind the
+        // View screen -- never sees it.
+        // `== View`, not `!= ViewMgr`: this arm returns, so it has to answer for
+        // the Category Manager as well, where the whole View menu is dim.
+        if item.action == MenuAction::ViewManager {
+            return self.screen == AppScreen::View;
+        }
+        if item.action == MenuAction::CategoryManager {
+            return self.screen != AppScreen::CatMgr;
+        }
+        if item.action == MenuAction::CategoryReposition {
+            return self.screen == AppScreen::CatMgr;
+        }
+        // The whole View menu on the Category Manager.  Every one of its
+        // entries acts on a view that screen is not showing, and not one of
+        // the keys beside them does anything there.  `children.is_some()`
+        // catches Column and Section, which are the only entries on the bar
+        // that open a nested panel and both belong to this menu.
+        if self.screen == AppScreen::CatMgr
+            && (item.children.is_some()
+                || matches!(item.action, MenuAction::ViewProperties
+                                       | MenuAction::ViewAdd))
+        {
+            return false;
         }
         // Reposition wants one thing more: somewhere to go.  A section holding
         // a single visible item offers no move, and an entry that can be chosen
@@ -5729,6 +5795,25 @@ impl App {
             }
         }
         rows
+    }
+
+    /// What F3 does, asked of whatever the cursor is on: the Assignment Profile
+    /// in the main column, the calendar on a date column, the category picker
+    /// on any other.
+    ///
+    /// Here rather than in the key handler because `Edit > Choices` is the same
+    /// verb, and one key reached from two places is two places to keep in step.
+    /// Each of the three refuses what is not its own, so all this decides is
+    /// which of them to ask.
+    pub fn choices_open(&mut self) {
+        if self.col_cursor == 0 {
+            self.assign_open();
+            return;
+        }
+        let is_date = self.view.columns.get(self.col_cursor - 1)
+            .map(|c| c.date_fmt.is_some())
+            .unwrap_or(false);
+        if is_date { self.col_open_calendar(); } else { self.col_open_sub_pick(); }
     }
 
     pub fn assign_open(&mut self) {

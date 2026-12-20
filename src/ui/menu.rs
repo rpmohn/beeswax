@@ -6,7 +6,7 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Clear, Paragraph},
 };
 use crate::app::{App, AppScreen, MenuState};
-use crate::menu::{MenuAction, SubItem, SubSubItem, TopItem, CATMGR_MENU, VIEW_MENU,
+use crate::menu::{MenuAction, SubItem, SubSubItem, TopItem, MENU_BAR,
                   pick_text, pick_width, split_pick};
 use crate::theme::Theme;
 
@@ -33,14 +33,10 @@ pub fn render_bar(frame: &mut Frame, area: Rect, app: &App) {
     );
 }
 
-/// Which menu belongs to which screen.  The View Manager is a popup over the
-/// View screen and so carries the View screen's menu.
-pub fn menu_items(screen: AppScreen) -> &'static [TopItem] {
-    match screen {
-        AppScreen::View    => VIEW_MENU,
-        AppScreen::CatMgr  => CATMGR_MENU,
-        AppScreen::ViewMgr => VIEW_MENU,
-    }
+/// The bar, which is the same on every screen.  What changes between them is
+/// which entries are live, not which menus exist: see `App::sub_enabled`.
+pub fn menu_items(_screen: AppScreen) -> &'static [TopItem] {
+    MENU_BAR
 }
 
 /// The description the bar's second row used to carry, now that the status

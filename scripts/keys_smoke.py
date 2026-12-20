@@ -1248,8 +1248,8 @@ def main():
     # neither does anything yet: Properties, Add, Column, Section.
     SP   = " "
     RGT  = "\x1b[C"
-    MENU_COL_ADD = [alt("v"), DOWN, DOWN, ENTER, DOWN, ENTER]
-    MENU_SEC_ADD = [alt("v"), DOWN, DOWN, DOWN, ENTER, ENTER]
+    MENU_COL_ADD = [alt("v")] + [DOWN]*3 + [ENTER, DOWN, ENTER]
+    MENU_SEC_ADD = [alt("v")] + [DOWN]*4 + [ENTER, ENTER]
 
     def field_line(out, label):
         """The dialog row carrying `label`, with box glyphs and runs of
@@ -1661,6 +1661,14 @@ def main():
 
     checks.check("F4 alone still marks the item done", "5" in cats_on([F4]), True)
     checks.check("and Alt+F4 does not", "5" in cats_on([ALT_F4]), False)
+    # Done is a menu entry now that the bottom bar has stopped naming F4.  Its
+    # letter is the o of D&one, D belonging to Discard.  The entry wants what
+    # the key wants -- an item, and a Done category to timestamp -- and says so
+    # by dimming rather than by firing and doing nothing.
+    checks.check("and Item > Done marks the same item",
+                 "5" in cats_on([alt("i"), "o"]), True)
+    checks.check("but is dimmed on a section head, which has nothing to mark",
+                 "5" in cats_on(["k", alt("i"), "o"]), False)
 
     # Move mode is Menu > Category > Reposition now; Alt+F10 is unbound. Inside
     # it j/k reorder among siblings and h/l change level, so it covers all of
@@ -1679,8 +1687,11 @@ def main():
     # leaves the mode: a screen photographed with one on the end is the screen
     # after the mode, F-key bar and all.
     mm = screen(app.run(path("mv.bwx"), [F9, "G"] + MENU_CAT_MOVE, save=False))
+    # The status line is the witness now.  It used to be the F-key bar losing
+    # its To View, which says nothing any more: that bar is blank in and out of
+    # the mode, the Category menu having taken over naming F9.
     checks.check("the menu opens Move mode",
-                 ("Done" in mm, "To View" in mm), (True, False))
+                 ("Done" in mm, "Moving:" in mm), (True, True))
     checks.check("entering it changes nothing", move_mode(MENU_CAT_MOVE), BASE_CATS)
     checks.check("k moves up among siblings",
                  move_mode(MENU_CAT_MOVE + ["k"]),
@@ -1843,7 +1854,7 @@ def main():
     checks.section("A chord cannot pose as a bare key")
 
     C_N, C_L, C_H = "\x0e", "\x0c", "\x08"
-    MENU_COL_MOVE = [alt("v"), DOWN, DOWN, ENTER] + [DOWN]*3 + [ENTER]
+    MENU_COL_MOVE = [alt("v")] + [DOWN]*3 + [ENTER] + [DOWN]*3 + [ENTER]
 
     def confirm_up(keys):
         return "Remove" in screen(app.run(path("bare.bwx"),
@@ -2072,13 +2083,14 @@ def main():
 
     # ── Walking the panels ──────────────────────────────────────────────────
     # DOWN walks the entries and steps over the ones that do nothing yet: View
-    # is Properties, Add, Browse, Discard, Column, Section, and two DOWNs from
-    # the top reach Column.
-    checks.check("DOWN walks the panel", bars([alt("v"), DOWN])[1], " Add a new view")
+    # is Manager, Properties, Add, Browse, Discard, Column, Section, and three
+    # DOWNs from the top reach Column.
+    checks.check("DOWN walks the panel",
+                 bars([alt("v"), DOWN])[1], " View or change view properties")
     checks.check("and steps over what does nothing yet",
-                 bars([alt("v"), DOWN, DOWN])[1], " Edit view column definitions")
+                 bars([alt("v")] + [DOWN]*3)[1], " Edit view column definitions")
     checks.check("UP comes back the same way",
-                 bars([alt("v"), DOWN, DOWN, UP])[1], " Add a new view")
+                 bars([alt("v")] + [DOWN]*3 + [UP])[1], " Add a new view")
 
     # RIGHT opens a nested panel where there is one, and otherwise moves along
     # the bar; LEFT shuts the nested panel, and otherwise moves the other way.
@@ -2086,31 +2098,85 @@ def main():
     # entry of that panel and of no menu on the bar.  Width used to be, and was
     # dropped -- it opened the Properties form on its own second field, which is
     # one Tab away once the form is up.
-    nested = panel([alt("v"), DOWN, DOWN, RIGHT])
+    nested = panel([alt("v")] + [DOWN]*3 + [RIGHT])
     checks.check("RIGHT opens a nested panel beside its parent",
                  ("Reposition" in "".join(nested),
                   panel_x(nested) == nested[0].index("View")),
                  (True, True))
     checks.check("and LEFT shuts it again",
-                 "Reposition" in "".join(panel([alt("v"), DOWN, DOWN, RIGHT, LEFT])), False)
+                 "Reposition" in "".join(panel([alt("v")] + [DOWN]*3
+                                               + [RIGHT, LEFT])), False)
     checks.check("RIGHT on an entry without one moves to the next menu",
                  "Redo" in "".join(panel([alt("f"), RIGHT])), True)
     checks.check("and LEFT moves to the one before, wrapping off the left end",
                  "About beeswax" in "".join(panel([alt("f"), LEFT])), True)
 
     # An entry that does nothing cannot be chosen, by ENTER or by its letter, so
-    # the panel stays where it is.  The View screen's Category menu is the
-    # example: Properties, Add and Discard, Agenda's assignment commands, three
-    # Noops end to end.  Item used to be the example and is half live now.
+    # the panel stays where it is.  Its letter is shown on the View screen's
+    # Category menu, where Properties, Add and Discard -- Agenda's assignment
+    # commands -- are three Noops end to end under the Manager that now heads
+    # the panel.
+    #
+    # ENTER needs a panel with nothing live in it at all, because DOWN steps
+    # over the dimmed entries and so cannot park the cursor on one.  The Item
+    # menu on a section head is that panel: every verb in it wants an item, and
+    # `first_enabled` falls back to the top when nothing qualifies.
     checks.check("a dimmed entry cannot be chosen",
-                 "Add" in "".join(panel([alt("c"), ENTER])), True)
+                 "Alarm" in "".join(panel(["k", alt("i"), ENTER])), True)
     checks.check("nor answers to its letter",
                  "Add" in "".join(panel([alt("c"), "a"])), True)
-    # Category Manager > Category is Properties, Add, Discard, Reposition, and
-    # Reposition is the only one of the four that does anything.
+    # Category is Manager, Properties, Add, Discard, Reposition, and on the
+    # Category Manager only the last of the five does anything -- Manager being
+    # the way in to the screen that is already showing.
     checks.check("a menu opens on the first entry that can be chosen",
                  bars([F9, alt("c")])[1],
                  " Move the category up or down, or in and out a level")
+
+    # ── One bar, entries live or dim by screen ──────────────────────────────
+    # The Category Manager used to have a bar of its own: File, Edit, Category,
+    # Return, Help.  Alt+r opened the Return menu, whose one entry said what F9
+    # and Esc both already do.  There is one bar now and no Return, so Alt+r
+    # names nothing and is swallowed, as every unclaimed Alt chord is.
+    checks.check("Alt+r opens no menu, Return having gone",
+                 (is_open(panel([F9, alt("r")])),
+                  "Reposition" in "".join(panel([F9, alt("r")]))),
+                 (False, False))
+    # Two entries that change hands with the screen.  Each Manager is dim on the
+    # screen it opens, where its key shuts that screen instead; Reposition
+    # reaches a tree only the Category Manager shows.
+    checks.check("Category > Manager is live on the View screen, dim on its own",
+                 ("Category Manager" in panel([alt("c"), "m"])[-1],
+                  "Reposition" in "".join(panel([F9, alt("c"), "m"]))),
+                 (True, True))
+    checks.check("and Reposition the other way about",
+                 (" Moving:" in panel([F9, alt("c"), "r"])[-1],
+                  " Moving:" in panel([alt("c"), "r"])[-1]),
+                 (True, False))
+    # The whole View menu goes dim on the Category Manager: every entry in it
+    # acts on a view that screen is not showing, and not one of the keys beside
+    # them does anything there.  Column and Section are in the list because a
+    # nested panel is reached through its parent, and the parent is what dims.
+    #
+    # Read off the bottom line, against the same line with the letter not
+    # pressed.  A letter that chose anything shuts the panel or opens another,
+    # and either way that line stops being the description of the entry the
+    # cursor is on -- where naming a word to look for would have had to guess
+    # at what the dialog behind it says.
+    def unchanged_by(keys, letters):
+        before = panel(keys)[-1]
+        return [panel(keys + [ch])[-1] == before for ch in letters]
+
+    checks.check("the View menu is dim end to end on the Category Manager",
+                 unchanged_by([F9, alt("v")], "miacs"), [True] * 5)
+    # And so is Item, whose every verb wants an item in the main column of a
+    # screen the Category Manager is not.
+    checks.check("as is Item, which wants an item in the main column",
+                 "Alarm" in "".join(panel([F9, alt("i"), ENTER])), True)
+    # Non-vacuous, both of them: the same letters do choose on the View screen,
+    # where that menu is the screen's own business.
+    checks.check("while on the View screen those same letters choose",
+                 unchanged_by([alt("v")], "miacs") + unchanged_by(["j", alt("i")], "db"),
+                 [False] * 7)
 
     # ── The right-hand column ───────────────────────────────────────────────
     # A key goes there only where it does the same thing as the entry, which is
@@ -2132,10 +2198,10 @@ def main():
     checks.check("a triangle marks an entry that opens another panel",
                  panel_row(panel([alt("v")]), "Column"), "Column \u25b8")
     checks.check("a nested panel carries keys too",
-                 panel_row(panel([alt("v"), DOWN, DOWN, DOWN, RIGHT]), "Remove"),
+                 panel_row(panel([alt("v")] + [DOWN]*4 + [RIGHT]), "Remove"),
                  "Remove x")
-    checks.check("and so does the Category Manager's own menu",
-                 panel_row(panel([F9, alt("r")]), "View"), "View F9")
+    checks.check("and the same panel carries it on the Category Manager",
+                 panel_row(panel([F9, alt("c")]), "Manager"), "Manager F9")
 
     # ── Alt re-aims an open menu ────────────────────────────────────────────
     # The chord that opens a menu moves between them too, which is what a menu
@@ -2148,17 +2214,18 @@ def main():
                  (True, False))
     # The nested panel belongs to the menu that was open, so it goes with it
     # rather than following the cursor into the new one.
-    nested_reaimed = "".join(panel([alt("v"), DOWN, DOWN, RIGHT, alt("e")]))
+    nested_reaimed = "".join(panel([alt("v")] + [DOWN]*3 + [RIGHT, alt("e")]))
     checks.check("even from inside a nested panel, which shuts with it",
-                 ("Redo" in nested_reaimed, "Width" in nested_reaimed),
+                 ("Redo" in nested_reaimed, "Reposition" in nested_reaimed),
                  (True, False))
     # An unclaimed Alt chord is swallowed rather than falling through to be read
     # as a bare letter: Alt+w must not choose Width the way a bare w would.
     checks.check("and a letter that names no menu leaves the open one alone",
-                 bars([alt("v"), DOWN, DOWN, alt("z")])[1],
+                 bars([alt("v")] + [DOWN]*3 + [alt("z")])[1],
                  " Edit view column definitions")
     checks.check("the Category Manager's bar answers the same way",
-                 panel_row(panel([F9, alt("f"), alt("r")]), "View"), "View F9")
+                 panel_row(panel([F9, alt("f"), alt("c")]), "Manager"),
+                 "Manager F9")
 
     # View > Column was Properties, Add, Remove, Move, Width.  Remove held the R
     # that Reposition wanted and is Delete now, which is also the verb the entry
@@ -2178,7 +2245,15 @@ def main():
                 out.append(" ".join(cell.split("\u2502")[1].split()))
         return out
 
-    column_panel = panel([alt("v"), DOWN, DOWN, RIGHT])
+    column_panel = panel([alt("v")] + [DOWN]*3 + [RIGHT])
+    # Browse -- "Browse and select among all views" -- was a dimmed Noop sitting
+    # directly above the Manager entry that does exactly that.  Read as a panel
+    # row, not as text on the screen: the word is still down on the bottom line,
+    # in the description Manager inherited from it.
+    checks.check("View no longer names Browse",
+                 (panel_row(panel([alt("v")]), "Browse"),
+                  "Browse" in panel([alt("v")])[-1]),
+                 ("", True))
     checks.check("View > Column is Properties, Add, Delete, Reposition",
                  (nested_entries(column_panel),
                   ("Remove" in "".join(column_panel),
@@ -2228,18 +2303,36 @@ def main():
                  (False, False, False))
 
     # ── The Edit menu ───────────────────────────────────────────────────────
-    # Six entries, six verbs that already worked, six keys in the right-hand
-    # column: the first panel after File on which nothing is dimmed.  Properties
-    # heads it rather than Item because the key behind it, F6, is three dialogs
-    # on this screen and a fourth in the Category Manager -- an Item menu could
-    # only have named one of them honestly.
+    # Eight verbs that already worked, seven of them naming the key that does
+    # it -- Duplicate has none yet -- and one entry that is only a name so far:
+    # Mark, which is F7's and does nothing anywhere.  Properties lives here
+    # rather than under Item because the key behind it, F6, is three dialogs on
+    # this screen and a fourth in the Category Manager -- an Item menu could
+    # only have named one of them honestly.  Mark is here for the same reason:
+    # Agenda marked a category as readily as an item, and a section head to
+    # mark every item under it.
     edit_panel = panel([alt("e")])
     checks.check("Edit names its verbs and the key that does each one",
                  [panel_row(edit_panel, label) for label in
-                  ("Undo", "Redo", "Delete", "Duplicate", "Edit", "Note",
-                   "Find...", "Properties")],
+                  ("Undo", "Redo", "Delete", "Duplicate", "Edit", "Choices",
+                   "Note", "Mark", "Find...", "Properties")],
                  ["Undo Ctrl+Z", "Redo Ctrl+R", "Delete x", "Duplicate",
-                  "Edit F2", "Note F5", "Find... /", "Properties... F6"])
+                  "Edit F2", "Choices F3", "Note F5", "Mark F7", "Find... /",
+                  "Properties... F6"])
+    # Choices is F3, which is three pickers and picks by the column the cursor
+    # is in: the Assignment Profile in the main column, the calendar on a date
+    # column, the category picker on any other.  Key and entry go through one
+    # method, and this pair is what says they have not drifted apart.
+    checks.check("Choices opens what F3 opens",
+                 ("Assignment Profile" in "".join(panel(["j", alt("e"), "c"])),
+                  "Assignment Profile" in "".join(panel(["j", F3]))),
+                 (True, True))
+    # Dimmed where the key is inert -- a section head has nothing to choose for,
+    # and F3 is unbound in both managers -- so the panel stays open on the c.
+    checks.check("and is dimmed where F3 does nothing",
+                 ["Ctrl+Z" in "".join(panel(keys + [alt("e"), "c"]))
+                  for keys in (["k"], [F9], [F8])],
+                 [True, True, True])
     checks.check("and the Category Manager has the same one",
                  panel_row(panel([F9, alt("e")]), "Undo"), "Undo Ctrl+Z")
 
@@ -2353,7 +2446,8 @@ def main():
     # The four that do not hold there are dimmed rather than quietly inert: the
     # popup swallows Ctrl+Z and Ctrl+R, and a view has neither a note nor a
     # search.  Walking the panel is what shows it -- these four descriptions in
-    # this order mean Undo, Redo, Note and Find were all stepped over.
+    # this order mean Undo, Redo, Note and Find were all stepped over, and Mark
+    # with them, which is dimmed on every screen.
     checks.check("and the four that do not hold there are dimmed",
                  [bars([F8, alt("e")] + [DOWN] * i)[1] for i in range(4)],
                  [" Delete whatever the cursor is on",
@@ -2399,23 +2493,33 @@ def main():
     # -- F3, X and x -- one is Reposition, and the last two are names for things
     # beeswax does not do yet, which stay dimmed.
     item_panel = panel([alt("i")])
-    checks.check("Item no longer names Properties",
-                 ("Properties" in "".join(item_panel),
-                  "MakeAssign" in "".join(item_panel)),
-                 (False, True))
-    checks.check("Item names its three live verbs and the keys behind them",
+    # Three entries have left this panel.  Properties went to Edit, where the
+    # key behind it lived.  MakeAssign was F3 in the main column, which is the
+    # main-column half of Edit > Choices.  Undisc was a name for taking a
+    # discard back, which is what Edit > Undo does within a session.
+    checks.check("Item names neither Properties, MakeAssign nor Undisc now",
+                 [w in "".join(item_panel)
+                  for w in ("Properties", "MakeAssign", "Undisc")],
+                 [False, False, False])
+    checks.check("Item names its live verbs and the keys behind them",
                  [panel_row(item_panel, label) for label in
-                  ("MakeAssign", "Discard", "Undisc", "BrkAssign",
-                   "Reposition", "Alarm")],
-                 ["MakeAssign F3", "Discard X", "Undisc", "BrkAssign x",
-                  "Reposition", "Alarm"])
+                  ("Done", "Discard", "BrkAssign", "Reposition", "Alarm")],
+                 ["Done F4", "Discard X", "BrkAssign x", "Reposition",
+                  "Alarm"])
+    # Mark is Edit's, not Item's: Agenda marked a category as readily as an
+    # item, and a section head to mark every item under it, which is what the
+    # Edit menu is for -- whatever the cursor is on.
+    # Read as a panel row, not as text on the screen: "Mark" is still down on
+    # the bottom line, in Done's description.
+    checks.check("and Mark is not one of them, being Edit's",
+                 (panel_row(item_panel, "Mark"),
+                  panel_row(panel([alt("e")]), "Mark")),
+                 ("", "Mark F7"))
 
     # Each entry against the key its column claims, both ways round, so that the
-    # two have to agree rather than merely both exist.
-    checks.check("MakeAssign opens the profile F3 opens",
-                 ("Assignment Profile" in "".join(panel(["j", alt("i"), "m"])),
-                  "Assignment Profile" in "".join(panel(["j", F3]))),
-                 (True, True))
+    # two have to agree rather than merely both exist.  MakeAssign used to head
+    # this group; it was F3 in the main column, which is the main-column half of
+    # Edit > Choices, and one key named in two panels is one too many.
     checks.check("Discard asks what X asks",
                  ["Discard this item completely?" in "".join(panel(keys))
                   for keys in (["j", alt("i"), "d"], ["j", "X"])],
@@ -2431,16 +2535,16 @@ def main():
                  [True, True, True])
     # All three want what their keys want: the cursor on an item, in the item
     # column, their verbs all returning early otherwise.  Read by the panel's
-    # own MakeAssign, which no other panel carries, so a letter that chose
-    # nothing leaves it on screen.  The View Manager is in here because it wears
+    # own Alarm, which no other panel carries and nothing can choose, so a letter
+    # that chose nothing leaves it on screen.  The View Manager is in here because it wears
     # the View screen's bar, so this menu opens over it as well, where none of
     # the three mean anything.  The item is the control.
-    checks.check("and all three are dimmed anywhere but on an item",
-                 [["MakeAssign" in "".join(panel(keys + [alt("i"), ch]))
-                   for ch in "mdb"]
+    checks.check("and both are dimmed anywhere but on an item",
+                 [["Alarm" in "".join(panel(keys + [alt("i"), ch]))
+                   for ch in "db"]
                   for keys in (["k"], [alt("l"), ENTER, "k", "l"],
                                [alt("l"), ENTER, "l"], [F8], ["j"])],
-                 [[True] * 3, [True] * 3, [True] * 3, [True] * 3, [False] * 3])
+                 [[True] * 2, [True] * 2, [True] * 2, [True] * 2, [False] * 2])
 
     # Reposition is the one entry here that is new behaviour rather than a name
     # for a verb that already existed.  Its mode is the Category Manager's
@@ -2478,11 +2582,12 @@ def main():
         """The F-key bar's label row; fkeys() below is this with its own file."""
         return " ".join(panel(keys)[-2].split())
 
-    checks.check("the F-key bar is blank until the move is over",
-                 (fkey_row(["j", alt("i"), "r"]),
-                  fkey_row(["j", alt("i"), "r", ENTER])),
-                 ("| | | | | | | | |",
-                  "Help | | Choices | Done | | | Mark | Vw Mgr | Cat Mgr |"))
+    # Only the first half of this pair is left.  The bar it used to come back
+    # to is itself blank now, every key on it having been named by a menu, so
+    # there is nothing a Reposition can take away and put back.  What the check
+    # still says is that the move picks the blank table rather than a dialog's.
+    checks.check("the F-key bar is blank while the move is on",
+                 fkey_row(["j", alt("i"), "r"]), "| | | | | | | | |")
     checks.check("and the status line names the keys that do work",
                  bars(["j", alt("i"), "r"])[1],
                  " Moving: j/k or \u2191/\u2193 to place the item,"
@@ -2510,7 +2615,7 @@ def main():
                                       cols=100)).split("\n"))
 
     checks.check("Reposition is dimmed wherever there is nowhere to go",
-                 ["MakeAssign" in s for s in
+                 ["Alarm" in s for s in
                   ("".join(panel(["k", alt("i"), "r"])),
                    "".join(panel([alt("l"), ENTER, "l", alt("i"), "r"])),
                    "".join(panel([F8, alt("i"), "r"])),
@@ -2554,10 +2659,11 @@ def main():
                  (ORDER, ORDER))
 
     # ── What the F-key bar stopped naming ───────────────────────────────────
-    # F2, F5 and F6 came off the bottom bar of the two screens that carry a menu
-    # bar, the Edit menu naming all three in words above.  The keys are bound as
-    # they were; it is the labels that went, so each check here is a pair -- the
-    # label gone, the key still working.
+    # Eight of the ten came off the bottom bar of the screens that carry a menu
+    # bar, each named in words by a menu above instead: F2, F5 and F6 under
+    # Edit, F4 and F7 under Item, F8 under View, F9 under Category, F1 under
+    # Help.  The keys are bound as they were; it is the labels that went, so
+    # each check here is a pair -- the label gone, the key still working.
     def fkeys(keys, name="fkeys.bwx"):
         """The F-key bar's label row, squeezed to single spaces."""
         target = path(name)
@@ -2570,10 +2676,14 @@ def main():
     checks.check("the View screen's bar no longer names Edit, Note or Props",
                  ("Edit" in view_bar, "Note" in view_bar, "Props" in view_bar),
                  (False, False, False))
-    checks.check("and still names the verbs the menus do not reach",
-                 view_bar, "Help | | Choices | Done | | | Mark | Vw Mgr | Cat Mgr |")
-    checks.check("the Category Manager's bar is down to Help and To View",
-                 cat_bar, "Help | | | | | | | | To View |")
+    # Not one label is left on any of the three.  To View went last: F8 and F9
+    # are toggles -- the key that opens a manager closes it, and Esc does too --
+    # so a cell naming the way out was spelling out what the reader reaches for
+    # anyway.
+    checks.check("and names nothing at all now",
+                 view_bar, "| | | | | | | | |")
+    checks.check("nor does the Category Manager's",
+                 cat_bar, "| | | | | | | | |")
     # Non-vacuous: all three keys still do their job, which is the half of this
     # change that is easy to break by reaching for the bindings instead.
     checks.check("F2, F5 and F6 are bound exactly as they were",
@@ -2581,8 +2691,42 @@ def main():
                   "\u266a I00" in noted_by_menu([F5, F6]),
                   "Item Properties" in "".join(panel(["j", F6]))),
                  (True, True, True))
-    checks.check("the View Manager's bar keeps only what no menu names",
-                 fkeys([F8]), "Help | | | | | | | To View | Cat Mgr |")
+    checks.check("nor the View Manager's",
+                 fkeys([F8]), "| | | | | | | | |")
+    # Every label that went, checked against all three bars at once.
+    checks.check("not one of the old labels survives anywhere",
+                 [w in view_bar + cat_bar + fkeys([F8]) for w in
+                  ("Help", "Choices", "Done", "Mark", "Vw Mgr", "Cat Mgr",
+                   "To View")],
+                 [False] * 7)
+    # An open menu names its own entries and hangs from a bar that names the
+    # rest, so the bottom row has nothing left to say -- F1 included, which the
+    # dialog tables still carry.
+    checks.check("and the bar blanks entirely while a menu is open",
+                 fkeys([alt("i")]), "| | | | | | | | |")
+    checks.check("the menus name those keys instead",
+                 [panel_row(panel(keys), label) for keys, label in
+                  ((["j", alt("i")], "Done"), ([alt("e")], "Choices"),
+                   ([alt("e")], "Mark"), ([alt("v")], "Manager"),
+                   ([alt("c")], "Manager"), ([alt("p")], "Context"))],
+                 ["Done F4", "Choices F3", "Mark F7", "Manager F8",
+                  "Manager F9", "Context F1"])
+    # Non-vacuous: the two live ones open what their keys open.  Done has its
+    # own check beside F4's, and Mark and Context are names for things beeswax
+    # does not do yet -- dimmed entries for keys that do nothing either.
+    checks.check("and the two live ones go where their keys go",
+                 ("View Manager" in "".join(panel([alt("v"), "m"])),
+                  "Category Manager" in "".join(panel([alt("c"), "m"]))),
+                 (True, True))
+    # Dimmed, both of them, so neither is an entry that can be chosen and then
+    # does nothing: the panels stay open on the letter.
+    checks.check("Mark and Context are dimmed, their keys being unbound",
+                 ("Undo" in "".join(panel([alt("e"), "m"])),
+                  "About beeswax" in "".join(panel([alt("p"), "c"]))),
+                 (True, True))
+    # Done's own pair -- the entry fires, and is dimmed off an item -- is beside
+    # F4's check, where the Done category's id is already established.
+
     # The dialogs keep theirs: no menu bar sits over a dialog, so the bottom bar
     # is the only thing there that names F2 and F6 at all.
     checks.check("a dialog's own bar still names Edit and Props",
@@ -2625,11 +2769,17 @@ def main():
     # Each screen's own bottom line.  The Category Manager's movement keys are
     # Ctrl+Arrow, which an F-key bar has no room to mention.
     cat_top, cat_status = bars([F9])
-    checks.check("the Category Manager has its own menus and status",
-                 (cat_top.startswith(" File  Edit  Category  Return  Help"),
+    # One bar on every screen now, down to the byte: the Category Manager used
+    # to carry five menus of its own -- File, Edit, Category, Return, Help --
+    # and a bar that changes shape underneath you is one you have to read again.
+    # What differs between screens is which entries are live, not which menus
+    # exist, and the status line, which is each screen's own.
+    checks.check("the Category Manager wears the same bar, with its own status",
+                 (cat_top.startswith(" File  Edit  Item  Category  View  Tools  Help"),
+                  cat_top == bars([])[0],
                   "Category Manager" in cat_status,
                   "^\u2190Prm" in cat_status),
-                 (True, True, True))
+                 (True, True, True, True))
 
     # Three things borrow the status line while they are up.
     checks.check("the search prompt borrows the line", bars(["/", "ta"])[1], " /: ta")

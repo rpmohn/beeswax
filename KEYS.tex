@@ -83,7 +83,7 @@ that carry the modifier.
 \key{F3} / \key{F4} / \key{F5} & Assign categories or pick a value / mark done / note in \texttt{\$EDITOR}\\\hline
 \key{F6} & Item, section or column properties\\\hline
 \key{F8} / \key{F9} & View Manager / Category Manager\\\hline
-\key{Ctrl+S} / \key{Ctrl+Q} / \key{Ctrl+P} \sep \key{F1} & Save / quit / print / help\\\hline
+\key{Ctrl+S} / \key{Ctrl+Q} / \key{Ctrl+P} & Save / quit / print\\\hline
 \end{keytable}
 
 \heading{Structure --- View screen}
@@ -123,8 +123,10 @@ underlined, and \key{Alt} with that letter opens one straight onto its entries.
 The bar stays where it is with that name highlighted, and the entries hang
 underneath it in a panel, one to a line, each with the key that does the same
 thing in a column on the right where there is one.\\[3pt]
-\textbf{View screen and View Manager} --- File, Edit, Item, Category, View,
-Tools, Help. \textbf{Category Manager} --- File, Edit, Category, Return, Help.
+One bar on every screen --- File, Edit, Item, Category, View, Tools, Help ---
+with the entries under those names going live or dim by screen and by cursor,
+not the names themselves. The Category Manager carried five of its own until
+now, Return among them, holding the one entry \key{View} \key{F9}.
 
 \begin{keytable}{12.6cm}
 \key{Alt+}\textit{letter} & Open the menu whose underlined letter that is\\\hline
@@ -148,29 +150,41 @@ leaving \key{h j k l} alone.\\[3pt]
 \key{Edit} is the generic editor verbs --- \key{Undo} \key{Ctrl+Z},
 \key{Redo} \key{Ctrl+R}, \key{Delete} \key{x},
 \key{Du}\underline{\key{p}}\key{licate},
-\key{Edit} \key{F2}, \key{Note} \key{F5}, \key{Find...} \key{/},
+\key{Edit} \key{F2}, \key{Choices} \key{F3}, \key{Note} \key{F5},
+\key{Mark} \key{F7}, \key{Find...} \key{/},
 \key{Propert}\underline{\key{i}}\key{es...} \key{F6} --- each asked of
-whatever the cursor is on.  \key{Duplicate} copies an item or a view just after
+whatever the cursor is on.  \key{Choices} is three pickers decided by the
+column the cursor is in --- Assignment Profile in the main one, calendar on a
+date column, a category's children on any other --- and dims where \key{F3} is
+inert.  \key{Mark} is the one entry here beeswax does not do yet: Agenda marked
+rows for a later command to act on, a category as readily as an item and a
+section head to mark every item under it, which is this menu's subject.  \key{Duplicate} copies an item or a view just after
 itself and has no key yet.  It is the one entry that reads the cursor, being
 dimmed on a section head, in a column, and throughout the Category Manager,
 Agenda having had no category copy to borrow a shape from.
 Properties is here rather than under Item because
 \key{F6} is four dialogs: section, item or column on the View screen, category
-in the Category Manager. Because this menu names them, the F-key bar no longer
-does: \key{F2 F5 F6} are blank cells on all three screens that carry a menu bar,
-still bound and still working. Every dialog's bar keeps its \key{Edit} and
-\key{Props} --- no menu bar sits over a dialog. On the View Manager the entries
+in the Category Manager. Because the menus name them, the F-key bar no longer
+does --- nor anything else.  All ten cells are blank on the three screens that
+carry a menu bar: \key{F2 F3 F5 F6 F7} here, \key{F4} under Item, \key{F8}
+under View, \key{F9} under Category, \key{F1} under Help, every one still bound
+and still working but \key{F7} and \key{F1}, which are bound to nothing
+anywhere.  \key{To View} went last, \key{F8} and \key{F9} being toggles that
+\key{Esc} also undoes.  Every dialog's bar keeps its \key{Help Edit Props} ---
+no menu bar sits over a dialog. On the View Manager the entries
 are that screen's own, \key{Edit} renaming the selected view and
 \key{Properties} opening its dialog; \key{Undo Redo Note Find} are dimmed
 there, the popup swallowing \key{Ctrl+Z}/\key{Ctrl+R} and a view having neither
 note nor search.
-\key{Item} is Agenda's assignment model, three of its six entries being verbs
-beeswax already had behind keys nothing advertised: \key{MakeAssign} \key{F3}
-opens the Assignment Profile, \key{Discard} \key{X} drops the item from the file
-entirely, and \key{BrkAssign} \key{x} breaks its assignment to the section head
---- one dialog with \key{Edit} \rgt\ \key{Delete} on an item, Agenda having split
-those two the same way.  All three want the cursor on an item in the main
-column, as their keys do, and are dimmed anywhere else.  \key{Reposition} puts
+\key{Item} is Agenda's assignment model, four of its five entries being verbs
+beeswax already had behind keys nothing advertised:
+\key{D}\underline{\key{o}}\key{ne} \key{F4} stamps
+the item finished or clears the stamp, \key{Discard} \key{X} drops the item from
+the file entirely, and \key{BrkAssign} \key{x} breaks its assignment to the
+section head --- one dialog with \key{Edit} \rgt\ \key{Delete} on an item, Agenda
+having split those two the same way.  All three want the cursor on an item in the
+main column, as their keys do, and are dimmed anywhere else; \key{Done} wants a
+Done category to stamp as well, and dims without one.  \key{Reposition} puts
 the item in flight: its bullet becomes \key{\textup{$\updownarrow$}}, the F-key
 bar goes blank, and \key{j}\key{k} or \up\dn\ walk it up and down its own
 section.  No left or right --- an item has no level.  The walk is one edit:
@@ -178,13 +192,16 @@ section.  No left or right --- an item has no level.  The walk is one edit:
 walks it home for none.  \key{Ctrl+k}/\key{Ctrl+j} and \key{Ctrl+}\up/\dn\ are
 that move without the mode, a row and a step per press.
 \key{Help} \rgt\ \key{About beeswax} names the website, the repository and the
-running version.
+running version; \key{Context} \key{F1} above it is dimmed, there being no help
+text to show and \key{F1} bound to nothing but the date filter's own popup.
 Letters are mnemonics here, not motions: \key{j} in an open panel picks nothing
-unless an entry answers to it. Entries not yet implemented are dimmed, refuse
-\key{Enter} and do not answer to their letter either --- the View screen's
-Category menu is dimmed throughout today, as are two of its Item entries:
-\key{Undisc} wants a trash, \key{Alarm} something to ring it while beeswax is
-not running. \key{F10} opened the menu
+unless an entry answers to it, only the arrows walking the entries. Entries not
+yet implemented are dimmed, refuse \key{Enter} and do not answer to their letter
+either --- the View screen's Category menu is three of them under the
+\key{Manager} \key{F9} that heads it and the \key{Reposition} that ends it, as
+is \key{Alarm}.  Each \key{Manager} is dim on the screen it opens, its key
+shutting that screen, and the View and Item menus are dim end to end in the
+Category Manager. \key{F10} opened the menu
 until the bar moved to the top of the screen; it is unbound now, the bar being
 on screen already.
 

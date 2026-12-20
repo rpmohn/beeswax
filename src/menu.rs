@@ -4,15 +4,16 @@ pub enum MenuAction {
     Noop,
     Quit,
     About,
-    ReturnToView,
     ColumnAdd,
     ColumnDelete,              // was ColumnRemove, and labelled Remove
     ColumnProperties,
     ColumnReposition,          // was ColumnMove
     SectionAdd,
     SectionRemove,
+    ViewManager,               // F8, the View Manager popup
     ViewAdd,
     ViewProperties,
+    CategoryManager,           // F9, the Category Manager screen
     CategoryReposition,
     FileSave,
     FileProperties,
@@ -24,12 +25,13 @@ pub enum MenuAction {
     Note,
     Find,
     Properties,
+    Choices,                   // F3
     Delete,
     Duplicate,
-    MakeAssign,
     Discard,
     BrkAssign,
     Reposition,
+    MarkDone,                  // F4
 }
 
 pub struct SubSubItem {
@@ -130,7 +132,9 @@ static EDIT_SUB: &[SubItem] = &[
     SubItem { label: "Delete",         description: "Delete whatever the cursor is on",        key: "x",       action: MenuAction::Delete,    children: None },
     SubItem { label: "Du&plicate",     description: "Make a copy just after this one",         key: "",        action: MenuAction::Duplicate, children: None },
     SubItem { label: "Edit",           description: "Edit whatever the cursor is on",          key: "F2",      action: MenuAction::Edit,       children: None },
+    SubItem { label: "Choices",        description: "Pick a value or category for this row",  key: "F3",      action: MenuAction::Choices,    children: None },
     SubItem { label: "Note",           description: "Open the note for this item in $EDITOR",  key: "F5",      action: MenuAction::Note,       children: None },
+    SubItem { label: "Mark",           description: "Mark a row, or every item in a section",  key: "F7",      action: MenuAction::Noop,       children: None },
     SubItem { label: "Find...",        description: "Search forward for matching text",        key: "/",       action: MenuAction::Find,       children: None },
     SubItem { label: "Propert&ies...", description: "View or change properties of this row",   key: "F6",      action: MenuAction::Properties, children: None },
 ];
@@ -138,19 +142,35 @@ static EDIT_SUB: &[SubItem] = &[
 // Properties used to head this list.  It went to the Edit menu, where the key
 // behind it already lived; what is left here is Agenda's assignment model,
 // which is beeswax's own subject rather than any editor's.
+//
+// Two entries left as well.  MakeAssign was F3 in the main column, which is
+// the main-column half of Edit > Choices -- one key named twice.  Undisc was
+// a name for taking a discard back, which is what Edit > Undo does within a
+// session, and a trash that outlives one is not a thing the file format has.
 static ITEM_SUB: &[SubItem] = &[
-    SubItem { label: "MakeAssign",  description: "Assign this item to a category",          key: "F3",       action: MenuAction::MakeAssign, children: None },
+    // Picked by the o of D&one, the D belonging to Discard below.
+    SubItem { label: "D&one",       description: "Mark the item done, or clear it again",     key: "F4",       action: MenuAction::MarkDone,   children: None },
     SubItem { label: "Discard",     description: "Discard the item from the file entirely",  key: "X",        action: MenuAction::Discard,    children: None },
-    SubItem { label: "Undisc",      description: "Undiscard a previously discarded item",   key: "",         action: MenuAction::Noop, children: None },
     SubItem { label: "BrkAssign",   description: "Drop the item from this section, as Edit > Delete does", key: "x", action: MenuAction::BrkAssign, children: None },
     SubItem { label: "Reposition",  description: "Move the item up or down its section",     key: "",         action: MenuAction::Reposition, children: None },
     SubItem { label: "Alarm",       description: "Set or edit an alarm for this item",      key: "",         action: MenuAction::Noop, children: None },
 ];
 
+// One Category menu for every screen, as there is one bar.  Reposition is the
+// Category Manager's and dims elsewhere; Manager is the way in and dims there,
+// F9 shutting that screen rather than opening it.
+//
+// The three Noops in the middle were two sets of three until the bars merged:
+// on the View screen they named Agenda's commands for the item's *assignment*
+// to a category, in the Category Manager the category itself.  Nothing
+// implements either, so the wording here is the Manager's, the more general of
+// the two -- and the distinction has to come back when they are written.
 static CATEGORY_SUB: &[SubItem] = &[
-    SubItem { label: "Properties",  description: "View or change category properties",      key: "",         action: MenuAction::Noop, children: None },
-    SubItem { label: "Add",         description: "Add a new category assignment",           key: "",         action: MenuAction::Noop, children: None },
-    SubItem { label: "Discard",     description: "Discard the current category assignment", key: "",         action: MenuAction::Noop, children: None },
+    SubItem { label: "Manager",     description: "Open the Category Manager",               key: "F9",       action: MenuAction::CategoryManager, children: None },
+    SubItem { label: "Properties",  description: "View or change category properties",      key: "",         action: MenuAction::Noop,            children: None },
+    SubItem { label: "Add",         description: "Add a new category",                      key: "",         action: MenuAction::Noop,            children: None },
+    SubItem { label: "Discard",     description: "Discard the current category",            key: "",         action: MenuAction::Noop,            children: None },
+    SubItem { label: "Reposition",  description: "Move the category up or down, or in and out a level", key: "", action: MenuAction::CategoryReposition, children: None },
 ];
 
 static COLUMN_SUB: &[SubSubItem] = &[
@@ -166,9 +186,9 @@ static SECTION_SUB: &[SubSubItem] = &[
 ];
 
 static VIEW_SUB: &[SubItem] = &[
+    SubItem { label: "Manager",     description: "Browse, reorder and select among all views", key: "F8",    action: MenuAction::ViewManager,     children: None },
     SubItem { label: "Propert&ies", description: "View or change view properties",          key: "",         action: MenuAction::ViewProperties, children: None },
     SubItem { label: "Add",         description: "Add a new view",                          key: "",         action: MenuAction::ViewAdd, children: None },
-    SubItem { label: "Browse",      description: "Browse and select among all views",       key: "",         action: MenuAction::Noop, children: None },
     SubItem { label: "Discard",     description: "Discard the current view",                key: "",         action: MenuAction::Noop, children: None },
     SubItem { label: "Column",      description: "Edit view column definitions",            key: "",         action: MenuAction::Noop, children: Some(COLUMN_SUB) },
     SubItem { label: "Section",     description: "Edit view section definitions",           key: "",         action: MenuAction::Noop, children: Some(SECTION_SUB) },
@@ -192,40 +212,27 @@ static UTILITIES_SUB: &[SubItem] = &[
 // nobody drives a Help menu from the keyboard -- and p came free when Print
 // moved into File, so Help has it now.
 static HELP_SUB: &[SubItem] = &[
-    SubItem { label: "About beeswax", description: "What beeswax is, where it lives, and which version this is", key: "", action: MenuAction::About, children: None },
+    SubItem { label: "Context",       description: "Help for whatever the cursor is on",                        key: "F1", action: MenuAction::Noop,  children: None },
+    SubItem { label: "About beeswax", description: "What beeswax is, where it lives, and which version this is", key: "",   action: MenuAction::About, children: None },
 ];
 
-pub static VIEW_MENU: &[TopItem] = &[
+/// The menu bar, and the only one: the same seven names on every screen, with
+/// the entries under them going live or dim according to where the cursor is
+/// and which screen is showing.
+///
+/// It was two bars until now -- the View screen's seven and the Category
+/// Manager's five, which had a Return menu of its own holding one entry.  A bar
+/// that changes shape underneath you is a bar you have to read again each time,
+/// and a Return menu was one entry saying what F9 and Esc both already do.
+/// Dimming is the honest way to say an entry means nothing here, and it is what
+/// the panels already did for everything beeswax has not written yet.
+pub static MENU_BAR: &[TopItem] = &[
     TopItem { label: "File",        sub: FILE_SUB },
     TopItem { label: "Edit",        sub: EDIT_SUB },
     TopItem { label: "Item",        sub: ITEM_SUB },
     TopItem { label: "Category",    sub: CATEGORY_SUB },
     TopItem { label: "View",        sub: VIEW_SUB },
     TopItem { label: "Tools",       sub: UTILITIES_SUB },
-    TopItem { label: "Hel&p",       sub: HELP_SUB },
-];
-
-// ── Category Manager screen sub-menus ─────────────────────────────────────────
-
-static CATMGR_CAT_SUB: &[SubItem] = &[
-    SubItem { label: "Properties",  description: "View or change category properties",      key: "",         action: MenuAction::Noop,         children: None },
-    SubItem { label: "Add",         description: "Add a new category",                      key: "",         action: MenuAction::Noop,         children: None },
-    SubItem { label: "Discard",     description: "Discard the current category",            key: "",         action: MenuAction::Noop,         children: None },
-    SubItem { label: "Reposition",  description: "Move the category up or down, or in and out a level", key: "",   action: MenuAction::CategoryReposition, children: None },
-];
-
-static RETURN_SUB: &[SubItem] = &[
-    SubItem { label: "View",        description: "Return to the View screen",               key: "F9",       action: MenuAction::ReturnToView, children: None },
-];
-
-// The same File menu the View screen has, and for the same reason: Save,
-// Properties and the way out all work from here, and this is the only bar on
-// which to say so now that there is no Quit menu.
-pub static CATMGR_MENU: &[TopItem] = &[
-    TopItem { label: "File",        sub: FILE_SUB },
-    TopItem { label: "Edit",        sub: EDIT_SUB },
-    TopItem { label: "Category",    sub: CATMGR_CAT_SUB },
-    TopItem { label: "Return",      sub: RETURN_SUB },
     TopItem { label: "Hel&p",       sub: HELP_SUB },
 ];
 
@@ -255,15 +262,12 @@ mod tests {
             }
         }
 
-        for (name, menu) in [("the View bar", VIEW_MENU),
-                             ("the Category Manager bar", CATMGR_MENU)] {
-            unique(name, menu.iter().map(|t| t.label).collect());
-            for top in menu {
-                unique(top.label, top.sub.iter().map(|s| s.label).collect());
-                for sub in top.sub {
-                    if let Some(children) = sub.children {
-                        unique(sub.label, children.iter().map(|c| c.label).collect());
-                    }
+        unique("the bar", MENU_BAR.iter().map(|t| t.label).collect());
+        for top in MENU_BAR {
+            unique(top.label, top.sub.iter().map(|s| s.label).collect());
+            for sub in top.sub {
+                if let Some(children) = sub.children {
+                    unique(sub.label, children.iter().map(|c| c.label).collect());
                 }
             }
         }
@@ -279,15 +283,12 @@ mod tests {
     /// test exists; it is the assertion MODKEYS finding F5 asked for.
     #[test]
     fn no_menu_is_opened_by_a_quick_add_letter() {
-        for (whose, menu) in [("the View bar", VIEW_MENU),
-                              ("the Category Manager bar", CATMGR_MENU)] {
-            for top in menu {
-                let pick = pick_letter(top.label)
-                    .unwrap_or_else(|| panic!("{whose} has a menu with no name"));
-                assert!(!matches!(pick, 'H' | 'J' | 'K' | 'L'),
-                        "{whose} opens {} with Alt+{}, which is a quick add",
-                        pick_text(top.label), pick.to_ascii_lowercase());
-            }
+        for top in MENU_BAR {
+            let pick = pick_letter(top.label)
+                .unwrap_or_else(|| panic!("the bar has a menu with no name"));
+            assert!(!matches!(pick, 'H' | 'J' | 'K' | 'L'),
+                    "the bar opens {} with Alt+{}, which is a quick add",
+                    pick_text(top.label), pick.to_ascii_lowercase());
         }
     }
 }

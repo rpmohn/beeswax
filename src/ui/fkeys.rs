@@ -22,24 +22,34 @@ pub struct FKeyLabels {
     pub normal: [&'static str; 10],
 }
 
-/// F2, F5 and F6 are blank here, and bound as they always were.
+/// Empty, and every key bound as it always was.
 ///
-/// The Edit menu names all three -- Edit F2, Note F5, Properties F6 -- on the
-/// bar along the top, which is on the screen at all times and says what each
-/// one does in words rather than in six characters.  Two places naming one key
-/// is two places to keep in step, and the bottom bar is the one that cannot
-/// explain itself.  The keys are untouched: nothing here binds anything.
+/// Each one is named in words by a menu on the bar along the top, which is on
+/// the screen at all times and has room to say what it does: Edit F2, Choices
+/// F3, Note F5, Properties F6 and Mark F7 under Edit; Done F4 under Item;
+/// Manager F8 under View and Manager F9 under Category; Context F1 under Help.
+/// Two places naming one key is two places to keep in step, and the bottom bar
+/// is the one that cannot explain itself.  Nothing here binds anything -- the
+/// labels went, the keys did not.
+///
+/// So this screen's bar is ten blank cells under their numbers.  It is kept
+/// rather than dropped because the two rows are part of the frame every screen
+/// shares, and because a dialog opened over this one fills them again.
 ///
 /// Only the screens that carry a menu bar are thinned this way -- these two
-/// and the View Manager below.  Every dialog table keeps its Edit and Props,
-/// because a dialog has no menu bar over it: the bottom bar is the only thing
-/// naming those keys there.
+/// and the View Manager below.  Every dialog table keeps its Help, Edit and
+/// Props, because a dialog has no menu bar over it: the bottom bar is the only
+/// thing naming those keys there.
 pub static VIEW_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "", "Choices", "Done", "", "", "Mark", "Vw Mgr", "Cat Mgr", ""],
+    normal: ["", "", "", "", "", "", "", "", "", ""],
 };
 
+/// Blank too.  To View was the last label standing here: the Return menu names
+/// it, and F9 is a toggle -- the key that opened this screen closes it, and Esc
+/// does as well -- so a cell spelling that out was telling the reader something
+/// they would reach for anyway.
 pub static CATMGR_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "", "",  "",  "", "", "", "", "To View", ""],
+    normal: ["", "", "",  "",  "", "", "", "", "", ""],
 };
 
 /// Move mode ends with ENTER or ESC; F10 confirmed it too until F10 stopped
@@ -88,6 +98,16 @@ static ITEM_PROPS_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
 };
 
+/// An open menu is self-describing, and the bar it hangs from names every key
+/// the bottom bar once did.  Blank, therefore -- including the F1 that the
+/// dialog tables still carry, which the Help menu now names in words.
+///
+/// Its own table rather than MENU_FKEYS below, which this state used to share:
+/// that one belongs to the dialogs, and a dialog has no menu bar over it.
+static OPEN_MENU_FKEYS: FKeyLabels = FKeyLabels {
+    normal: ["", "", "", "", "", "", "", "", "", ""],
+};
+
 static MENU_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "", "", "", "", "", "", "", "", ""],
 };
@@ -117,13 +137,15 @@ pub static CUSTOMIZE_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "Edit", "Choices", "", "", "", "", "", "", ""],
 };
 
-/// F2, F4 and F6 are blank for the same reason as the two screens above, once
-/// the Edit menu's entries learned this screen's own verbs rather than falling
-/// through to the View screen's.  F4 went with its binding: Delete and x open
-/// that dialog, as they do for an item, a section and a category, and F4 means
-/// Done on the View screen.
+/// Blank for the same reasons as the two screens above: this popup wears the
+/// View screen's bar, so the Help menu names F1 and the Category menu names
+/// F9; the Edit menu's entries learned this screen's own verbs rather than
+/// falling through to the View screen's; and F8 is the toggle that opened the
+/// popup, which Esc also shuts.  F4 went further and lost its binding too:
+/// Delete and x open that dialog, as they do for an item, a section and a
+/// category, and F4 means Done on the View screen.
 pub static VIEWMGR_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "", "", "", "", "", "", "To View", "Cat Mgr", ""],
+    normal: ["", "", "", "", "", "", "", "", "", ""],
 };
 
 pub static VIEW_PROPS_FKEYS: FKeyLabels = FKeyLabels {
@@ -142,7 +164,7 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
             &CUSTOMIZE_FKEYS
         }
     } else if !matches!(app.menu, MenuState::Closed) {
-        &MENU_FKEYS
+        &OPEN_MENU_FKEYS
     } else if app.cat_search.is_some() {
         &SEARCH_FKEYS
     } else if matches!(app.assign_mode, AssignMode::Profile { .. }) {

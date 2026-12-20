@@ -146,11 +146,12 @@ the modifier. `k` and ↑ always move up.
 | s / S | Sort this section now / every section |
 | u or Ctrl+Z | Undo |
 | Ctrl+R or Ctrl+Y | Redo |
-| F3 or Item › MakeAssign (main column only) | Assign categories (main column) / pick value (data column) |
-| F4 | Mark item done |
+| F3 or Edit › Choices | Assign categories (main column) / pick value (data column) |
+| F4 or Item › Done | Mark item done, or clear the stamp again |
 | F5 | Open note in `$EDITOR` |
 | F6 | Item / section / column properties |
-| F8 / F9 | View Manager / Category Manager |
+| F8 or View › Manager | View Manager |
+| F9 or Category › Manager | Category Manager |
 | Ctrl+S / Ctrl+Q / Ctrl+P | Save file / quit / print |
 
 Saving accepts what you are typing first, so `Ctrl+S` partway through an item,
@@ -176,10 +177,22 @@ Alt letter that names no menu leaves the open one exactly as it was — it is
 swallowed rather than read as a bare letter, so Alt+W cannot choose an entry
 the way a bare `w` would.
 
-| Screen | Menus |
-|---|---|
-| View screen, View Manager | File, Edit, Item, Category, View, Tools, Help |
-| Category Manager | File, Edit, Category, Return, Help |
+The bar is the same on every screen — File, Edit, Item, Category, View, Tools,
+Help — and what changes between screens is which entries under those names can
+be chosen, not which names there are. It was two bars until now: the Category
+Manager carried five menus of its own, including a Return menu holding the
+single entry `View F9`. A bar that changes shape underneath you is one you have
+to read again each time, and Return said in a panel what F9 and Esc both do
+without one. Dimming is the honest way to say an entry means nothing here, and
+it is already what the panels do for everything beeswax has not written yet.
+
+On the Category Manager the whole View menu is dim, every entry in it acting on
+a view that screen is not showing, and so is the whole Item menu, every verb in
+it wanting an item in the main column. Each Manager entry is dim on the screen
+it opens, where its key shuts that screen instead; `Category › Reposition` is
+live only in the Category Manager, which is the only screen showing the tree it
+walks. File and Help hold everywhere, which is why both bars carried them before
+there was one.
 
 | Key | Action |
 |-----|--------|
@@ -192,13 +205,31 @@ the way a bare `w` would.
 | Esc | Shut the nested panel, then the menu |
 
 `Edit` holds the generic editor verbs — Undo, Redo, Delete, Du**p**licate,
-Edit, Note, Find... and Propert**i**es... — and is all but one entry the only
-panel besides File on which nothing is dimmed: every entry is a verb that already worked, and every entry names the key
-that does it. They are generic on purpose. What each one edits is whatever the
-cursor is on, which is why Properties lives here rather than under Item: F6 is
-the section, item or column dialog on the View screen and the category dialog in
-the Category Manager, and an Item menu could only have named one of those four
-honestly. Delete is the same shape, and answers to the same `x`.
+Edit, **C**hoices, Note, Mark, Find... and Propert**i**es.... Nine of the ten
+are verbs that already worked, and all but Duplicate name the key that does
+it. They are
+generic on purpose. What each one edits is whatever the cursor is on, which is
+why Properties lives here rather than under Item: F6 is the section, item or
+column dialog on the View screen and the category dialog in the Category
+Manager, and an Item menu could only have named one of those four honestly.
+Delete is the same shape, and answers to the same `x`.
+
+**Choices** is F3, and three pickers rather than one: the Assignment Profile in
+the main column, the calendar on a date column, and the list of a category's
+children on any other. Which one opens is decided by the column the cursor is
+in, the same way F6's four dialogs are, so it belongs here for the same reason
+Properties does. The key and the entry both call one method, `App::choices_open`,
+so neither can drift away from the other. It is dimmed where F3 is inert — on a
+section head, on a column whose category has no children to offer, and anywhere
+in the two managers, where F3 is bound to nothing. Agenda offered choices on
+section heads and column heads as well; beeswax does not do that yet, and the
+entry dims rather than pretending.
+
+**Mark** is here for that reason too. It is F7's name, and the one entry in this
+panel that beeswax does not do yet: Agenda marked rows so that a later command
+could act on all of them at once, and it marked a category as readily as an
+item, or a section head to mark every item under it. That is this menu's subject
+exactly, not Item's. It is dimmed, F7 being bound to nothing.
 
 **Duplicate** is the one entry that reads the cursor rather than just the
 screen. It copies an item or a view, putting the copy straight after the
@@ -220,19 +251,27 @@ writes a definition into a category that already exists rather than making a
 node — so there is no shape to borrow, and what a beeswax category copy should
 be is still open.
 
-`Item` is Agenda's assignment model, and three of its six entries are verbs
-beeswax has had all along behind keys nothing on screen advertised.
-**MakeAssign** opens the Assignment Profile, the toggle list F3 opens on an
-item. **Discard** asks before dropping the item from the file entirely, which
+`Item` is Agenda's assignment model, and four of its five entries are verbs
+beeswax has had all along behind keys nothing on screen advertised. **Done**
+stamps the item with the time it was finished, or clears the stamp again, which
+is F4. **Discard** asks before dropping the item from the file entirely, which
 is `X`. **BrkAssign** breaks the item's assignment to the section head so it
 leaves this section, which is `x` — and so is Edit › Delete on an item, the two
 entries being deliberately one dialog. Agenda split those two the same way and
 beeswax already matched it: `DEL` broke the assignment, `ALT-F4` discarded from
-the file. All three are dimmed unless the cursor is on an item in the main
-column, which is what their keys require too, the View Manager included since
-it wears this bar. Undisc and Alarm stay dimmed: the first wants a trash the
-file format has no room for yet, and undo already recovers a discard within a
-session, while alarms would need something to ring them when beeswax is not
+the file. All of them are dimmed unless the cursor is on an item in the main
+column, which is what their keys require too, the View Manager and the Category
+Manager included since both wear this bar. Done wants one thing besides:
+somewhere to write the stamp. The verb finds the Done category by name, so a
+file whose Done has been renamed or discarded has nothing to mark, and the entry
+dims rather than firing and doing nothing.
+
+Two entries have left this panel. **MakeAssign** opened the Assignment Profile,
+which is F3 in the main column — the main-column half of `Edit › Choices`, and
+one key named in two panels is one too many. **Undisc** was a name for taking a
+discard back, which is what `Edit › Undo` does within a session; a trash that
+outlives one is not a thing the file format has room for. **Alarm** is the one
+still dimmed here: alarms would need something to ring them when beeswax is not
 running.
 
 **Reposition** puts the item in flight. Its row takes an ↕ for a bullet, the
@@ -266,22 +305,38 @@ it will ever have. Two items the sort key *can* tell apart are a different
 matter: the next sort will put those back, which is what sorting is for.
 Reposition is dimmed on anything but an item, and on a section showing only one.
 
-Because the Edit menu names them, the F-key bar at the bottom no longer does:
-F2, F5 and F6 are blank cells on all three screens that carry a menu bar. The
-keys are bound exactly as they were — the labels went, not the bindings — and
-every dialog's bar keeps its Edit and Props, since no menu bar sits over a
-dialog and the bottom bar is the only thing naming those keys there.
+Because the menus name them, the F-key bar at the bottom no longer does. Eight
+of its ten cells are blank on the three screens that carry a menu bar: F2, F3,
+F5, F6 and F7 under `Edit`, F4 under `Item`, F8 under `View`, F9 under
+`Category`, F1 under `Help`. A panel entry has room to say what a key does in
+words, where six characters at the bottom of the screen do not, and two places
+naming one key are two places to keep in step. The keys are bound exactly as
+they were — the labels went, not the bindings — and every dialog's bar keeps its
+Help, Edit and Props, since no menu bar sits over a dialog and the bottom bar is
+the only thing naming those keys there.
+
+Nothing is left: all three bars are ten blank cells under their numbers, and so
+is the bar while a menu is open. To View went last. F8 and F9 are toggles — the
+key that opens a manager closes it, and Esc does too — so a cell naming the way
+out was spelling out the thing a reader reaches for anyway. The two rows are
+kept because they are part of the frame every screen shares, and because a
+dialog opened over one of these screens fills them again: a dialog has no menu
+bar above it, so its own bar is the only thing there that names F2, F3 and F6.
 
 On the **View Manager** the menu's entries are that screen's own: Edit renames
 the selected view and Properties opens its properties dialog, which is what F2
 and F6 do there. Undo, Redo, Note and Find are dimmed on that screen — the popup
 swallows Ctrl+Z and Ctrl+R (undo is on bare `u` in the list), and a view has
-neither a note nor a search — so the panel opens on Edit and those four refuse
-their letters, rather than quietly doing the wrong thing.
+neither a note nor a search — so the panel opens on Delete and those four refuse
+their letters, rather than quietly doing the wrong thing. Mark is dimmed there
+as it is everywhere.
 
-`Help > About beeswax` says what beeswax is, where its website and repository
-are, and which version is running — the line to quote in a bug report. Any key
-closes it.
+`Help` has two entries. **Context** is F1's name, Agenda's context-sensitive
+help, and is dimmed: beeswax has no help text to show yet, and F1 is bound to
+nothing outside the two date-filter dialogs, which answer it with a help popup of
+their own. `Help › About beeswax` says what beeswax is, where its website and
+repository are, and which version is running — the line to quote in a bug
+report. Any key closes it.
 
 The underlined letter is usually the first one, but it does not have to be:
 File's last entry is E**x**it beeswax with the `x` underlined, as a File menu
@@ -293,10 +348,11 @@ by its `p`, because `h` adds a column — see below — and because `e` went to 
 Edit menu, which wants it far more; `p` came free when Print moved into File.
 
 Letters are mnemonics in a panel, not vi motions: `j` picks nothing unless an
-entry answers to it. Entries that are not implemented yet are dimmed, refuse
-Enter and do not answer to their letter either — the View screen's Item and
-Category menus are dimmed throughout today, so the bar names more than the app
-does.
+entry answers to it, and only the arrows walk the entries. Entries that are not
+implemented yet are dimmed, refuse Enter and do not answer to their letter
+either — the Category menu is three Noops between the Manager that heads it and
+the Reposition that ends it, and five of Tools' six entries name things beeswax
+does not do, so the bar names more than the app does.
 
 No menu is opened by `h`, `j`, `k` or `l`, which is what keeps the menu chords
 and the quick adds below from colliding: the letter is tried against the menu
