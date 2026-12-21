@@ -297,6 +297,31 @@ pub fn handle_event(app: &mut App, event: Event) {
         return;
     }
 
+    // Alt+letter opens the bar from inside a dialog too.  The bar is drawn
+    // along the top of all three screens and stays there with a box over them,
+    // so a chord that worked on the bare screens and died in every dialog was
+    // the bar saying it was not really there.
+    //
+    // Here, above each dialog's own handler, for the same reason the block
+    // above sits where it does: every one of those handlers matches `Char(ch)`
+    // with `&& !ALT` to keep the chord out of its text fields, so left to them
+    // it is swallowed and nothing opens.  Below the four that return further up
+    // -- About, ask-save, File Properties, printing -- which are questions
+    // waiting on an answer rather than screens with a bar across them.
+    //
+    // `open_menu_at`'s answer is discarded and the key swallowed either way, as
+    // in the open-menu block above: an Alt chord that names no menu must not
+    // fall through to the dialog and be read there as a bare letter.  The
+    // three screen handlers do use the answer -- that is how Alt+h still adds
+    // a column rather than opening Help -- which is why this is gated on
+    // `overlay_open` instead of catching every chord here.
+    if app.overlay_open() && modifiers.contains(KeyModifiers::ALT) {
+        if let KeyCode::Char(ch) = code {
+            app.open_menu_at(ch);
+            return;
+        }
+    }
+
     // Assignment Profile takes priority
     if matches!(app.assign_mode, AssignMode::Profile { .. }) {
         handle_assign_profile(app, code, modifiers);

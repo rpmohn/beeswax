@@ -311,9 +311,15 @@ F5, F6 and F7 under `Edit`, F4 under `Item`, F8 under `View`, F9 under
 `Category`, F1 under `Help`. A panel entry has room to say what a key does in
 words, where six characters at the bottom of the screen do not, and two places
 naming one key are two places to keep in step. The keys are bound exactly as
-they were — the labels went, not the bindings — and every dialog's bar keeps its
-Help, Edit and Props, since no menu bar sits over a dialog and the bottom bar is
-the only thing naming those keys there.
+they were — the labels went, not the bindings — and a dialog's bar keeps its
+Edit, Choices and Props. Alt opens the bar from inside a dialog now, but the
+entries under it are dim nearly end to end, an entry that acted being an entry
+acting on the view behind the box; so the bottom bar is still what names a
+dialog's own keys. Its `Help` went with the rest, F1 turning out to be bound in the
+Date Filter dialog alone, which keeps the label. So did the Assignment
+Profile's `InclCat`, a word that appeared in that one label and nowhere else in
+the program, over an F7 that steps a category search when one is open — and
+when one is open the search bar's own `PrevSel` says so.
 
 Nothing is left: all three bars are ten blank cells under their numbers, and so
 is the bar while a menu is open. To View went last. F8 and F9 are toggles — the

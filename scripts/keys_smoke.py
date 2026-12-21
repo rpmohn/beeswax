@@ -69,6 +69,7 @@ VERSION = crate_version()
 ENTER = "\r"
 ESC = "\x1b"
 TAB = "\t"
+F1 = "\x1b[11~"
 F2 = "\x1b[12~"
 F3 = "\x1b[13~"
 F4 = "\x1b[14~"
@@ -2732,6 +2733,124 @@ def main():
     checks.check("a dialog's own bar still names Edit and Props",
                  ("Edit" in fkeys([F6]), "Props" in fkeys([F6])),
                  (True, True))
+
+    # ── Two labels that named nothing ───────────────────────────────────────
+    # Help sat on F1 in fifteen tables.  `F(1)` is bound twice in the whole
+    # program, both times in the Date Filter dialog, so fourteen of those
+    # fifteen were a label over a dead key -- and a bottom bar that lies is
+    # worse than one that says nothing, because the reader cannot tell which
+    # cells to trust.  The dialogs here are the ones that carried it furthest.
+    checks.check("no dialog's bar offers a help key any more",
+                 [("Help" in fkeys(keys)) for keys in
+                  ([F6], ["j", F6], ["j", F3], [F8, F6], [F9, F6])],
+                 [False] * 5)
+    # The Date Filter is the exception, and keeps it: F1 there opens a popup on
+    # what a date field will accept -- today, +7d, next friday, 11/9/26.  It
+    # needs a plain file rather than the sections fixture, the route to it being
+    # by field position: Section Properties, down to Filter, the date category
+    # When, then down again to the Start date.
+    DF_HELP = [F6, DOWN, DOWN, F3, DOWN, DOWN, F3, DOWN]
+
+    def df_bar(keys):
+        rows = screen(app.run(path("dfbar.bwx"), DF_HELP + keys, keep=True,
+                              save=False, cols=100)).split("\n")
+        return " ".join(rows[-2].split())
+
+    checks.check("the one dialog where F1 is bound still names it",
+                 "Help" in df_bar([]), True)
+    # Non-vacuous, and the half of this that a thinning pass could quietly
+    # break: the key opens the popup it advertises, whose own bar then blanks
+    # because the box names its keys in its body.
+    df_help = screen(app.run(path("dfhelp.bwx"), DF_HELP + [F1], keep=True,
+                             save=False, cols=100))
+    checks.check("and the key opens what the label promises",
+                 ("Start / End Date" in df_help, "next friday" in df_help),
+                 (True, True))
+    checks.check("the popup's own bar says nothing, the box having said it",
+                 " ".join(df_help.split("\n")[-2].split()),
+                 "| | | | | | | | |")
+
+    # InclCat was F7 in the Assignment Profile and named nothing at all: the
+    # string occurred in that one label and nowhere else in the program, while
+    # F7 there is `cat_search_prev`.  With a search open the search bar's own
+    # table wins the chain and says PrevSel, which is true; with none open
+    # there is nothing to step back through.
+    checks.check("the Assignment Profile no longer offers InclCat",
+                 "InclCat" in fkeys(["j", F3]), False)
+    checks.check("and says PrevSel once there is a search to step through",
+                 fkeys(["j", F3, "/"]),
+                 "| | | | | | PrevSel | NextSel | |")
+
+    # ── Alt opens the bar over a dialog ─────────────────────────────────────
+    # The bar is drawn across the top of all three screens and stays drawn with
+    # a box over them, so a chord that worked on the bare screens and did
+    # nothing in any dialog was the bar claiming to be somewhere it was not.
+    # The dialogs are also where every F-key beeswax still names lives, and a
+    # key cannot be named by a menu that will not open beside it.
+    IP = ["j", F6]      # Item Properties, over the View screen
+
+    checks.check("a menu opens from inside a dialog",
+                 panel_row(panel(IP + [alt("e")]), "Choices"), "Choices F3")
+    # With the dialog still standing.  This broke first and worst:
+    # `open_menu_at` set Mode and CatMode back to Normal, commented as
+    # cancelling an in-progress edit, which no caller could reach -- each one a
+    # handler the dispatcher enters only with both already Normal.  Reached
+    # from a dialog, those two lines tore the dialog down.
+    checks.check("and the dialog it was opened over is still there",
+                 "Item Properties" in "".join(panel(IP + [alt("e")])), True)
+    checks.check("Esc shuts the panel and leaves the dialog",
+                 ("Item Properties" in "".join(panel(IP + [alt("e"), ESC])),
+                  panel_row(panel(IP + [alt("e"), ESC]), "Choices")),
+                 (True, ""))
+
+    # Over the box, not under it.  `render_panels` ran before every dialog,
+    # which was safe while the two could not be up together.  Squeezed to
+    # twenty rows the Edit panel and this dialog want the same lines, and the
+    # witness is the count of box borders on those lines: one, the right-hand
+    # one, the left having been painted over.  Drawn underneath, the panel
+    # would lose its own right border instead and each line would carry two.
+    zt = path("zorder.bwx")
+    fixtures.sections(zt, 2, 3)
+    zrows = screen(app.run(zt, IP + [alt("e")], keep=True, save=False,
+                           cols=96, rows=20)).split("\n")
+    overlap = [r.count("\u2551") for r in zrows
+               if "\u2502" in r and "\u2551" in r]
+    checks.check("the panel is drawn over the box, not under it",
+                 (len(overlap) > 0, set(overlap)), (True, {1}))
+
+    # What can be chosen from up there is almost nothing, and for one reason:
+    # every entry under the bar acts on the view behind the box, and the box is
+    # what the reader is looking at.  Three hold, being the three that already
+    # worked from inside a dialog before a menu would open there -- Ctrl+S and
+    # Ctrl+Q are handled above every dialog in the chain, and About is a
+    # statement any key dismisses with the dialog still underneath.
+    checks.check("the Edit menu is dim end to end over a dialog",
+                 unchanged_by(IP + [alt("e")], "urdpecnmfi"), [True] * 10)
+    checks.check("and the Item, View and Category menus with it",
+                 (unchanged_by(IP + [alt("i")], "odxr"),
+                  unchanged_by(IP + [alt("v")], "miad"),
+                  unchanged_by(IP + [alt("c")], "mpad")),
+                 ([True] * 4, [True] * 4, [True] * 4))
+    # Save is live, and it is the one that would be missed: a dialog is exactly
+    # where a reader notices the file wants saving.
+    checks.check("File > Save still reaches through",
+                 panel_row(panel(IP + [alt("f"), "s"]), "Save"), "")
+    checks.check("and Help > About, dismissed back to the dialog",
+                 ("beeswax" in "".join(panel(IP + [alt("p"), "a"])),
+                  "Item Properties" in "".join(panel(IP + [alt("p"), "a", ESC]))),
+                 (True, True))
+    # Non-vacuous the other way: a dimmed entry chosen is an entry that does
+    # nothing, not one that acts on what is behind the box.  Delete would take
+    # the item this dialog is describing.
+    checks.check("a dimmed Delete leaves the item alone",
+                 "I01" in "".join(panel(IP + [alt("e"), "d"])), True)
+
+    # The bare screens keep their own Alt behaviour, which is not this one:
+    # there `open_menu_at`'s answer is used, so a letter naming no menu falls
+    # through to the quick adds.  Alt+h has its own check beside the column
+    # adds; this is the gate that keeps the two apart.
+    checks.check("a dialog-less screen still falls through to the quick adds",
+                 bars([alt("h")])[0].startswith(TOP), True)
 
     # ── Help > About beeswax ────────────────────────────────────────────────
     # The box says what beeswax is, where it lives and which version this is.

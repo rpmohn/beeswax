@@ -37,9 +37,16 @@ pub struct FKeyLabels {
 /// shares, and because a dialog opened over this one fills them again.
 ///
 /// Only the screens that carry a menu bar are thinned this way -- these two
-/// and the View Manager below.  Every dialog table keeps its Help, Edit and
-/// Props, because a dialog has no menu bar over it: the bottom bar is the only
-/// thing naming those keys there.
+/// and the View Manager below.  The dialog tables keep their Edit, Choices and
+/// Props, and the bar keeps its two rows for them.
+///
+/// Alt does open the bar from inside a dialog now, but what hangs under it
+/// there is dim nearly end to end: an entry that acted would be acting on the
+/// view behind the box rather than on the box.  So the bottom bar is still the
+/// only thing naming a dialog's own keys, and will be until each dialog has one
+/// entry point per verb for a menu entry to call -- F2, F3 and F6 inside the
+/// dialogs are eighteen methods between them, picked by the field the cursor is
+/// on, which is more than one entry can name.
 pub static VIEW_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["", "", "", "", "", "", "", "", "", ""],
 };
@@ -61,68 +68,88 @@ static MOVE_FKEYS: FKeyLabels = FKeyLabels {
 };
 
 static COL_FORM_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
+    normal: ["", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
 };
 
 static CALENDAR_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "", "", "", "", "SetTime", "", "", "", ""],
+    normal: ["", "", "", "", "", "SetTime", "", "", "", ""],
 };
 
-/// Date Filter dialog: F3 opens the calendar over Start/End.
+/// Date Filter dialog: F3 opens the calendar over Start/End, F1 the help popup
+/// behind it.
+///
+/// The only Help left in this file, and the only one that ever named anything:
+/// `F(1)` is bound twice in the whole program, in this dialog and in its
+/// Section-properties twin, which both land here.  The other fourteen tables
+/// carried the label over a key that did nothing.
 static DATE_FILTER_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["Help", "", "Calendar", "", "", "", "", "", "", ""],
 };
 
-/// The date-bound calendar has no time component, so no SetTime.
+/// The date-bound calendar has no time component, so no SetTime -- and with
+/// Help gone there is nothing else, F3 having opened this and Esc shutting it.
 static DATE_CAL_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "", "", "", "", "", "", "", "", ""],
+    normal: ["", "", "", "", "", "", "", "", "", ""],
 };
 
+/// Blank: the two fields and the keys between them are drawn in the dialog,
+/// and SetTime is the key that opened it.
 static SET_TIME_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "", "", "", "", "", "", "", "", ""],
+    normal: ["", "", "", "", "", "", "", "", "", ""],
 };
 
 static SEARCH_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "", "", "", "", "", "PrevSel", "NextSel", "", ""],
+    normal: ["", "", "", "", "", "", "PrevSel", "NextSel", "", ""],
 };
 
+/// InclCat sat on F7 here and named nothing.  The string occurred in this one
+/// label and nowhere else in the program, while F7 in this dialog is
+/// `cat_search_prev`: with a search open SEARCH_FKEYS wins the chain below and
+/// says PrevSel, which is true, and with none open there is no selection to
+/// step back through, so the key does nothing and the cell says nothing.
 static ASSIGN_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Edit", "", "", "", "Props", "InclCat", "", "", ""],
+    normal: ["", "Edit", "", "", "", "Props", "", "", "", ""],
 };
 
 static CAT_PICKER_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Edit", "", "", "", "Props", "", "", "", ""],
+    normal: ["", "Edit", "", "", "", "Props", "", "", "", ""],
 };
 
 static ITEM_PROPS_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
+    normal: ["", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
 };
 
 /// An open menu is self-describing, and the bar it hangs from names every key
-/// the bottom bar once did.  Blank, therefore -- including the F1 that the
-/// dialog tables still carry, which the Help menu now names in words.
+/// the bottom bar once did.  Blank, therefore.
 ///
-/// Its own table rather than MENU_FKEYS below, which this state used to share:
-/// that one belongs to the dialogs, and a dialog has no menu bar over it.
+/// Its own table rather than MENU_FKEYS below, which this state used to share.
+/// The two hold the same ten blanks now that MENU_FKEYS has lost its Help, but
+/// they are blank for different reasons -- this one because the menu overhead
+/// has already said it, that one because the dialog underneath has.
 static OPEN_MENU_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["", "", "", "", "", "", "", "", "", ""],
 };
 
+/// The dialogs that spell their own keys out, along a border or in the body:
+/// there is nothing for the bar to add beneath one of those.
+///
+/// It named F1 until F1 turned out to be bound in exactly one dialog, which has
+/// a table of its own.
 static MENU_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "", "", "", "", "", "", "", "", ""],
+    normal: ["", "", "", "", "", "", "", "", "", ""],
 };
 
 /// Used when F3=Choices is available but no other F-keys apply.
 static CHOICES_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "", "Choices", "", "", "", "", "", "", ""],
+    normal: ["", "", "Choices", "", "", "", "", "", "", ""],
 };
 
 static SUB_PICK_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Edit", "", "", "", "Props", "", "", "", ""],
+    normal: ["", "Edit", "", "", "", "Props", "", "", "", ""],
 };
 
 static CATPROPS_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
+    normal: ["", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
 };
 
 static EDIT_FKEYS: FKeyLabels = FKeyLabels {
@@ -134,7 +161,7 @@ static EDIT_FKEYS: FKeyLabels = FKeyLabels {
 };
 
 pub static CUSTOMIZE_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Edit", "Choices", "", "", "", "", "", "", ""],
+    normal: ["", "Edit", "Choices", "", "", "", "", "", "", ""],
 };
 
 /// Blank for the same reasons as the two screens above: this popup wears the
@@ -149,7 +176,7 @@ pub static VIEWMGR_FKEYS: FKeyLabels = FKeyLabels {
 };
 
 pub static VIEW_PROPS_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
+    normal: ["", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
 };
 
 /// Render the two-row, 10-section F-key bar into `area` (must be 2 rows tall).

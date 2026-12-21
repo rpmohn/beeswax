@@ -3202,9 +3202,20 @@ impl App {
         }) else {
             return false;
         };
-        // Cancel any in-progress edit, as opening the menu always has.
-        self.mode           = Mode::Normal;
-        self.cat_state.mode = CatMode::Normal;
+        // Nothing is torn down to make room.  These two lines used to read
+        // `self.mode = Mode::Normal; self.cat_state.mode = CatMode::Normal;`,
+        // described as cancelling an in-progress edit -- which they could never
+        // actually do, every caller being a handler the dispatcher only reaches
+        // when both are already `Normal`.
+        //
+        // Now that Alt opens the bar from inside a dialog they would reach
+        // plenty: `Mode::ItemProps` or `CatMode::Props` set back to `Normal` is
+        // the dialog demolished under the panel that was meant to sit over it,
+        // and `Mode::Edit` set back is a half-typed item silently dropped.  So
+        // opening a menu is a look and nothing more -- Esc shuts the panel and
+        // leaves what was underneath exactly as it was.  Nothing can be chosen
+        // from over a dialog but Save, Exit and About in any case; see
+        // `sub_enabled`.
         self.menu = MenuState::Sub { top: i, cursor: 0 };
         let flags = self.menu_enabled_flags();
         if let MenuState::Sub { cursor, .. } = &mut self.menu {
@@ -3336,6 +3347,30 @@ impl App {
     /// right-hand column would be naming a key that does nothing here -- and
     /// Note and Find because a view has no note and the list has no search.
     fn sub_enabled(&self, item: &crate::menu::SubItem) -> bool {
+        // Over a dialog, almost nothing.  Alt opens the bar from inside one
+        // now, and it has to, the bar being drawn across the top of every
+        // screen -- but what the menus act on is the view behind the box, and
+        // the reader is looking at the box.  An entry that moved the cursor's
+        // item while Column Properties was up would be answering a question
+        // nobody asked.
+        //
+        // Three hold, and they are exactly the three that already worked from
+        // inside a dialog before the bar opened there: `Ctrl+S` and `Ctrl+Q`
+        // are handled at the top of `handle_event`, above every dialog in the
+        // chain, and About is a statement that any key dismisses, with the
+        // dialog still underneath when it goes.
+        //
+        // The rest dim rather than disappear, which is this bar's one rule --
+        // the menus keep their shape and the entries change state, so a reader
+        // who has learned where a thing lives finds it in the same place with
+        // the reason it cannot be chosen showing.  The dialog keys themselves
+        // are not named here yet: F2, F3 and F6 inside a dialog are not one
+        // verb apiece but eighteen between them, chosen by which field the
+        // cursor is on, so naming them wants an entry point per dialog first.
+        if self.overlay_open() {
+            return matches!(item.action,
+                MenuAction::FileSave | MenuAction::Quit | MenuAction::About);
+        }
         // Some entries read the cursor and not just the screen, which they can
         // because the cursor cannot move while a panel is open.
         //
@@ -10751,6 +10786,29 @@ impl App {
     // ── Kill buffer / readline-style editing ──────────────────────────────────
 
     /// True when any text-editing field is active (Ctrl+Y should yank, not redo).
+    /// Whether anything is layered over the screen: a dialog, a picker, a
+    /// confirmation, a move mode, a search bar.
+    ///
+    /// Written as the negation of six idle states rather than a list of the
+    /// thirty-odd busy ones, which is both shorter and the thing that stays
+    /// right when a new dialog is added: every one of these enums has a
+    /// `Normal`, and a new variant is busy by construction.
+    ///
+    /// Not `is_editing`, which is a different question -- that one asks whether
+    /// a text buffer is open and so whether a bare letter is text, and it
+    /// answers true for the properties dialogs and false for the pickers.  This
+    /// asks whether the thing the menus act on is still the thing on screen.
+    pub fn overlay_open(&self) -> bool {
+        !matches!(self.mode, Mode::Normal)
+            || !matches!(self.col_mode, ColMode::Normal)
+            || !matches!(self.sec_mode, SectionMode::Normal)
+            || !matches!(self.cat_state.mode, CatMode::Normal)
+            || !matches!(self.vmgr_state.mode, ViewMgrMode::Normal)
+            || !matches!(self.assign_mode, AssignMode::Normal)
+            || self.customize_state.is_some()
+            || self.item_search.is_some()
+    }
+
     pub fn is_editing(&self) -> bool {
         matches!(&self.mode,
             Mode::Edit { .. } | Mode::Create { .. } |
