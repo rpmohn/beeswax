@@ -2935,6 +2935,87 @@ def main():
     checks.check("a dialog-less screen still falls through to the quick adds",
                  bars([alt("h")])[0].startswith(TOP), True)
 
+    # ── The sort and filter sub-dialogs, by field and by row ────────────────
+    # Nine handlers audited against the chain.  The sort dialog came out clean
+    # -- F3 is bound on all twelve SortFields, both twins, with no fallthrough
+    # -- and so did the sort pickers, which bind no F-key and were blank
+    # already.  Four things did not.
+    SP   = ["k", F6]                     # Section Properties, over a head
+    VP   = [F8, F6]                      # View Properties, over the manager
+    SFIL = SP + [TAB, TAB, F3]           # ... its Filter field, picker open
+    VFIL = VP + [TAB] * 11 + [F3]
+    BLANK = "| | | | | | | | |"
+
+    # A silent key, the first found: handle_sec_filter_picker binds F3 to the
+    # date filter and the row was blank, commented "self-describing".  Named
+    # now -- but only where it does something, sec_filter_date_open returning
+    # early unless the highlighted category is a Date one.  Row 0 is MAIN;
+    # Entry, When and Done are the three date categories under it.
+    checks.check("the filter picker names F3 on a date row and nowhere else",
+                 (cbar(SFIL), cbar(SFIL + [DOWN]), cbar(SFIL + [DOWN] * 4)),
+                 (BLANK, "| | Choices | | | | | | |", BLANK))
+    # Non-vacuous: the dialog opens from the row that names it and not from
+    # the row that does not.
+    checks.check("and F3 opens the date filter from exactly that row",
+                 ("Date Filter" in "".join(panel(SFIL + [DOWN, F3])),
+                  "Date Filter" in "".join(panel(SFIL + [F3]))),
+                 (True, False))
+    # The View twin of that same dialog had no arm in the chain at all and
+    # fell through to the properties row -- Edit, Choices and Default, over a
+    # picker that binds none of the three.
+    checks.check("the View filter picker answers the same way",
+                 (cbar(VFIL), cbar(VFIL + [DOWN])),
+                 (BLANK, "| | Choices | | | | | | |"))
+
+    # The statistics popup is the date filter's help popup in every respect --
+    # handle_vmgr_props shuts it on any key -- and had no arm either.
+    STATS = VP + [TAB] * 12 + [F3]
+    checks.check("the statistics popup says nothing, as the help popup does",
+                 cbar(STATS), BLANK)
+    checks.check("and it is that popup, which any key shuts",
+                 ("View Statistics" in "".join(panel(STATS)),
+                  "View Statistics" in "".join(panel(STATS + ["z"]))),
+                 (True, False))
+
+    # Help and Calendar are both Start/End only.  Neither handler gates them:
+    # F1 and F3 are bound for every field and the methods refuse, cal_open
+    # returning at "no date to pick on the Show or Items-should-be rows" and
+    # help_open writing `help` under the same two.  One guard, two cells, two
+    # fields of four.
+    DF = VFIL + [DOWN, F3]
+    checks.check("the date filter names its two keys on Start and End alone",
+                 (cbar(DF), cbar(DF + [TAB]),
+                  cbar(DF + [TAB] * 2), cbar(DF + [TAB] * 3)),
+                 (BLANK, "Help | |Calendar | | | | | | |",
+                  "Help | |Calendar | | | | | | |", BLANK))
+    checks.check("and F1 raises the help popup on Start, not on Show",
+                 ("Start / End Date" in "".join(panel(DF + [TAB, F1])),
+                  "Start / End Date" in "".join(panel(DF + [F1]))),
+                 (True, False))
+
+    # View Properties resolves by field now, the way Section Properties always
+    # has.  F2 is bound on Name and nowhere else of fifteen, F3 on the six
+    # fields that open something, and on the seven toggles and View protection
+    # neither is -- where one table said both at once.  Space is what works
+    # there and the bar has no cell for it.
+    checks.check("View Properties answers by field, as its twin does",
+                 (cbar(VP), cbar(VP + [TAB]), cbar(VP + [TAB] * 5),
+                  cbar(VP + [TAB] * 13)),
+                 ("| Edit | | | | | | Default | |",
+                  "| | Choices | | | | | Default | |",
+                  "| | | | | | | Default | |",
+                  "| | | | | | | Default | |"))
+    # Non-vacuous: F2 opens the name for typing on the field that names it,
+    # and does nothing on a toggle, where the bar no longer claims it does.
+    def vname(keys):
+        for r in panel(keys):
+            if "View name:" in r: return " ".join(r.split())
+        return ""
+    checks.check("and F2 edits the name only where the bar says it does",
+                 (vname(VP + [F2, "Z"]), vname(VP + [TAB] * 5 + [F2, "Z"])),
+                 ("\u2551 View name: ZInitial View \u2551",
+                  "\u2551 View name: Initial View \u2551"))
+
     # ── Help > About beeswax ────────────────────────────────────────────────
     # The box says what beeswax is, where it lives and which version this is.
     # The version is the line a reader comes here to copy into a bug report, so

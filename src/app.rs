@@ -10809,6 +10809,27 @@ impl App {
             || self.item_search.is_some()
     }
 
+    /// True when a filter picker is open and its highlighted row is a Date
+    /// category -- the one row on which F3 does anything there.  Both
+    /// `sec_filter_date_open` and `vmgr_filter_date_open` return early on any
+    /// other kind, so the label has to follow the cursor down the list rather
+    /// than sit on the bar for the whole dialog.
+    ///
+    /// One method for both pickers: only one of the two can be open, the
+    /// Section and View properties dialogs being mutually exclusive.
+    pub fn filter_picker_on_date(&self) -> bool {
+        let cursor = if let SectionMode::Props {
+            filter_state: FilterState::Open { cursor, .. }, ..
+        } = &self.sec_mode { *cursor }
+        else if let ViewMgrMode::Props {
+            filter_state: FilterState::Open { cursor, .. }, ..
+        } = &self.vmgr_state.mode { *cursor }
+        else { return false };
+        flatten_cats(&self.categories).get(cursor)
+            .map(|c| c.kind == crate::model::CategoryKind::Date)
+            .unwrap_or(false)
+    }
+
     pub fn is_editing(&self) -> bool {
         matches!(&self.mode,
             Mode::Edit { .. } | Mode::Create { .. } |

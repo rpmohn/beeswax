@@ -4,7 +4,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use crate::app::{App, AppScreen, AssignMode, CatMode, ChoicesKind, ColMode, CustomizeSubMode, FilterState, MenuState, Mode, SecPropsField, SectionMode, SortState, ViewMgrMode};
+use crate::app::{App, AppScreen, AssignMode, CatMode, ChoicesKind, ColMode, CustomizeSubMode, DateFilterField, FilterState, MenuState, Mode, SecPropsField, SectionMode, SortState, ViewMgrMode, ViewPropsField};
 
 /// Action labels for F1–F10 (index 0 = F1, index 9 = F10).
 ///
@@ -102,7 +102,11 @@ static COL_CHOICES_FKEYS: FKeyLabels = FKeyLabels {
 /// carries, and it is the plainest statement of what that label is: one word on
 /// an otherwise empty bar, over a dialog with nothing bound to F8 or to
 /// anything else in the row.
-static COL_PROPS_FKEYS: FKeyLabels = FKeyLabels {
+///
+/// View Properties shares it, on the eight of its fifteen fields that bind
+/// neither F2 nor F3.  Two dialogs whose bars say only Default are one row,
+/// not two identical rows under different names.
+static DEFAULT_ONLY_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["", "", "", "", "", "", "", "Default", "", ""],
 };
 
@@ -110,8 +114,15 @@ static CALENDAR_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["", "", "", "", "", "SetTime", "", "", "", ""],
 };
 
-/// Date Filter dialog: F3 opens the calendar over Start/End, F1 the help popup
-/// behind it.
+/// Date Filter dialog, on its Start and End fields alone.
+///
+/// Both cells are gated the same way and neither is gated in the handler:
+/// `handle_sec_date_filter` and its View twin bind F1 and F3 for every field,
+/// and the methods behind them are what refuse.  `date_filter_cal_open` returns
+/// at `_ => return,   // no date to pick on the Show or Items-should-be rows`,
+/// and `date_filter_help_open` writes `help` only under the same two fields.
+/// So the Show and Items-should-be rows get MENU_FKEYS and this table is
+/// reached on two fields of four.
 ///
 /// The only Help left in this file, and the only one that ever named anything:
 /// `F(1)` is bound twice in the whole program, in this dialog and in its
@@ -213,13 +224,33 @@ pub static VIEWMGR_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["", "", "", "", "", "", "", "", "", ""],
 };
 
-/// F6 went from here and from Item and Category Properties alike.  None of the
-/// three handlers binds it -- `handle_vmgr_props`, `handle_item_props` and
-/// `handle_catmgr_props` are F2 and F3 apiece -- and Props naming F6 inside a
-/// properties dialog was the label describing the box the reader already had
-/// open.  It is bound in the three pickers, which say so in their own tables.
-pub static VIEW_PROPS_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "Choices", "", "", "", "", "Default", "", ""],
+/// View Properties on its Name field, which is the only one of fifteen where
+/// F2 is bound: `is_name_inactive` gates it on Name with `name_editing` false,
+/// the name being the one field that is not already live when the dialog
+/// opens.  No F3 on Name, so no Choices.
+///
+/// F6 went from this dialog and from Item and Category Properties alike.  None
+/// of the three handlers binds it -- `handle_vmgr_props`, `handle_item_props`
+/// and `handle_catmgr_props` are F2 and F3 apiece -- and Props naming F6
+/// inside a properties dialog was the label describing the box the reader
+/// already had open.  It is bound in the two pickers, which say so in tables
+/// of their own.
+static VIEW_PROPS_NAME_FKEYS: FKeyLabels = FKeyLabels {
+    normal: ["", "Edit", "", "", "", "", "", "Default", "", ""],
+};
+
+/// View Properties on the six fields that open something: Sections, the two
+/// sortings, the sort order, Filter and View statistics.  Those are the F3
+/// arms of `handle_vmgr_props`, and the only ones.
+///
+/// Section Properties has resolved its bar by field all along -- ItemSorting
+/// and Filter to Choices, Head to blank -- and this is its twin catching up.
+/// One table across all fifteen said Edit and Choices together, true on one
+/// field and six respectively, and on the seven toggles and View protection
+/// it said both while binding neither; Space is what works there, and the bar
+/// has no cell for it.
+static VIEW_PROPS_PICK_FKEYS: FKeyLabels = FKeyLabels {
+    normal: ["", "", "Choices", "", "", "", "", "Default", "", ""],
 };
 
 /// Render the two-row, 10-section F-key bar into `area` (must be 2 rows tall).
@@ -247,10 +278,16 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
         &MENU_FKEYS   // help popup is self-describing
     } else if matches!(app.sec_mode, SectionMode::Props { filter_state: FilterState::DateFilter { cal: Some(_), .. }, .. }) {
         &DATE_CAL_FKEYS
+    } else if matches!(app.sec_mode, SectionMode::Props { filter_state: FilterState::DateFilter {
+        active_field: DateFilterField::Show | DateFilterField::Range, .. }, .. }) {
+        &MENU_FKEYS   // neither F1 nor F3 does anything on these two rows
     } else if matches!(app.sec_mode, SectionMode::Props { filter_state: FilterState::DateFilter { .. }, .. }) {
-        &DATE_FILTER_FKEYS
+        &DATE_FILTER_FKEYS   // Start and End
+    } else if matches!(app.sec_mode, SectionMode::Props { filter_state: FilterState::Open { .. }, .. })
+           && app.filter_picker_on_date() {
+        &CHOICES_FKEYS   // F3 = Choices (the date filter for this category)
     } else if matches!(app.sec_mode, SectionMode::Props { filter_state: FilterState::Open { .. }, .. }) {
-        &MENU_FKEYS   // filter picker is self-describing
+        &MENU_FKEYS   // every other row binds nothing
     } else if matches!(app.sec_mode, SectionMode::Props { sort_state: SortState::Dialog { picker: Some(_), .. }, .. }) {
         &MENU_FKEYS   // sort field picker is self-describing
     } else if matches!(app.sec_mode, SectionMode::Props { sort_state: SortState::Dialog { .. }, .. }) {
@@ -278,7 +315,7 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
     } else if matches!(app.col_mode, ColMode::SetTime { .. }) {
         &SET_TIME_FKEYS
     } else if matches!(app.col_mode, ColMode::Props { .. }) {
-        &COL_PROPS_FKEYS
+        &DEFAULT_ONLY_FKEYS
     } else if matches!(app.col_mode, ColMode::Choices { .. }) {
         &COL_CHOICES_FKEYS   // the category kind went to CAT_PICKER_FKEYS above
     } else if matches!(app.col_mode, ColMode::Form { .. }) {
@@ -301,6 +338,8 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
         &EDIT_FKEYS
     } else if matches!(app.vmgr_state.mode, ViewMgrMode::Rename { .. }) {
         &EDIT_FKEYS
+    } else if matches!(app.vmgr_state.mode, ViewMgrMode::Props { view_stats_open: true, .. }) {
+        &MENU_FKEYS   // any key shuts it, as with the date filter's help popup
     } else if matches!(app.vmgr_state.mode, ViewMgrMode::Props { ref sec_sort_picker, .. } if sec_sort_picker.is_some()) {
         &MENU_FKEYS   // section sort choices picker is self-describing
     } else if matches!(app.vmgr_state.mode, ViewMgrMode::Props { sort_state: SortState::Dialog { picker: Some(_), .. }, .. }) {
@@ -311,10 +350,26 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
         &MENU_FKEYS   // help popup is self-describing
     } else if matches!(app.vmgr_state.mode, ViewMgrMode::Props { filter_state: FilterState::DateFilter { cal: Some(_), .. }, .. }) {
         &DATE_CAL_FKEYS
+    } else if matches!(app.vmgr_state.mode, ViewMgrMode::Props { filter_state: FilterState::DateFilter {
+        active_field: DateFilterField::Show | DateFilterField::Range, .. }, .. }) {
+        &MENU_FKEYS   // neither F1 nor F3 does anything on these two rows
     } else if matches!(app.vmgr_state.mode, ViewMgrMode::Props { filter_state: FilterState::DateFilter { .. }, .. }) {
-        &DATE_FILTER_FKEYS
+        &DATE_FILTER_FKEYS   // Start and End
+    } else if matches!(app.vmgr_state.mode, ViewMgrMode::Props { filter_state: FilterState::Open { .. }, .. })
+           && app.filter_picker_on_date() {
+        &CHOICES_FKEYS   // F3 = Choices (the date filter for this category)
+    } else if matches!(app.vmgr_state.mode, ViewMgrMode::Props { filter_state: FilterState::Open { .. }, .. }) {
+        &MENU_FKEYS   // this dialog had no arm at all and showed the Props row
+    } else if matches!(app.vmgr_state.mode, ViewMgrMode::Props {
+        active_field: ViewPropsField::Name, name_editing: false, .. }) {
+        &VIEW_PROPS_NAME_FKEYS   // F2 = Edit, the one field of fifteen that binds it
+    } else if matches!(app.vmgr_state.mode, ViewMgrMode::Props { active_field:
+        ViewPropsField::Sections | ViewPropsField::ItemSorting |
+        ViewPropsField::SectionSorting | ViewPropsField::SectionSortOrder |
+        ViewPropsField::Filter | ViewPropsField::ViewStatistics, .. }) {
+        &VIEW_PROPS_PICK_FKEYS   // F3 = Choices, the six fields that open something
     } else if matches!(app.vmgr_state.mode, ViewMgrMode::Props { .. }) {
-        &VIEW_PROPS_FKEYS
+        &DEFAULT_ONLY_FKEYS   // the seven toggles, View protection, and a live name
     } else if matches!(app.vmgr_state.mode, ViewMgrMode::ConfirmDelete { .. }) {
         &MENU_FKEYS
     } else {

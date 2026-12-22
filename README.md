@@ -322,6 +322,22 @@ the three whichever set it named. The choices picker's own row is blank too:
 the only one of the three that reaches it is the Position chooser, a fixed
 Right/Left list that takes movement and Enter and Esc and nothing else, the
 category tree F3 opens from the field above having a picker's row already.
+A dialog's bar follows the cursor where its keys do. Section Properties had
+resolved by field all along — `Choices` on Item sorting and on Filter, blank on
+the head — and View Properties does now too, F2 being bound on its name and
+nothing else of fifteen fields and F3 on the six that open something; on the
+seven toggles and View protection the bar had said `Edit` and `Choices` at once
+while binding neither, Space being what works there and the bar having no cell
+for it. The Date Filter names `Help` and `Calendar` on Start and End only: both
+handlers bind F1 and F3 for every field and the methods behind them refuse,
+there being no date to pick on the other two rows. The filter picker goes one
+finer and follows the highlighted row rather than the field, F3 opening a
+category's date filter only where that category is a date one. That picker had
+said nothing at all, which was the first key found bound and unnamed rather
+than named and unbound; its View twin, having no row of its own in the chain,
+had been showing the properties row instead, and the statistics popup with it —
+a popup any key dismisses, under a bar naming three keys it does not take.
+
 Alt opens the bar from inside a dialog now, but the
 entries under it are dim nearly end to end, an entry that acted being an entry
 acting on the view behind the box; so the bottom bar is still what names a
