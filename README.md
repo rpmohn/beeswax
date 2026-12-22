@@ -312,7 +312,17 @@ F5, F6 and F7 under `Edit`, F4 under `Item`, F8 under `View`, F9 under
 words, where six characters at the bottom of the screen do not, and two places
 naming one key are two places to keep in step. The keys are bound exactly as
 they were — the labels went, not the bindings — and a dialog's bar keeps its
-Edit, Choices and Props. Alt opens the bar from inside a dialog now, but the
+Edit and Choices, and Props in the two pickers that bind F6 — not in the
+properties dialogs and not in the Assignment Profile, none of whose handlers
+ever bound it: a Props key inside a properties dialog named the box the reader
+already had open. Column Properties binds no F-key at all, so its row is blank
+but for `Default`, and the Add form and the choices picker have rows of their
+own now rather than the one the three of them shared, which was wrong in two of
+the three whichever set it named. The choices picker's own row is blank too:
+the only one of the three that reaches it is the Position chooser, a fixed
+Right/Left list that takes movement and Enter and Esc and nothing else, the
+category tree F3 opens from the field above having a picker's row already.
+Alt opens the bar from inside a dialog now, but the
 entries under it are dim nearly end to end, an entry that acted being an entry
 acting on the view behind the box; so the bottom bar is still what names a
 dialog's own keys. Its `Help` went with the rest, F1 turning out to be bound in the

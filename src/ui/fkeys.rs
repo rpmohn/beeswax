@@ -67,8 +67,43 @@ static MOVE_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["", "", "", "", "", "", "", "", "", ""],
 };
 
+/// The Column Add form.  `handle_col_form` binds one F-key, F3, and only on
+/// Head and Position; Enter, Esc, the arrows and Space are the rest of it, and
+/// Width takes digits alone.
+///
+/// This table served three column states until now -- the form, the choices
+/// picker and Column Properties -- which bind F3, F2/F6 and nothing at all
+/// respectively.  One table over three key sets is wrong in two of them
+/// whichever set it names, and it named a fourth: Edit, Choices, Props and
+/// Default, of which only Choices was ever bound here.
 static COL_FORM_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
+    normal: ["", "", "Choices", "", "", "", "", "Default", "", ""],
+};
+
+/// The column choices picker -- which in practice is only ever the Position
+/// chooser, a fixed two-line Right/Left list.  The category kind is caught
+/// above by CAT_PICKER_FKEYS, and `handle_col_choices` gates Insert, Delete,
+/// F2, F6 and `/` behind `on_cats`, so in the single state that reaches this
+/// table the handler is movement and Enter/Esc and nothing else.
+///
+/// Hence a blank row.  This table carried Edit, Props and Default when it was
+/// split out of COL_FORM_FKEYS: separating the three column states was right,
+/// but those labels went to the wrong one of the two pickers.  Edit and Props
+/// belong to the category kind, which never arrives here, and Default was
+/// never bound anywhere.
+static COL_CHOICES_FKEYS: FKeyLabels = FKeyLabels {
+    normal: ["", "", "", "", "", "", "", "", "", ""],
+};
+
+/// Column Properties, which binds no F-key whatever: `handle_col_props` is
+/// Enter, Esc, the four arrows with their hjkl twins, and Space.
+///
+/// So the row is blank but for the Default that every properties dialog still
+/// carries, and it is the plainest statement of what that label is: one word on
+/// an otherwise empty bar, over a dialog with nothing bound to F8 or to
+/// anything else in the row.
+static COL_PROPS_FKEYS: FKeyLabels = FKeyLabels {
+    normal: ["", "", "", "", "", "", "", "Default", "", ""],
 };
 
 static CALENDAR_FKEYS: FKeyLabels = FKeyLabels {
@@ -107,8 +142,11 @@ static SEARCH_FKEYS: FKeyLabels = FKeyLabels {
 /// `cat_search_prev`: with a search open SEARCH_FKEYS wins the chain below and
 /// says PrevSel, which is true, and with none open there is no selection to
 /// step back through, so the key does nothing and the cell says nothing.
+/// Props went the way of the InclCat above it, and for the same reason:
+/// `handle_assign_profile` binds F2, F3, F7 and F8, with no F6 among them.  F2
+/// is all that is left, and it is bound.
 static ASSIGN_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "", "", "", "Props", "", "", "", ""],
+    normal: ["", "Edit", "", "", "", "", "", "", "", ""],
 };
 
 static CAT_PICKER_FKEYS: FKeyLabels = FKeyLabels {
@@ -116,7 +154,7 @@ static CAT_PICKER_FKEYS: FKeyLabels = FKeyLabels {
 };
 
 static ITEM_PROPS_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
+    normal: ["", "Edit", "Choices", "", "", "", "", "Default", "", ""],
 };
 
 /// An open menu is self-describing, and the bar it hangs from names every key
@@ -149,7 +187,7 @@ static SUB_PICK_FKEYS: FKeyLabels = FKeyLabels {
 };
 
 static CATPROPS_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
+    normal: ["", "Edit", "Choices", "", "", "", "", "Default", "", ""],
 };
 
 static EDIT_FKEYS: FKeyLabels = FKeyLabels {
@@ -175,8 +213,13 @@ pub static VIEWMGR_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["", "", "", "", "", "", "", "", "", ""],
 };
 
+/// F6 went from here and from Item and Category Properties alike.  None of the
+/// three handlers binds it -- `handle_vmgr_props`, `handle_item_props` and
+/// `handle_catmgr_props` are F2 and F3 apiece -- and Props naming F6 inside a
+/// properties dialog was the label describing the box the reader already had
+/// open.  It is bound in the three pickers, which say so in their own tables.
 pub static VIEW_PROPS_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "Choices", "", "", "Props", "", "Default", "", ""],
+    normal: ["", "Edit", "Choices", "", "", "", "", "Default", "", ""],
 };
 
 /// Render the two-row, 10-section F-key bar into `area` (must be 2 rows tall).
@@ -234,7 +277,11 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
         &CALENDAR_FKEYS
     } else if matches!(app.col_mode, ColMode::SetTime { .. }) {
         &SET_TIME_FKEYS
-    } else if matches!(app.col_mode, ColMode::Form { .. } | ColMode::Choices { .. } | ColMode::Props { .. }) {
+    } else if matches!(app.col_mode, ColMode::Props { .. }) {
+        &COL_PROPS_FKEYS
+    } else if matches!(app.col_mode, ColMode::Choices { .. }) {
+        &COL_CHOICES_FKEYS   // the category kind went to CAT_PICKER_FKEYS above
+    } else if matches!(app.col_mode, ColMode::Form { .. }) {
         &COL_FORM_FKEYS
     } else if matches!(app.col_mode, ColMode::SubPick { .. }) {
         if matches!(app.cat_state.mode, CatMode::Edit { .. } | CatMode::Create { .. }) {

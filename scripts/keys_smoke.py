@@ -2728,11 +2728,15 @@ def main():
     # Done's own pair -- the entry fires, and is dimmed off an item -- is beside
     # F4's check, where the Done category's id is already established.
 
-    # The dialogs keep theirs: no menu bar sits over a dialog, so the bottom bar
-    # is the only thing there that names F2 and F6 at all.
-    checks.check("a dialog's own bar still names Edit and Props",
-                 ("Edit" in fkeys([F6]), "Props" in fkeys([F6])),
-                 (True, True))
+    # The dialogs keep theirs.  Alt opens the bar over one now, but what hangs
+    # under it there is dim, so the bottom row is still the only thing naming a
+    # dialog's own keys.  `fkeys([F6])` is Item Properties, the cursor starting
+    # on an item: Edit and Choices, which that dialog binds, and no Props,
+    # which it never did.
+    checks.check("a dialog's own bar still names the keys it binds",
+                 ("Edit" in fkeys([F6]), "Choices" in fkeys([F6]),
+                  "Props" in fkeys([F6])),
+                 (True, True, False))
 
     # ── Two labels that named nothing ───────────────────────────────────────
     # Help sat on F1 in fifteen tables.  `F(1)` is bound twice in the whole
@@ -2780,6 +2784,85 @@ def main():
     checks.check("and says PrevSel once there is a search to step through",
                  fkeys(["j", F3, "/"]),
                  "| | | | | | PrevSel | NextSel | |")
+
+    # ── One table per column state, and a Props that was never bound ────────
+    # COL_FORM_FKEYS served three states that bind three different sets: the
+    # Add form binds F3 and only on its Position field, the choices picker
+    # binds F2 and F6, and Column Properties binds no F-key whatever -- Enter,
+    # Esc, the arrows and Space are all of `handle_col_props`.  One table over
+    # three key sets is wrong in two of them whichever set it names, and it
+    # named a fourth set: Edit, Choices, Props and Default together.
+    def cbar(keys, name="cb.bwx"):
+        target = path(name)
+        fixtures.sections(target, 2, 3)
+        rows = screen(app.run(target, keys, keep=True, save=False,
+                              cols=100)).split("\n")
+        return " ".join(rows[-2].split())
+
+    ADDCOL  = [alt("l"), "j", ENTER]    # quick-add a column to have one at all
+    ADDFORM = [alt("v")] + [DOWN] * 3 + [ENTER, DOWN, ENTER]   # View > Column > Add
+    checks.check("the three column states no longer share one row",
+                 (cbar(ADDFORM), cbar(ADDCOL + ["l", F6])),
+                 ("| | Choices | | | | | Default | |",
+                  "| | | | | | | Default | |"))
+    # Non-vacuous: Column Properties really does bind nothing, so the row above
+    # is not merely a thinner guess.  F2, F3 and F6 all leave the box alone.
+    props = ADDCOL + ["l", F6]
+    checks.check("and Column Properties answers to none of the three",
+                 [("Column Properties" in "".join(panel(props + [k])))
+                  for k in (F2, F3, F6)],
+                 [True] * 3)
+
+    # And the picker that form opens is really two pickers, which is where the
+    # split first went wrong.  F3 on Head opens the category tree, where F2 and
+    # F6 are bound and CAT_PICKER_FKEYS names them.  F3 on Position opens a
+    # fixed Right/Left list, where `handle_col_choices` returns at `!on_cats`
+    # before it reaches Insert, Delete, F2, F6 or `/` -- so COL_CHOICES_FKEYS,
+    # which only that list ever reaches, says nothing at all.  One key, one
+    # dialog, two rows.
+    POSPICK = ADDFORM + [DOWN, DOWN, F3]
+    checks.check("the Position chooser names nothing where the tree names two",
+                 (cbar(POSPICK), cbar(ADDFORM + [F3])),
+                 ("| | | | | | | | |", "| Edit | | | | Props | | | |"))
+    # Non-vacuous: that route lands on the Position chooser and not on the form
+    # it was opened from, so the blank row above is a picker's row.
+    checks.check("and the Position chooser is the list it says it is",
+                 [(r in "".join(panel(POSPICK)))
+                  for r in ("Right of current column", "Left of current column")],
+                 [True, True])
+
+    # Props named F6 in five of the six states that showed it.  None of
+    # `handle_item_props`, `handle_catmgr_props` or `handle_vmgr_props` binds
+    # it -- two F-keys apiece, F2 and F3 -- and a Props key inside a properties
+    # dialog named the box the reader already had open.  It stays in the three
+    # pickers, which do bind it and say so in tables of their own.
+    checks.check("no properties dialog offers a Props key now",
+                 [("Props" in cbar(keys)) for keys in
+                  (["j", F6], [F9, F6], [F8, F6])],
+                 [False] * 3)
+    # The pickers do bind it, and keep it: the quick-add picker, and the
+    # sub-picker F3 opens over a standard column.  Over a *date* column F3 is
+    # the calendar instead, which is why this route takes the first category
+    # rather than ADDCOL's second -- Entry, When and Done are all date ones.
+    checks.check("and the pickers that do bind F6 still name it",
+                 [("Props" in cbar(keys)) for keys in
+                  ([alt("l")], [alt("l"), ENTER, "l", F3])],
+                 [True, True])
+    # The Assignment Profile had the same phantom: `handle_assign_profile` is
+    # F2, F3, F7 and F8, with no F6 among them, and its InclCat went earlier
+    # for the same reason.  F2 is what is left there, and F2 is bound.
+    checks.check("nor does the Assignment Profile offer one",
+                 ("Props" in cbar(["j", F3]), "Edit" in cbar(["j", F3])),
+                 (False, True))
+    # Non-vacuous: the labels that stayed are the keys that work.  F2 opens the
+    # item's text for editing and F3 its category picker, both from inside the
+    # box that still names them.
+    checks.check("Edit and Choices still do what they say in Item Properties",
+                 (panel_row(panel(["j", F6, F2]), "Item text") != ""
+                  or "I01" in "".join(panel(["j", F6, F2])),
+                  "Assign" in "".join(panel(["j", F6, F3]))
+                  or "Entry" in "".join(panel(["j", F6, F3]))),
+                 (True, True))
 
     # ── Alt opens the bar over a dialog ─────────────────────────────────────
     # The bar is drawn across the top of all three screens and stays drawn with
