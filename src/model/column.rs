@@ -47,6 +47,13 @@ impl Default for ColFormat {
     fn default() -> Self { ColFormat::NameOnly }
 }
 
+/// The width a column gets when nothing says otherwise, and the value F8
+/// restores on the Width setting of the Add form and of Column Properties.
+/// Agenda's F8 (DEFAULT) restores the highlighted setting to its default, so
+/// the dialog's seed and the key's answer have to be the same number in one
+/// place rather than two literals that can drift.
+pub const DEFAULT_WIDTH: usize = 12;
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Column {
     pub id:       usize,

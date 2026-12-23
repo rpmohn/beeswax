@@ -998,6 +998,7 @@ fn handle_catmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Enter     => app.cat_props_confirm(),
         KeyCode::Esc       => app.cat_props_cancel(),
         KeyCode::F(2) | KeyCode::F(3) => app.cat_props_open_editor(),
+        KeyCode::F(8) => { app.cat_props_default_field(); }
         KeyCode::Tab if modifiers.contains(KeyModifiers::SHIFT) => app.cat_props_field_prev(),
         // j / k navigate only when no text field is live: a text field runs
         // line_edit above and returns Handled, so the letter never arrives.
@@ -1102,6 +1103,7 @@ fn handle_col_form(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         // Space steps a fixed-option field to its next value, and opens the
         // picker where the options are the category tree.  Width takes digits
         // only and rejects Space before this match.
+        KeyCode::F(8)      => { app.col_form_default_field(); }
         KeyCode::Char(' ') => app.col_form_space(),
         _ => {}
     }
@@ -1245,6 +1247,9 @@ fn handle_col_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         // fixed-option field: Head consumes it as text and Width, digits
         // only, rejects it before this match.
         KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') => app.col_props_right(),
+        // F8 (DEFAULT): the highlighted setting back to its default.  A no-op
+        // on the column head, where the bar does not name it either.
+        KeyCode::F(8)  => { app.col_props_default_field(); }
         _ => {}
     }
 }
@@ -2007,6 +2012,7 @@ fn handle_vmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Char(' ') if is_sec_sorting                         => app.vmgr_sec_sort_cycle(),
         KeyCode::Char(' ') if is_sec_order                           => app.vmgr_sec_order_cycle(),
         KeyCode::Char(' ') if is_bool                                => app.vmgr_props_toggle(),
+        KeyCode::F(8)                                                => { app.vmgr_props_default_field(); }
         KeyCode::Left  | KeyCode::Char('h')                          => app.vmgr_props_field_left(),
         KeyCode::Right | KeyCode::Char('l')                          => app.vmgr_props_field_right(),
         _ => {}

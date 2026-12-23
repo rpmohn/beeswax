@@ -4,7 +4,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use crate::app::{App, AppScreen, AssignMode, CatMode, ChoicesKind, ColMode, CustomizeSubMode, DateFilterField, FilterState, MenuState, Mode, SecPropsField, SectionMode, SortState, ViewMgrMode, ViewPropsField};
+use crate::app::{App, AppScreen, AssignMode, CatMode, CatPropsField, ChoicesKind, ColFormField, ColMode, CustomizeSubMode, DateFilterField, FilterState, MenuState, Mode, SecPropsField, SectionMode, SortState, ViewMgrMode, ViewPropsField};
 
 /// Action labels for F1–F10 (index 0 = F1, index 9 = F10).
 ///
@@ -76,9 +76,6 @@ static MOVE_FKEYS: FKeyLabels = FKeyLabels {
 /// respectively.  One table over three key sets is wrong in two of them
 /// whichever set it names, and it named a fourth: Edit, Choices, Props and
 /// Default, of which only Choices was ever bound here.
-static COL_FORM_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "Choices", "", "", "", "", "Default", "", ""],
-};
 
 /// The column choices picker -- which in practice is only ever the Position
 /// chooser, a fixed two-line Right/Left list.  The category kind is caught
@@ -106,9 +103,6 @@ static COL_CHOICES_FKEYS: FKeyLabels = FKeyLabels {
 /// View Properties shares it, on the eight of its fifteen fields that bind
 /// neither F2 nor F3.  Two dialogs whose bars say only Default are one row,
 /// not two identical rows under different names.
-static DEFAULT_ONLY_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "", "", "", "", "", "Default", "", ""],
-};
 
 static CALENDAR_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["", "", "", "", "", "SetTime", "", "", "", ""],
@@ -165,7 +159,7 @@ static CAT_PICKER_FKEYS: FKeyLabels = FKeyLabels {
 };
 
 static ITEM_PROPS_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "Choices", "", "", "", "", "Default", "", ""],
+    normal: ["", "Edit", "Choices", "", "", "", "", "", "", ""],
 };
 
 /// An open menu is self-describing, and the bar it hangs from names every key
@@ -198,7 +192,7 @@ static SUB_PICK_FKEYS: FKeyLabels = FKeyLabels {
 };
 
 static CATPROPS_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "Choices", "", "", "", "", "Default", "", ""],
+    normal: ["", "Edit", "Choices", "", "", "", "", "", "", ""],
 };
 
 static EDIT_FKEYS: FKeyLabels = FKeyLabels {
@@ -236,7 +230,7 @@ pub static VIEWMGR_FKEYS: FKeyLabels = FKeyLabels {
 /// already had open.  It is bound in the two pickers, which say so in tables
 /// of their own.
 static VIEW_PROPS_NAME_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "", "", "", "", "", "Default", "", ""],
+    normal: ["", "Edit", "", "", "", "", "", "", "", ""],
 };
 
 /// View Properties on the six fields that open something: Sections, the two
@@ -249,9 +243,24 @@ static VIEW_PROPS_NAME_FKEYS: FKeyLabels = FKeyLabels {
 /// field and six respectively, and on the seven toggles and View protection
 /// it said both while binding neither; Space is what works there, and the bar
 /// has no cell for it.
-static VIEW_PROPS_PICK_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "Choices", "", "", "", "", "Default", "", ""],
-};
+
+/// Category Properties names F2 and F3 on its Note field and on no other.
+/// `cat_props_open_editor` is one `if`: the Note field opens the note in
+/// $EDITOR, and the other seven fields -- name, short name, also-match, note
+/// file and the three match settings -- do nothing with either key.
+///
+/// Both keys landing on one action is worth a second look: F3 is CHOICES in
+/// Agenda, a list to pick from, and a note is not a list.  That is a question
+/// about the binding rather than the label, so the label tells the truth about
+/// what is bound today and the binding keeps its own entry on the list.
+fn catprops_row(app: &App) -> &'static FKeyLabels {
+    if matches!(app.cat_state.mode,
+                CatMode::Props { active_field: CatPropsField::Note, .. }) {
+        &CATPROPS_FKEYS
+    } else {
+        &MENU_FKEYS
+    }
+}
 
 /// Render the two-row, 10-section F-key bar into `area` (must be 2 rows tall).
 pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
@@ -315,16 +324,19 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
     } else if matches!(app.col_mode, ColMode::SetTime { .. }) {
         &SET_TIME_FKEYS
     } else if matches!(app.col_mode, ColMode::Props { .. }) {
-        &DEFAULT_ONLY_FKEYS
+        &MENU_FKEYS   // F8 arrives from default_field_available
     } else if matches!(app.col_mode, ColMode::Choices { .. }) {
         &COL_CHOICES_FKEYS   // the category kind went to CAT_PICKER_FKEYS above
+    } else if matches!(app.col_mode, ColMode::Form {
+        active_field: ColFormField::Head | ColFormField::Position, .. }) {
+        &CHOICES_FKEYS   // F3 is bound on these two; Width takes digits alone
     } else if matches!(app.col_mode, ColMode::Form { .. }) {
-        &COL_FORM_FKEYS
+        &MENU_FKEYS
     } else if matches!(app.col_mode, ColMode::SubPick { .. }) {
         if matches!(app.cat_state.mode, CatMode::Edit { .. } | CatMode::Create { .. }) {
             &EDIT_FKEYS
         } else if matches!(app.cat_state.mode, CatMode::Props { .. }) {
-            &CATPROPS_FKEYS
+            catprops_row(app)
         } else {
             &SUB_PICK_FKEYS
         }
@@ -333,7 +345,7 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
     } else if matches!(app.cat_state.mode, CatMode::Move) {
         &MOVE_FKEYS
     } else if matches!(app.cat_state.mode, CatMode::Props { .. }) {
-        &CATPROPS_FKEYS
+        catprops_row(app)
     } else if matches!(app.mode, Mode::Edit { .. } | Mode::Create { .. }) {
         &EDIT_FKEYS
     } else if matches!(app.vmgr_state.mode, ViewMgrMode::Rename { .. }) {
@@ -367,9 +379,9 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
         ViewPropsField::Sections | ViewPropsField::ItemSorting |
         ViewPropsField::SectionSorting | ViewPropsField::SectionSortOrder |
         ViewPropsField::Filter | ViewPropsField::ViewStatistics, .. }) {
-        &VIEW_PROPS_PICK_FKEYS   // F3 = Choices, the six fields that open something
+        &CHOICES_FKEYS   // F3 = Choices, the six fields that open something
     } else if matches!(app.vmgr_state.mode, ViewMgrMode::Props { .. }) {
-        &DEFAULT_ONLY_FKEYS   // the seven toggles, View protection, and a live name
+        &MENU_FKEYS   // the seven toggles, View protection, and a live name
     } else if matches!(app.vmgr_state.mode, ViewMgrMode::ConfirmDelete { .. }) {
         &MENU_FKEYS
     } else {
@@ -379,7 +391,15 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
             AppScreen::ViewMgr => &VIEWMGR_FKEYS,
         }
     };
-    let actions = &def.normal;
+    // F8 (DEFAULT) is the one cell no table owns.  Agenda restores "the
+    // highlighted setting", so the answer depends on the field rather than on
+    // the dialog, and a static row would have to be duplicated once per class
+    // of field across five dialogs to say it.  One predicate instead, asked of
+    // the same state the key is dispatched on, so the label and the binding
+    // cannot drift apart.
+    let mut actions = def.normal;
+    if app.default_field_available() { actions[7] = "Default"; }
+    let actions = &actions;
 
     // Layout: sec0|sec1|...|sec9  — 9 pipe chars + 10 section widths = area.width
     let w      = area.width as usize;

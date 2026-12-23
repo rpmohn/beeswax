@@ -4381,7 +4381,7 @@ impl App {
             flat.iter().position(|c| &c.name == col_name)
         };
         let width_buf = if is_add || cur_idx.is_none() {
-            "12".to_string()
+            crate::model::DEFAULT_COL_WIDTH.to_string()
         } else {
             self.view.columns[cur_idx.unwrap()].width.to_string()
         };
@@ -10807,6 +10807,165 @@ impl App {
             || !matches!(self.assign_mode, AssignMode::Normal)
             || self.customize_state.is_some()
             || self.item_search.is_some()
+    }
+
+    // ── F8 (DEFAULT): restore the highlighted setting ────────────────────────
+    //
+    // Agenda's own words, from the dialog-box page of the help file and from
+    // Everyday Skills in the User's Guide:
+    //
+    //     F8 (DEFAULT)      Restore the highlighted setting to its
+    //                       default value
+    //     ALT-F8 (DFLTALL)  Restore all settings in the box to their
+    //                       default values
+    //
+    // So the key is scoped to one setting, not to the box -- which is why it
+    // could not be bound before the bar learned to follow the field, and why
+    // each of these returns false on the fields that have no default to go
+    // back to.  A name, a note, a list of sections: those hold what the user
+    // put there, and "default" is not a thing they have.
+    //
+    // Each of these resets the dialog's own buffer, not the model.  Every one
+    // of these dialogs commits on Enter and pushes its undo step there, so F8
+    // is an edit inside an edit and Esc still abandons the lot.
+    //
+    // ALT-F8 is not bound.  Nothing in beeswax binds a modified F-key at all,
+    // and the bar's shift/ctrl/alt rows were deleted when that became true.
+
+    /// Column Properties: Width, Format, and the seven date-format settings
+    /// have defaults; the column head is a category name and does not.
+    pub fn col_props_default_field(&mut self) -> bool {
+        use crate::model::{ColFormat, DateFmt};
+        let ColMode::Props { active_field, width_buf, width_cur, width_scroll,
+                             format, date_fmt, .. } = &mut self.col_mode else { return false };
+        let d = DateFmt::default();
+        match active_field {
+            PropsField::Head => return false,
+            PropsField::Width => {
+                *width_buf    = crate::model::DEFAULT_COL_WIDTH.to_string();
+                *width_cur    = width_buf.chars().count();
+                *width_scroll = 0;
+            }
+            PropsField::Format => *format = ColFormat::default(),
+            other => {
+                let Some(f) = date_fmt.as_mut() else { return false };
+                match other {
+                    PropsField::DateDisplay => f.display   = d.display,
+                    PropsField::ShowDow     => f.show_dow  = d.show_dow,
+                    PropsField::Clock       => f.clock     = d.clock,
+                    PropsField::DateFmtCode => f.code      = d.code,
+                    PropsField::ShowAmPm    => f.show_ampm = d.show_ampm,
+                    PropsField::DateSep     => f.date_sep  = d.date_sep,
+                    PropsField::TimeSep     => f.time_sep  = d.time_sep,
+                    _ => return false,
+                }
+            }
+        }
+        self.dirty = true;
+        true
+    }
+
+    /// The Column Add form: Width and Position have defaults, the head is the
+    /// category being added and does not.
+    pub fn col_form_default_field(&mut self) -> bool {
+        let ColMode::Form { active_field, width_buf, width_cur, position, .. }
+            = &mut self.col_mode else { return false };
+        match active_field {
+            ColFormField::Head => return false,
+            ColFormField::Width => {
+                *width_buf = crate::model::DEFAULT_COL_WIDTH.to_string();
+                *width_cur = width_buf.chars().count();
+            }
+            ColFormField::Position => *position = ColPos::Right,
+        }
+        self.dirty = true;
+        true
+    }
+
+    /// Category Properties: the three match settings have defaults, taken from
+    /// what every construction site in this file gives a new category.  Name,
+    /// short name, also-match, note and note file hold what the user typed.
+    pub fn cat_props_default_field(&mut self) -> bool {
+        let CatMode::Props { active_field, excl_children, match_cat_name,
+                             match_short_name, .. } = &mut self.cat_state.mode
+            else { return false };
+        match active_field {
+            CatPropsField::ExclChildren   => *excl_children    = false,
+            CatPropsField::MatchCatName   => *match_cat_name   = true,
+            CatPropsField::MatchShortName => *match_short_name = true,
+            _ => return false,
+        }
+        self.dirty = true;
+        true
+    }
+
+    /// View Properties: the seven display flags and the two section-sort
+    /// settings, whose defaults are the ones `vmgr_begin_add` writes for a
+    /// brand-new view, which are in turn the enums' own `Default`.
+    ///
+    /// Not Name or Sections or Filter, which hold what the user set; not Item
+    /// sorting or View statistics, which are the ellipsis fields that open a
+    /// box of their own, and restoring a box is ALT-F8's job; not View
+    /// protection, which this file does not store.
+    pub fn vmgr_props_default_field(&mut self) -> bool {
+        let ViewMgrMode::Props {
+            active_field, sec_sort_method, sec_sort_order,
+            hide_empty_sections, hide_done_items, hide_dependent_items,
+            hide_inherited_items, hide_column_heads, section_separators,
+            number_items, ..
+        } = &mut self.vmgr_state.mode else { return false };
+        match active_field {
+            ViewPropsField::SectionSorting      => *sec_sort_method = SectionSortMethod::default(),
+            ViewPropsField::SectionSortOrder    => *sec_sort_order  = SortOrder::default(),
+            ViewPropsField::HideEmptySections   => *hide_empty_sections   = false,
+            ViewPropsField::HideDoneItems       => *hide_done_items       = false,
+            ViewPropsField::HideDependentItems  => *hide_dependent_items  = false,
+            ViewPropsField::HideInheritedItems  => *hide_inherited_items  = false,
+            ViewPropsField::HideColumnHeads     => *hide_column_heads     = false,
+            ViewPropsField::SectionSeparators   => *section_separators    = false,
+            ViewPropsField::NumberItems         => *number_items          = false,
+            _ => return false,
+        }
+        self.dirty = true;
+        true
+    }
+
+    /// True when F8 would do something where the cursor is: the predicate the
+    /// bar asks before naming the key, so the label and the binding cannot
+    /// disagree about a field.
+    pub fn default_field_available(&self) -> bool {
+        match (&self.col_mode, &self.cat_state.mode, &self.vmgr_state.mode) {
+            (ColMode::Props { active_field, date_fmt, .. }, _, _) => match active_field {
+                PropsField::Head   => false,
+                PropsField::Width | PropsField::Format => true,
+                _ => date_fmt.is_some(),
+            },
+            (ColMode::Form { active_field, .. }, _, _) =>
+                !matches!(active_field, ColFormField::Head),
+            (_, CatMode::Props { active_field, .. }, _) => matches!(active_field,
+                CatPropsField::ExclChildren | CatPropsField::MatchCatName
+                    | CatPropsField::MatchShortName),
+            // Every sub-layer of this dialog has to bar the key, not just the
+            // field: the section-sort picker opens from SectionSorting and
+            // leaves `active_field` pointing at it, so asking the field alone
+            // would name F8 over a picker that does not bind it.  The sort
+            // dialog, the filter picker, the date filter and the statistics
+            // popup all leave a field that has no default, so they are safe
+            // already -- listed here anyway, because the next sub-dialog added
+            // should not have to be safe by luck.
+            (_, _, ViewMgrMode::Props { active_field, sort_state, filter_state,
+                                        sec_sort_picker, sec_add_picker,
+                                        view_stats_open, .. }) =>
+                matches!(sort_state, SortState::Closed)
+                && matches!(filter_state, FilterState::Closed)
+                && sec_sort_picker.is_none()
+                && sec_add_picker.is_none()
+                && !*view_stats_open
+                && (matches!(active_field,
+                        ViewPropsField::SectionSorting | ViewPropsField::SectionSortOrder)
+                    || active_field.is_bool()),
+            _ => false,
+        }
     }
 
     /// True when a filter picker is open and its highlighted row is a Date

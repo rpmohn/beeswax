@@ -315,10 +315,9 @@ they were — the labels went, not the bindings — and a dialog's bar keeps its
 Edit and Choices, and Props in the two pickers that bind F6 — not in the
 properties dialogs and not in the Assignment Profile, none of whose handlers
 ever bound it: a Props key inside a properties dialog named the box the reader
-already had open. Column Properties binds no F-key at all, so its row is blank
-but for `Default`, and the Add form and the choices picker have rows of their
-own now rather than the one the three of them shared, which was wrong in two of
-the three whichever set it named. The choices picker's own row is blank too:
+already had open. Column Properties binds no F-key but F8, and the Add form and
+the choices picker have rows of their own now rather than the one the three of
+them shared, which was wrong in two of the three whichever set it named. The choices picker's own row is blank too:
 the only one of the three that reaches it is the Position chooser, a fixed
 Right/Left list that takes movement and Enter and Esc and nothing else, the
 category tree F3 opens from the field above having a picker's row already.
@@ -332,7 +331,27 @@ for it. The Date Filter names `Help` and `Calendar` on Start and End only: both
 handlers bind F1 and F3 for every field and the methods behind them refuse,
 there being no date to pick on the other two rows. The filter picker goes one
 finer and follows the highlighted row rather than the field, F3 opening a
-category's date filter only where that category is a date one. That picker had
+category's date filter only where that category is a date one.
+
+`Default` is F8, and it is Agenda's: *restore the highlighted setting to its
+default value*, which the help file and the User's Guide both say in as many
+words. It sat unbound on six bars for as long as there have been dialogs to
+put it on, having been copied in with each one. The key being scoped to one
+setting rather than to the box is why it could not be bound until the bar
+learned to follow the field, and it is why the cell is computed rather than
+written into a table: five dialogs would otherwise need a row for each class of
+field, and a row can disagree with a binding. One predicate answers instead,
+asked of the same state the key is dispatched on.
+
+What has a default is what a fresh one gets — a column's width and format, the
+seven date-format settings behind a date column, the position a new column
+takes, a view's seven display flags and its two section-sort settings, a
+category's three match settings. What has none is what the user put there: a
+name, a note, a list of sections or of filter rules. Item Properties holds an
+item's own text, note, dates and assignments, so it is not a settings box at
+all and the label has gone from it. Agenda's companion key, `Alt-F8`
+(DFLTALL), restores every setting in the box at once; nothing in beeswax binds
+a modified F-key, so that one is not here. That picker had
 said nothing at all, which was the first key found bound and unnamed rather
 than named and unbound; its View twin, having no row of its own in the chain,
 had been showing the properties row instead, and the statistics popup with it —

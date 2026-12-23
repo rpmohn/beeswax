@@ -2799,12 +2799,16 @@ def main():
                               cols=100)).split("\n")
         return " ".join(rows[-2].split())
 
+    BLANK_ROW = "| | | | | | | | |"
     ADDCOL  = [alt("l"), "j", ENTER]    # quick-add a column to have one at all
     ADDFORM = [alt("v")] + [DOWN] * 3 + [ENTER, DOWN, ENTER]   # View > Column > Add
+    # Both rows lost their Default when F8 stopped being a table entry: the Add
+    # form opens on its head, a category name with no default, and so does
+    # Column Properties.  The contrast the check is making is unchanged -- one
+    # names F3 and the other names nothing.
     checks.check("the three column states no longer share one row",
                  (cbar(ADDFORM), cbar(ADDCOL + ["l", F6])),
-                 ("| | Choices | | | | | Default | |",
-                  "| | | | | | | Default | |"))
+                 ("| | Choices | | | | | | |", BLANK_ROW))
     # Non-vacuous: Column Properties really does bind nothing, so the row above
     # is not merely a thinner guess.  F2, F3 and F6 all leave the box alone.
     props = ADDCOL + ["l", F6]
@@ -2998,13 +3002,16 @@ def main():
     # fields that open something, and on the seven toggles and View protection
     # neither is -- where one table said both at once.  Space is what works
     # there and the bar has no cell for it.
+    # Name and Sections lost their Default here for the same reason: a name and
+    # a list of sections hold what the user put there.  The toggle keeps it and
+    # View protection, which this file does not store, never had one.
     checks.check("View Properties answers by field, as its twin does",
                  (cbar(VP), cbar(VP + [TAB]), cbar(VP + [TAB] * 5),
                   cbar(VP + [TAB] * 13)),
-                 ("| Edit | | | | | | Default | |",
-                  "| | Choices | | | | | Default | |",
+                 ("| Edit | | | | | | | |",
+                  "| | Choices | | | | | | |",
                   "| | | | | | | Default | |",
-                  "| | | | | | | Default | |"))
+                  BLANK_ROW))
     # Non-vacuous: F2 opens the name for typing on the field that names it,
     # and does nothing on a toggle, where the bar no longer claims it does.
     def vname(keys):
@@ -3015,6 +3022,98 @@ def main():
                  (vname(VP + [F2, "Z"]), vname(VP + [TAB] * 5 + [F2, "Z"])),
                  ("\u2551 View name: ZInitial View \u2551",
                   "\u2551 View name: Initial View \u2551"))
+
+    # ── F8 (DEFAULT), restoring the highlighted setting ─────────────────────
+    # Agenda's dialog-box page: "F8 (DEFAULT) Restore the highlighted setting
+    # to its default value", with ALT-F8 (DFLTALL) for the whole box.  The key
+    # is scoped to one setting, so the cell is computed from the active field
+    # rather than written into a table -- five dialogs would otherwise need a
+    # row per class of field, and a row can disagree with a binding.
+    CP     = [alt("l"), "j", ENTER, "l", F6]     # Column Properties, date column
+    AF     = [alt("v")] + [DOWN] * 3 + [ENTER, DOWN, ENTER]   # Column Add form
+    CatP   = [F9, F6]                            # Category Properties
+    EDITED = "| Edit | Choices | | | | | | |"
+
+    # View Properties: the seven toggles and the section sorting have defaults,
+    # the name and the lists do not, and View protection this file never stores.
+    checks.check("Default follows the field in View Properties",
+                 (cbar(VP), cbar(VP + [TAB]), cbar(VP + [TAB] * 3),
+                  cbar(VP + [TAB] * 4), cbar(VP + [TAB] * 13)),
+                 ("| Edit | | | | | | | |",
+                  "| | Choices | | | | | | |",
+                  "| | Choices | | | | | Default | |",
+                  "| | | | | | | Default | |",
+                  BLANK))
+    # Non-vacuous, both ways: F8 puts a flipped toggle back, and does nothing
+    # on the name, where the bar does not offer it.
+    def vrow(keys, label):
+        for r in panel(keys):
+            if label in r: return " ".join(r.split("\u2551")[1].split())
+        return ""
+    checks.check("and F8 restores the setting the cursor is on",
+                 (vrow(VP + [TAB] * 4, "Hide empty"),
+                  vrow(VP + [TAB] * 4 + [" "], "Hide empty"),
+                  vrow(VP + [TAB] * 4 + [" ", F8], "Hide empty")),
+                 ("Hide empty sections: No", "Hide empty sections: Yes",
+                  "Hide empty sections: No"))
+    checks.check("while F8 on the name leaves it alone",
+                 vrow(VP + [F2, "Z", F8], "View name:"), "View name: ZInitial View")
+
+    # Column Properties: the head is a category name and has no default; width,
+    # format and the seven date settings have one apiece.  The head takes j and
+    # k as text, so the fields are walked with the arrow here.
+    checks.check("Column Properties offers it on every setting but the head",
+                 (cbar(CP), cbar(CP + [DOWN]), cbar(CP + [DOWN] * 4)),
+                 (BLANK, "| | | | | | | Default | |", "| | | | | | | Default | |"))
+    def crow(keys, label):
+        for r in panel(keys):
+            if label in r: return " ".join(r.split("\u2551")[1].split())
+        return ""
+    # Non-vacuous on two settings of different kinds: a number typed into a
+    # text buffer and a fixed option stepped with Space.
+    checks.check("and restores a width and a clock alike",
+                 (crow(CP + [DOWN, "3", "0"], "Width:"),
+                  crow(CP + [DOWN, "3", "0", F8], "Width:"),
+                  "24 hr" in "".join(panel(CP + [DOWN] * 4 + [" "])),
+                  "24 hr" in "".join(panel(CP + [DOWN] * 4 + [" ", F8]))),
+                 ("Width: 1230", "Width: 12", True, False))
+
+    # The Add form: F3 on the head and the position, F8 on the width and the
+    # position, so all three of its fields answer differently.
+    checks.check("the Add form answers three ways across three fields",
+                 (cbar(AF), cbar(AF + [DOWN]), cbar(AF + [DOWN] * 2)),
+                 ("| | Choices | | | | | | |",
+                  "| | | | | | | Default | |",
+                  "| | Choices | | | | | Default | |"))
+
+    # Category Properties named Edit and Choices on all eight of its fields and
+    # binds them on one: cat_props_open_editor is a single `if` on the Note
+    # field.  Default lands on the three match settings.
+    checks.check("Category Properties names its two keys on the Note field",
+                 (cbar(CatP), cbar(CatP + [TAB] * 3), cbar(CatP + [TAB] * 4)),
+                 (BLANK, EDITED, BLANK))
+    checks.check("and offers Default on the three match settings",
+                 (cbar(CatP + [TAB] * 5), cbar(CatP + [TAB] * 6),
+                  cbar(CatP + [TAB] * 7)),
+                 ("| | | | | | | Default | |",) * 3)
+
+    # A sub-layer of the dialog bars the key as well as the field.  The
+    # section-sort picker opens from the SectionSorting field and leaves
+    # `active_field` pointing at it, so a predicate that asked the field alone
+    # would name F8 over a picker that does not bind it.
+    SECSORT = VP + [TAB] * 3 + [F3]
+    checks.check("a picker over the dialog does not inherit its Default",
+                 (cbar(VP + [TAB] * 3), cbar(SECSORT)),
+                 ("| | Choices | | | | | Default | |", BLANK))
+    checks.check("and that picker is really open",
+                 len([r for r in panel(SECSORT) if "\u2502" in r]) > 0, True)
+
+    # Item Properties holds an item's own text, note, dates and assignments --
+    # data, not settings -- so there is nothing for F8 to restore and the label
+    # has gone from the one bar that is not a settings box.
+    checks.check("Item Properties keeps its two keys and offers no Default",
+                 (cbar(["j", F6]), "Default" in cbar(["j", F6])),
+                 (EDITED, False))
 
     # ── Help > About beeswax ────────────────────────────────────────────────
     # The box says what beeswax is, where it lives and which version this is.
