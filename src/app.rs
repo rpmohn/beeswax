@@ -2585,11 +2585,25 @@ pub fn today() -> (i32, u32, u32) {
 // Shared by the column date picker and the Date Filter dialog's Start/End fields.
 
 /// One step of calendar movement.
+///
+/// The last three are jumps rather than steps, and two of them are Agenda's:
+/// its pop-up calendar documents HOME and END as the first and last day of the
+/// month on show.  `Today` is not Agenda's -- its calendar has no key for the
+/// current day, the nearest thing being ALT-C, which opens the box on the
+/// current month with today highlighted and is beeswax's Category menu.
 #[derive(Clone, Copy, PartialEq)]
-pub enum CalStep { PrevDay, NextDay, PrevWeek, NextWeek, PrevMonth, NextMonth, PrevYear, NextYear }
+pub enum CalStep {
+    PrevDay, NextDay, PrevWeek, NextWeek, PrevMonth, NextMonth, PrevYear, NextYear,
+    MonthStart, MonthEnd, Today,
+}
 
 /// Move a (year, month, day) triple by one step, rolling over month and year
 /// boundaries. Month and year steps clamp the day into the target month.
+///
+/// `Today` is the one step that reads the clock, through the same `today()`
+/// every other part of this file uses, so a calendar jumping to today and an
+/// item stamped the same second agree about the date.  It is the only step
+/// that can leave the month the cursor is in without being asked to.
 pub fn cal_step(year: &mut i32, month: &mut u32, day: &mut u32, step: CalStep) {
     match step {
         CalStep::PrevDay => {
@@ -2619,6 +2633,12 @@ pub fn cal_step(year: &mut i32, month: &mut u32, day: &mut u32, step: CalStep) {
         CalStep::NextYear => {
             *year += 1;
             *day = (*day).min(days_in_month(*year, *month));
+        }
+        CalStep::MonthStart => *day = 1,
+        CalStep::MonthEnd   => *day = days_in_month(*year, *month),
+        CalStep::Today      => {
+            let (y, m, d) = today();
+            *year = y; *month = m; *day = d;
         }
     }
 }

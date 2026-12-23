@@ -1484,6 +1484,81 @@ def main():
                  df_start(["j", "j", "l", "h", "k"]),
                  "Start date: %s" % (today + datetime.timedelta(days=7)).strftime("%m/%d/%y"))
 
+    # Three jumps beside the eight steps.  Home and End are Agenda's, from the
+    # scrolling keys its pop-up calendar documents -- the first and last day of
+    # the month on show -- and beeswax had neither.  `t` is not Agenda's: its
+    # calendar has no key for the current day, ALT-C being the nearest thing,
+    # and that is beeswax's Category menu.
+    HOME, END = "\x1b[H", "\x1b[F"
+
+    checks.check("Home jumps to the first of the month shown",
+                 cal_date([HOME]), today.replace(day=1).isoformat())
+    checks.check("End jumps to the last of it",
+                 cal_date([END]), today.replace(day=last_day).isoformat())
+    # Non-vacuous: the jump is to the month on show, not to today's month, so
+    # it has to survive a month step first.
+    checks.check("and both follow a month step rather than today",
+                 (cal_date([C_L, HOME])[:7], cal_date([C_L, END])[:7]),
+                 (month(1)[:7], month(1)[:7]))
+    checks.check("End there is that month's own last day",
+                 cal_date([C_L, END]),
+                 "%s-%02d" % (month(1)[:7],
+                              calmod.monthrange(int(month(1)[:4]),
+                                                int(month(1)[5:7]))[1]))
+
+    # t comes back from wherever the walk went, by any route.
+    checks.check("t returns to today",
+                 (cal_date(["t"]), cal_date([C_J, "t"]), cal_date([C_L, "j", "l", "t"])),
+                 (off(0), off(0), off(0)))
+    # Bare only: a chord must not move the date by a route nothing names.
+    checks.check("and only bare, not under Ctrl",
+                 cal_date(["\x14"]), off(0))
+
+    # All three reach the Date Filter calendar as well, that being one table.
+    checks.check("the Date Filter calendar takes the jumps too",
+                 (df_start([HOME]), df_start([END]), df_start([C_J, "t"])),
+                 ("Start date: %s" % today.replace(day=1).strftime("%m/%d/%y"),
+                  "Start date: %s" % today.replace(day=last_day).strftime("%m/%d/%y"),
+                  "Start date: %s" % today.strftime("%m/%d/%y")))
+
+    # The View Properties twin of that dialog lost its year step to the section
+    # reorder, which ran ahead of every sub-layer of the dialog: Ctrl+Left and
+    # Ctrl+Right still stepped the month, so three keys of four worked and the
+    # fourth did nothing at all, while the Section Properties twin -- which has
+    # no reorder of its own -- stepped all four.
+    VDF_CAL = [F8, F6] + [TAB] * 11 + [F3, DOWN, F3, TAB, F3]
+
+    def vdf_start(keys):
+        out = screen(app.run(path("vdfcal.bwx"), VDF_CAL + keys + [ENTER]))
+        for line in out.split("\n"):
+            if "Start date:" in line:
+                seg = [q for q in line.split("\u2551") if "Start date:" in q][0]
+                return " ".join(seg.split())
+        return "(none)"
+
+    checks.check("the View Properties calendar steps the year again",
+                 (vdf_start([C_DOWN]), vdf_start([C_UP])),
+                 ("Start date: %s" % datetime.date.fromisoformat(year(1)).strftime("%m/%d/%y"),
+                  "Start date: %s" % datetime.date.fromisoformat(year(-1)).strftime("%m/%d/%y")))
+    checks.check("and the month, as it always did",
+                 vdf_start([C_LEFT]),
+                 "Start date: %s" % datetime.date.fromisoformat(month(-1)).strftime("%m/%d/%y"))
+
+    # Moving that block down fixes a second thing on the way: the statistics
+    # popup took Ctrl too, reordering sections behind a popup any key was meant
+    # to shut.  That the reorder itself survived the move is already covered --
+    # the five checks under "View Properties -- reorder sections" read the
+    # saved order rather than the screen, which is the witness to use here.
+    def vp_screen(keys, name):
+        target = path(name)
+        fixtures.make(target, sections=3)
+        return screen(app.run(target, [F8, F6] + keys, save=False))
+
+    checks.check("and the statistics popup shuts on Ctrl rather than reordering",
+                 ("View Statistics" in vp_screen([TAB] * 12 + [F3], "vpo1.bwx"),
+                  "View Statistics" in vp_screen([TAB] * 12 + [F3, C_DOWN], "vpo2.bwx")),
+                 (True, False))
+
     # Quit sits beside save on Ctrl, where the whole-file commands live.  Both
     # are flow-control bytes in a cooked terminal -- Ctrl+Q is XON (0x11) and
     # Ctrl+S is XOFF (0x13) -- so raw mode clearing IXON is what lets either

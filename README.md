@@ -525,12 +525,22 @@ sideways is the shorter step in both tiers.
 | `k` / `j`, Up / Down | A week back / forward |
 | `Ctrl+h` / `Ctrl+l`, Ctrl+Left / Ctrl+Right | A month back / forward |
 | `Ctrl+k` / `Ctrl+j`, Ctrl+Up / Ctrl+Down | A year back / forward |
+| Home / End | First / last day of the month on show |
+| `t` | Today |
 | F6 | Set the time (column picker only) |
 | Enter / Esc | Accept the date / cancel |
 
-That table is the whole of it. PgUp/PgDn and `<`/`>` used to spell month and
-year a second time; one spelling each is enough, and dropping them took the
-box's hint line with it. Ctrl+PgUp/PgDn is not a calendar key either — it
+The last three are jumps rather than steps. Home and End are Agenda's own,
+from the scrolling keys its pop-up calendar documents, and beeswax had
+neither; they move within the month on show rather than back to today's month.
+`t` is not Agenda's — its calendar has no key for the current day, the nearest
+thing being Alt-C, which opens a fresh calendar on today from anywhere and is
+beeswax's Category menu. All three are bare only, so a chord cannot move the
+date by a route nothing names.
+
+Otherwise that table is the whole of it. PgUp/PgDn and `<`/`>` used to spell
+month and year a second time; one spelling each is enough, and dropping them
+took the box's hint line with it. Ctrl+PgUp/PgDn is not a calendar key either — it
 cycles views, and an open calendar swallows it rather than letting the view
 behind the dialog change underneath you.
 

@@ -1383,11 +1383,18 @@ fn cal_step_for(code: KeyCode, modifiers: KeyModifiers) -> Option<CalStep> {
     // "sideways is the shorter step" holds in the Ctrl tier as well as the
     // bare one.  The arrows are twins of the letters throughout.
     //
-    // This is the whole table.  PgUp/PgDn and < / > used to spell month and
-    // year a second time; one spelling each is enough, and dropping them took
-    // the box's hint line with them.  Ctrl+PgUp/PgDn is not here either: it
-    // cycles views, and every calendar is dispatched ahead of that block, so
-    // an open calendar swallows it rather than cycling the view behind it.
+    // PgUp/PgDn and < / > used to spell month and year a second time; one
+    // spelling each is enough, and dropping them took the box's hint line with
+    // them.  Ctrl+PgUp/PgDn is not here either: it cycles views, and every
+    // calendar is dispatched ahead of that block, so an open calendar swallows
+    // it rather than cycling the view behind it.
+    //
+    // Home and End are Agenda's, from the scrolling keys its pop-up calendar
+    // documents: the first and last day of the month on show.  `t` is not --
+    // Agenda has no key for the current day inside the box, and the nearest
+    // thing, ALT-C, opens a fresh calendar on today from anywhere, which is
+    // beeswax's Category menu.  All three are bare only, so a chord cannot
+    // move the date by a route nothing names.
     //
     // Safe in the Date Filter dialogs because this overlay is tested before
     // the Start/End line editor, so a bare letter here is navigation, never
@@ -1401,6 +1408,9 @@ fn cal_step_for(code: KeyCode, modifiers: KeyModifiers) -> Option<CalStep> {
         KeyCode::Down  | KeyCode::Char('j') if ctrl => CalStep::NextYear,
         KeyCode::Up    | KeyCode::Char('k')         => CalStep::PrevWeek,
         KeyCode::Down  | KeyCode::Char('j')         => CalStep::NextWeek,
+        KeyCode::Home                if !ctrl       => CalStep::MonthStart,
+        KeyCode::End                 if !ctrl       => CalStep::MonthEnd,
+        KeyCode::Char('t')           if !ctrl       => CalStep::Today,
         _ => return None,
     })
 }
@@ -1872,15 +1882,6 @@ fn handle_vmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             }
         }
     }
-    // Ctrl+k/j or Ctrl+Up/Down: reorder sections (only when not editing the name).
-    if !name_editing && modifiers.contains(KeyModifiers::CONTROL) {
-        match code {
-            KeyCode::Char('k') | KeyCode::Up   => { app.vmgr_props_sec_move_up();   return; }
-            KeyCode::Char('j') | KeyCode::Down => { app.vmgr_props_sec_move_down(); return; }
-            _ => {}
-        }
-    }
-
     // View statistics popup: any key closes it.
     let has_stats_popup = matches!(
         app.vmgr_state.mode,
@@ -1957,6 +1958,23 @@ fn handle_vmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     );
     if has_item_sort_picker { handle_vmgr_sort_picker(app, code, modifiers); return; }
     if has_sort             { BareKey::dispatch(code, modifiers, app, handle_vmgr_sort_dialog); return; }
+
+    // Ctrl+k/j or Ctrl+Up/Down: reorder sections (only when not editing the name).
+    //
+    // Below every sub-layer, not above them.  It used to run first, and took
+    // Ctrl+Up/Down from whatever was open over the dialog: the date filter's
+    // calendar lost its year step entirely -- Ctrl+Left/Right still stepped the
+    // month, so three of the four worked and the fourth did nothing -- while
+    // the Section Properties twin, which has no reorder of its own, stepped
+    // all four.  The statistics popup took it the same way, reordering
+    // sections behind a popup that any key was supposed to shut.
+    if !name_editing && modifiers.contains(KeyModifiers::CONTROL) {
+        match code {
+            KeyCode::Char('k') | KeyCode::Up   => { app.vmgr_props_sec_move_up();   return; }
+            KeyCode::Char('j') | KeyCode::Down => { app.vmgr_props_sec_move_down(); return; }
+            _ => {}
+        }
+    }
 
     let is_name_inactive = matches!(
         app.vmgr_state.mode,
