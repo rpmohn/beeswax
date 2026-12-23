@@ -494,8 +494,9 @@ view.
 
 Where a field offers a fixed list of options — the Column Add dialog's
 Position, Section Add's Insert, the format and date fields in Column
-Properties, every field in the Item Sorting dialog — Space steps it to the
-next option and wraps at the end. Where the "options" are the whole category
+Properties, the three match settings in Category Properties, every field in
+the Item Sorting dialog — Space steps it to the next option and wraps at the
+end. Where the "options" are the whole category
 tree instead of a short list, Space opens that field's picker, the same as F3.
 Space is inert on a digits-only field such as Width.
 
@@ -647,6 +648,20 @@ to this screen:
 | Alt+C › Reposition | Move mode: Enter keeps, Esc puts it back |
 | Delete or `x` | Delete the current category |
 | F6 | Category properties |
+
+Category properties holds the category's name, short name, also-match text,
+note and note file, and three Yes/No match settings: **Match cat name** and
+**Match short name** decide whether Agenda looks for the category's name, or
+its short name, inside item text and assigns what it finds; **Exclusive
+children** makes this category's children mutually exclusive, so an item can be
+assigned to only one of them at a time. Space steps each, F8 restores the
+default, and Enter writes them back.
+
+Those three belong to Standard categories alone and are not drawn for any
+other kind: matching item text against a name means nothing where the values
+are dates or numbers, and a Date category's children are its own date values.
+The tab order skips what is not drawn, so Note file wraps round to the name on
+such a category rather than walking through fields that are not there.
 
 There is no "create a child" key: make a sibling with `o` and demote it with
 `>>`, as you would in VimOutliner. On a root category `o` and `O` both create a

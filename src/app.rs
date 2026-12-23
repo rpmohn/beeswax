@@ -8074,14 +8074,51 @@ impl App {
         }
     }
 
+    /// The three match settings belong to Standard categories alone.  Agenda
+    /// marks each of them "(Only if Type set to Standard)" in the Category
+    /// Properties box and draws none of them otherwise: matching item text
+    /// against a name means nothing for a category whose values are dates or
+    /// numbers, and a Date category's children are its own date values.
+    ///
+    /// One place says so, and the renderer, the tab order, the toggle and the
+    /// F8 predicate all ask here.
+    pub fn cat_props_standard_only(&self) -> bool {
+        matches!(self.cat_state.mode,
+                 CatMode::Props { kind: CategoryKind::Standard, .. })
+    }
+
+    /// Space on a Yes/No setting, which is what Agenda's dialog-box page gives
+    /// it: "SPACEBAR -- Cycle through the choices one at a time".  MODKEYS has
+    /// said as much about beeswax's Space since it was written, and these three
+    /// settings were the dialog that did not do it: the state carried them, the
+    /// renderer drew them and `cat_props_confirm` wrote them back, with no key
+    /// anywhere between that could move one.
+    pub fn cat_props_toggle(&mut self) {
+        if !self.cat_props_standard_only() { return; }
+        if let CatMode::Props { active_field, excl_children, match_cat_name,
+                                match_short_name, .. } = &mut self.cat_state.mode {
+            match active_field {
+                CatPropsField::ExclChildren   => *excl_children    = !*excl_children,
+                CatPropsField::MatchCatName   => *match_cat_name   = !*match_cat_name,
+                CatPropsField::MatchShortName => *match_short_name = !*match_short_name,
+                _ => return,
+            }
+            self.dirty = true;
+        }
+    }
+
     pub fn cat_props_field_next(&mut self) {
+        let standard = self.cat_props_standard_only();
         if let CatMode::Props { active_field, .. } = &mut self.cat_state.mode {
             *active_field = match *active_field {
                 CatPropsField::Name           => CatPropsField::ShortName,
                 CatPropsField::ShortName      => CatPropsField::AlsoMatch,
                 CatPropsField::AlsoMatch      => CatPropsField::Note,
                 CatPropsField::Note           => CatPropsField::NoteFile,
-                CatPropsField::NoteFile       => CatPropsField::ExclChildren,
+                // Past the note file the tab order either walks the three match
+                // settings or wraps straight round, there being nothing else.
+                CatPropsField::NoteFile       =>
+                    if standard { CatPropsField::ExclChildren } else { CatPropsField::Name },
                 CatPropsField::ExclChildren   => CatPropsField::MatchCatName,
                 CatPropsField::MatchCatName   => CatPropsField::MatchShortName,
                 CatPropsField::MatchShortName => CatPropsField::Name,
@@ -8090,9 +8127,11 @@ impl App {
     }
 
     pub fn cat_props_field_prev(&mut self) {
+        let standard = self.cat_props_standard_only();
         if let CatMode::Props { active_field, .. } = &mut self.cat_state.mode {
             *active_field = match *active_field {
-                CatPropsField::Name           => CatPropsField::MatchShortName,
+                CatPropsField::Name           =>
+                    if standard { CatPropsField::MatchShortName } else { CatPropsField::NoteFile },
                 CatPropsField::ShortName      => CatPropsField::Name,
                 CatPropsField::AlsoMatch      => CatPropsField::ShortName,
                 CatPropsField::Note           => CatPropsField::AlsoMatch,
@@ -10886,6 +10925,7 @@ impl App {
     /// what every construction site in this file gives a new category.  Name,
     /// short name, also-match, note and note file hold what the user typed.
     pub fn cat_props_default_field(&mut self) -> bool {
+        if !self.cat_props_standard_only() { return false; }
         let CatMode::Props { active_field, excl_children, match_cat_name,
                              match_short_name, .. } = &mut self.cat_state.mode
             else { return false };
@@ -10942,9 +10982,11 @@ impl App {
             },
             (ColMode::Form { active_field, .. }, _, _) =>
                 !matches!(active_field, ColFormField::Head),
-            (_, CatMode::Props { active_field, .. }, _) => matches!(active_field,
-                CatPropsField::ExclChildren | CatPropsField::MatchCatName
-                    | CatPropsField::MatchShortName),
+            (_, CatMode::Props { active_field, kind, .. }, _) =>
+                matches!(kind, CategoryKind::Standard)
+                && matches!(active_field,
+                    CatPropsField::ExclChildren | CatPropsField::MatchCatName
+                        | CatPropsField::MatchShortName),
             // Every sub-layer of this dialog has to bar the key, not just the
             // field: the section-sort picker opens from SectionSorting and
             // leaves `active_field` pointing at it, so asking the field alone

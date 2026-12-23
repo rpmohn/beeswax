@@ -999,6 +999,9 @@ fn handle_catmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Esc       => app.cat_props_cancel(),
         KeyCode::F(2) | KeyCode::F(3) => app.cat_props_open_editor(),
         KeyCode::F(8) => { app.cat_props_default_field(); }
+        // Space cycles a fixed-option field, which here is one of the three
+        // match settings.  A text field swallows it above, in line_edit.
+        KeyCode::Char(' ') => app.cat_props_toggle(),
         KeyCode::Tab if modifiers.contains(KeyModifiers::SHIFT) => app.cat_props_field_prev(),
         // j / k navigate only when no text field is live: a text field runs
         // line_edit above and returns Handled, so the letter never arrives.

@@ -470,6 +470,9 @@ pub fn render_cat_props_modal(frame: &mut Frame, app: &App, area: Rect) {
         // Read note live so it reflects edits made via F2/F3 without reopening Props.
         let note_text = cat_note_for_id(&app.categories, *cat_id);
 
+        // Agenda draws the three match settings for Standard categories only.
+        let standard = matches!(kind, CategoryKind::Standard);
+
         let name_active   = *active_field == CatPropsField::Name;
         let short_active  = *active_field == CatPropsField::ShortName;
         let also_active   = *active_field == CatPropsField::AlsoMatch;
@@ -492,19 +495,27 @@ pub fn render_cat_props_modal(frame: &mut Frame, app: &App, area: Rect) {
         // Row 2: " Parent is <name...>"(37) + "Match cat name:  " + bool
         let parent_disp: String = parent_name.chars().take(rc.saturating_sub(11)).collect();
         let parent_pad = rc.saturating_sub(11 + parent_disp.chars().count());
-        let row2 = Line::from(vec![
+        let mut row2_spans = vec![
             Span::styled(format!(" Parent is {}{}", parent_disp, " ".repeat(parent_pad)), dlabel),
-            Span::styled("Match cat name:  ", if mcat_active { dlabel_sel } else { dlabel }),
-            bool_field(*match_cat_name, mcat_active, sel),
-        ]);
+        ];
+        if standard {
+            row2_spans.push(Span::styled("Match cat name:  ",
+                                         if mcat_active { dlabel_sel } else { dlabel }));
+            row2_spans.push(bool_field(*match_cat_name, mcat_active, sel));
+        }
+        let row2 = Line::from(row2_spans);
 
         // Row 3: " Short name:     "(17) + field(20) + "    Match short name: " + bool
-        let row3 = Line::from(vec![
+        let mut row3_spans = vec![
             Span::styled(" Short name:     ", if short_active { dlabel_sel } else { dlabel }),
             text_field(short_name_buf, fw, short_active, sel),
-            Span::styled("    Match short name: ", if mshort_active { dlabel_sel } else { dlabel }),
-            bool_field(*match_short_name, mshort_active, sel),
-        ]);
+        ];
+        if standard {
+            row3_spans.push(Span::styled("    Match short name: ",
+                                         if mshort_active { dlabel_sel } else { dlabel }));
+            row3_spans.push(bool_field(*match_short_name, mshort_active, sel));
+        }
+        let row3 = Line::from(row3_spans);
 
         // Row 4: " Also match:     "(17) + field(20)
         let row4 = Line::from(vec![
@@ -527,12 +538,17 @@ pub fn render_cat_props_modal(frame: &mut Frame, app: &App, area: Rect) {
 
         // Row 7: " Exclusive children: "(21) + bool(3) + padding + "Assignment actions:"
         let excl_pad = rc.saturating_sub(21 + 3);
-        let row7 = Line::from(vec![
-            Span::styled(" Exclusive children: ", if excl_active { dlabel_sel } else { dlabel }),
-            bool_field(*excl_children, excl_active, sel),
-            Span::raw(" ".repeat(excl_pad)),
-            Span::styled("Assignment actions:", dlabel),
-        ]);
+        let mut row7_spans = Vec::new();
+        if standard {
+            row7_spans.push(Span::styled(" Exclusive children: ",
+                                         if excl_active { dlabel_sel } else { dlabel }));
+            row7_spans.push(bool_field(*excl_children, excl_active, sel));
+            row7_spans.push(Span::raw(" ".repeat(excl_pad)));
+        } else {
+            row7_spans.push(Span::raw(" ".repeat(rc)));
+        }
+        row7_spans.push(Span::styled("Assignment actions:", dlabel));
+        let row7 = Line::from(row7_spans);
 
         // Row 8: Special actions
         let row8 = Line::from(Span::styled(" Special actions:    No action", dlabel));

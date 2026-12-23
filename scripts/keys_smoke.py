@@ -3108,6 +3108,58 @@ def main():
     checks.check("and that picker is really open",
                  len([r for r in panel(SECSORT) if "\u2502" in r]) > 0, True)
 
+    # Space on a Yes/No setting, which is what Agenda's dialog-box page gives it
+    # and what MODKEYS has claimed for beeswax's Space all along.  These three
+    # settings were the dialog that did not do it: the state carried them, the
+    # box drew them and cat_props_confirm wrote them back, with no key in
+    # between that could move one -- so F8 restored a value that could not have
+    # been changed, and the check above could not be made non-vacuous.
+    def crow2(keys, label):
+        for r in panel(keys):
+            if label in r: return " ".join(r.split("\u2551")[1].split())
+        return ""
+    checks.check("Space moves a match setting and F8 puts it back",
+                 (crow2(CatP + [TAB] * 6, "Match cat name"),
+                  crow2(CatP + [TAB] * 6 + [" "], "Match cat name"),
+                  crow2(CatP + [TAB] * 6 + [" ", F8], "Match cat name")),
+                 ("Parent is MAIN Match cat name: Yes",
+                  "Parent is MAIN Match cat name: No",
+                  "Parent is MAIN Match cat name: Yes"))
+    # All three, and in both directions: Exclusive children defaults to No
+    # where the two match settings default to Yes, so a toggle that moved the
+    # wrong field would show up here.
+    checks.check("and the other two with it",
+                 ("Exclusive children: Yes" in "".join(panel(CatP + [TAB] * 5 + [" "])),
+                  "Exclusive children: No" in "".join(panel(CatP + [TAB] * 5 + [" ", F8])),
+                  "Match short name: No" in "".join(panel(CatP + [TAB] * 7 + [" "]))),
+                 (True, True, True))
+
+    # Agenda marks each of the three "(Only if Type set to Standard)" and draws
+    # none of them otherwise: matching item text against a name means nothing
+    # for a category whose values are dates.  Entry, When and Done are the date
+    # categories, and the cursor opens on Initial Section below them.
+    DATEP = [F9, "k", "k", "k", F6]
+    checks.check("a Date category is not offered the three at all",
+                 [(t in "".join(panel(DATEP))) for t in
+                  ("Type: Date", "Match cat name", "Match short name",
+                   "Exclusive children")],
+                 [True, False, False, False])
+    # The column the right-hand labels sit in does not move with them.
+    checks.check("and the labels beside them keep their column",
+                 [(t in "".join(panel(DATEP))) for t in
+                  ("Assignment conditions:", "Assignment actions:")],
+                 [True, True])
+    # The tab order skips what is not drawn, so the cursor cannot land on an
+    # invisible field: five fields there, and Note file wraps round to Name.
+    checks.check("the tab order skips them, forward and back",
+                 (cbar(DATEP + [TAB] * 3), cbar(DATEP + [TAB] * 5),
+                  cbar(DATEP + [UP, UP])),
+                 (EDITED, BLANK, EDITED))
+    # And F8 is never named on a field the dialog does not draw.
+    checks.check("nor is Default offered anywhere in that box",
+                 ["Default" in cbar(DATEP + [TAB] * k) for k in range(0, 5)],
+                 [False] * 5)
+
     # Item Properties holds an item's own text, note, dates and assignments --
     # data, not settings -- so there is nothing for F8 to restore and the label
     # has gone from the one bar that is not a settings box.
