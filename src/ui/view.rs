@@ -65,12 +65,20 @@ fn status_line(app: &App, width: u16) -> Line<'static> {
         let s = if edit_buf.is_some() {
             " Type to edit. Press ENTER to save, ESC to cancel."
         } else {
+            // The same question the bar asks, so the hint cannot promise a key
+            // the cell beneath it has gone blank for.  Three of these rows used
+            // to say "Press F2" where F2 did nothing: the note file, which
+            // nothing in beeswax sets for an item, and both kinds of assignment
+            // row, where F2 is the column calendar and so wants a Date category
+            // that this view carries as a column.
             match cursor {
                 0 => " Press F2 to edit the item text.",
                 1 => " Press F2 to edit the note.",
-                2 => " Press F2 to edit the note file.",
+                2 => " The note file is read-only.",
                 3 => " Item statistics are read-only.",
-                _ => " Press F2 to edit. Del to remove assignment.",
+                _ if app.item_props_can_edit() =>
+                    " Press F2 for the calendar. Del to remove assignment.",
+                _ => " Del removes this assignment.",
             }
         };
         return Line::from(Span::raw(s));

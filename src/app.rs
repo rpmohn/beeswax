@@ -3281,11 +3281,22 @@ impl App {
             // Manager has a verb of its own, this is where the two part.
             MenuAction::Undo => self.undo(),
             MenuAction::Redo => self.redo(),
-            MenuAction::Edit => match self.screen {
-                AppScreen::CatMgr  => self.cat_begin_edit(),
-                AppScreen::ViewMgr => self.vmgr_begin_rename(),
-                AppScreen::View    => self.begin_edit(),
-            },
+            MenuAction::Edit => {
+                // Over Item Properties the verb belongs to the dialog, not to
+                // the view behind it; the gate above has already answered for
+                // the row, so this is the same call F2 makes.
+                if matches!(self.mode, Mode::ItemProps { .. }) {
+                    self.item_props_edit();
+                } else if matches!(self.cat_state.mode, CatMode::Props { .. }) {
+                    self.cat_props_open_editor();
+                } else {
+                    match self.screen {
+                        AppScreen::CatMgr  => self.cat_begin_edit(),
+                        AppScreen::ViewMgr => self.vmgr_begin_rename(),
+                        AppScreen::View    => self.begin_edit(),
+                    }
+                }
+            }
             // Already knows which screen it is on, and which of an item or a
             // category the note belongs to.  Dimmed on the View Manager, a view
             // having no note; again the arm is the second lock.
@@ -3311,7 +3322,15 @@ impl App {
             MenuAction::Reposition => self.item_begin_move(),
             // The same verb F3 is, and through the same method, so the key and
             // the entry cannot drift apart.
-            MenuAction::Choices    => self.choices_open(),
+            MenuAction::Choices    => {
+                if matches!(self.mode, Mode::ItemProps { .. }) {
+                    self.item_props_choices();
+                } else if matches!(self.cat_state.mode, CatMode::Props { .. }) {
+                    self.cat_props_open_editor();
+                } else {
+                    self.choices_open();
+                }
+            }
             MenuAction::MarkDone   => self.item_mark_done(),
             MenuAction::Discard    => self.item_open_confirm_discard(),
             MenuAction::BrkAssign  => self.item_open_confirm_delete(),
@@ -3387,7 +3406,15 @@ impl App {
         // are not named here yet: F2, F3 and F6 inside a dialog are not one
         // verb apiece but eighteen between them, chosen by which field the
         // cursor is on, so naming them wants an entry point per dialog first.
+        //
+        // Item Properties is the first dialog to name its own, and it names
+        // them through the predicates its key and its bar already read.
         if self.overlay_open() {
+            match item.action {
+                MenuAction::Edit    if self.edit_field_available()    => return true,
+                MenuAction::Choices if self.choices_field_available() => return true,
+                _ => {}
+            }
             return matches!(item.action,
                 MenuAction::FileSave | MenuAction::Quit | MenuAction::About);
         }
@@ -4859,7 +4886,54 @@ impl App {
     /// - Item text: close and begin edit
     /// - Note: close and open note editor
     /// - Assigned Date category (4+): close and open calendar if column exists
+    // ── Item Properties: what Edit and Choices mean on each row ──────────────
+    //
+    // The first dialog to answer for its own F2 and F3 rather than leaving the
+    // bar to claim both on every row.  One predicate per verb, asked of the
+    // same state the key is dispatched on, so the label, the binding and the
+    // menu entry cannot drift -- the shape the Default cell already uses.
+    //
+    // The dialog is four fixed rows -- the item's text, Note, Note file,
+    // Statistics -- and then the assignments.  F2 has an editor behind three
+    // kinds of row and nothing behind the rest: the text, the note, and a Date
+    // assignment, which it edits by handing the row to the column calendar and
+    // so needs that category to be a column of this view as well.  Note file
+    // and Statistics are readouts, and a non-Date assignment has no editor of
+    // its own.  `Edit` was named on all of them and did nothing on three.
+    pub fn item_props_can_edit(&self) -> bool {
+        let (gi, cur) = match &self.mode {
+            Mode::ItemProps { gi, cursor, .. } => (*gi, *cursor),
+            _ => return false,
+        };
+        match cur {
+            0 | 1 => true,
+            c if c >= ITEM_PROPS_FIXED_FIELDS => {
+                let list = self.item_props_assigned(gi);
+                match list.get(c - ITEM_PROPS_FIXED_FIELDS) {
+                    Some((cat_id, _, CategoryKind::Date, _)) =>
+                        self.view.columns.iter().any(|col| col.cat_id == *cat_id),
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// F3 acts on every row of this dialog, so the label is honest throughout:
+    /// the note on the Note row, and the Assignment Profile -- which is what
+    /// Agenda's own F3 opens in the main column -- on all the others.  It is a
+    /// predicate rather than a bare `true` because the menu entry has to ask
+    /// something, and because the answer stops being yes the moment a row here
+    /// gains a chooser of its own.
+    pub fn item_props_can_choose(&self) -> bool {
+        matches!(self.mode, Mode::ItemProps { .. })
+    }
+
     pub fn item_props_edit(&mut self) {
+        // The predicate is the single truth: without this, F2 on Note file, on
+        // Statistics, or on an assignment with no calendar behind it was a key
+        // the bar named and nothing answered.
+        if !self.item_props_can_edit() { return; }
         let (gi, cur) = match &self.mode {
             Mode::ItemProps { gi, cursor, .. } => (*gi, *cursor),
             _ => return,
@@ -8088,8 +8162,27 @@ impl App {
 
     /// Open the note editor for the category shown in the Props modal.
     /// Only acts when the active field is Note.
+    /// F2 and F3 both open the note, and only on the Note field.  The other
+    /// seven fields answer to neither: the four text fields are live as the
+    /// cursor reaches them, so typing is the editor and F2 would be a second
+    /// way in, and the three match settings take Space.
+    ///
+    /// That F3 lands on the same action as F2 is still the open question the
+    /// bar's comment records -- CHOICES is a list to pick from in Agenda, and a
+    /// note is not a list.  Until the binding changes, both predicates tell the
+    /// truth about what is bound, which is what keeps the bar and the menu from
+    /// claiming more than the key does.
+    pub fn cat_props_can_edit(&self) -> bool {
+        matches!(&self.cat_state.mode,
+                 CatMode::Props { active_field: CatPropsField::Note, .. })
+    }
+
+    pub fn cat_props_can_choose(&self) -> bool {
+        self.cat_props_can_edit()
+    }
+
     pub fn cat_props_open_editor(&mut self) {
-        if matches!(&self.cat_state.mode, CatMode::Props { active_field: CatPropsField::Note, .. }) {
+        if self.cat_props_can_edit() {
             self.open_note();
         }
     }
@@ -11026,6 +11119,34 @@ impl App {
                 && (matches!(active_field,
                         ViewPropsField::SectionSorting | ViewPropsField::SectionSortOrder)
                     || active_field.is_bool()),
+            _ => false,
+        }
+    }
+
+    // ── F2 (EDIT) and F3 (CHOICES) inside a dialog ───────────────────────────
+    //
+    // The same shape as F8 above, and for the same reason: both keys mean
+    // whatever the highlighted field has behind them, so the answer belongs to
+    // the field rather than to the box.  Each dialog that has learned to answer
+    // gets an arm; the rest fall through to false and stay dim, which is where
+    // every dialog started.
+    //
+    // Only one of these states can be open at a time, so the arms cannot
+    // collide -- Item Properties lives in `mode`, Category Properties in the
+    // Category Manager's, and a dialog of one is never up with a dialog of
+    // another.
+    pub fn edit_field_available(&self) -> bool {
+        match (&self.mode, &self.cat_state.mode) {
+            (Mode::ItemProps { .. }, _)   => self.item_props_can_edit(),
+            (_, CatMode::Props { .. })    => self.cat_props_can_edit(),
+            _ => false,
+        }
+    }
+
+    pub fn choices_field_available(&self) -> bool {
+        match (&self.mode, &self.cat_state.mode) {
+            (Mode::ItemProps { .. }, _)   => self.item_props_can_choose(),
+            (_, CatMode::Props { .. })    => self.cat_props_can_choose(),
             _ => false,
         }
     }

@@ -4,7 +4,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use crate::app::{App, AppScreen, AssignMode, CatMode, CatPropsField, ChoicesKind, ColFormField, ColMode, CustomizeSubMode, DateFilterField, FilterState, MenuState, Mode, SecPropsField, SectionMode, SortState, ViewMgrMode, ViewPropsField};
+use crate::app::{App, AppScreen, AssignMode, CatMode, ChoicesKind, ColFormField, ColMode, CustomizeSubMode, DateFilterField, FilterState, MenuState, Mode, SecPropsField, SectionMode, SortState, ViewMgrMode, ViewPropsField};
 
 /// Action labels for F1–F10 (index 0 = F1, index 9 = F10).
 ///
@@ -158,10 +158,6 @@ static CAT_PICKER_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["", "Edit", "", "", "", "Props", "", "", "", ""],
 };
 
-static ITEM_PROPS_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "Choices", "", "", "", "", "", "", ""],
-};
-
 /// An open menu is self-describing, and the bar it hangs from names every key
 /// the bottom bar once did.  Blank, therefore.
 ///
@@ -189,10 +185,6 @@ static CHOICES_FKEYS: FKeyLabels = FKeyLabels {
 
 static SUB_PICK_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["", "Edit", "", "", "", "Props", "", "", "", ""],
-};
-
-static CATPROPS_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "Choices", "", "", "", "", "", "", ""],
 };
 
 static EDIT_FKEYS: FKeyLabels = FKeyLabels {
@@ -244,24 +236,6 @@ static VIEW_PROPS_NAME_FKEYS: FKeyLabels = FKeyLabels {
 /// it said both while binding neither; Space is what works there, and the bar
 /// has no cell for it.
 
-/// Category Properties names F2 and F3 on its Note field and on no other.
-/// `cat_props_open_editor` is one `if`: the Note field opens the note in
-/// $EDITOR, and the other seven fields -- name, short name, also-match, note
-/// file and the three match settings -- do nothing with either key.
-///
-/// Both keys landing on one action is worth a second look: F3 is CHOICES in
-/// Agenda, a list to pick from, and a note is not a list.  That is a question
-/// about the binding rather than the label, so the label tells the truth about
-/// what is bound today and the binding keeps its own entry on the list.
-fn catprops_row(app: &App) -> &'static FKeyLabels {
-    if matches!(app.cat_state.mode,
-                CatMode::Props { active_field: CatPropsField::Note, .. }) {
-        &CATPROPS_FKEYS
-    } else {
-        &MENU_FKEYS
-    }
-}
-
 /// Render the two-row, 10-section F-key bar into `area` (must be 2 rows tall).
 pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
     let def = if app.customize_state.is_some() {
@@ -311,7 +285,7 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
            || matches!(app.col_mode, ColMode::Move) {
         &MOVE_FKEYS   // all three Reposition modes blank the bar
     } else if matches!(app.mode, Mode::ItemProps { .. }) {
-        &ITEM_PROPS_FKEYS
+        &MENU_FKEYS
     } else if matches!(app.mode, Mode::ConfirmDeleteItem { .. } | Mode::ConfirmDiscardItem { .. }) {
         &MENU_FKEYS   // item delete/discard dialog is self-describing
     } else if matches!(app.col_mode,
@@ -336,7 +310,7 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
         if matches!(app.cat_state.mode, CatMode::Edit { .. } | CatMode::Create { .. }) {
             &EDIT_FKEYS
         } else if matches!(app.cat_state.mode, CatMode::Props { .. }) {
-            catprops_row(app)
+            &MENU_FKEYS
         } else {
             &SUB_PICK_FKEYS
         }
@@ -345,7 +319,7 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
     } else if matches!(app.cat_state.mode, CatMode::Move) {
         &MOVE_FKEYS
     } else if matches!(app.cat_state.mode, CatMode::Props { .. }) {
-        catprops_row(app)
+        &MENU_FKEYS
     } else if matches!(app.mode, Mode::Edit { .. } | Mode::Create { .. }) {
         &EDIT_FKEYS
     } else if matches!(app.vmgr_state.mode, ViewMgrMode::Rename { .. }) {
@@ -397,8 +371,22 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
     // of field across five dialogs to say it.  One predicate instead, asked of
     // the same state the key is dispatched on, so the label and the binding
     // cannot drift apart.
+    // Three cells no table owns.  Agenda scopes all three keys to "the
+    // highlighted setting", so each answer depends on the field rather than on
+    // the dialog, and a static row would have to be duplicated once per class
+    // of field across every box to say it.  One predicate apiece instead, asked
+    // of the same state the key is dispatched on, so a label and its binding
+    // cannot drift apart.
+    //
+    // Two tables went when F2 and F3 joined F8 here: ITEM_PROPS_FKEYS, which
+    // said Edit and Choices on all six of its rows while F2 answered on two,
+    // and CATPROPS_FKEYS with the `catprops_row` that chose it -- a whole
+    // function to pick between one table and a blank one, which is what a
+    // computed cell does without a table at all.
     let mut actions = def.normal;
     if app.default_field_available() { actions[7] = "Default"; }
+    if app.edit_field_available()    { actions[1] = "Edit"; }
+    if app.choices_field_available() { actions[2] = "Choices"; }
     let actions = &actions;
 
     // Layout: sec0|sec1|...|sec9  — 9 pipe chars + 10 section widths = area.width

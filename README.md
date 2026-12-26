@@ -357,10 +357,27 @@ than named and unbound; its View twin, having no row of its own in the chain,
 had been showing the properties row instead, and the statistics popup with it —
 a popup any key dismisses, under a bar naming three keys it does not take.
 
-Alt opens the bar from inside a dialog now, but the
-entries under it are dim nearly end to end, an entry that acted being an entry
-acting on the view behind the box; so the bottom bar is still what names a
-dialog's own keys. Its `Help` went with the rest, F1 turning out to be bound in the
+Alt opens the bar from inside a dialog now, and the entries under it began dim
+nearly end to end: what the menus act on is the view behind the box, and the
+reader is looking at the box. The way out of that is an entry point per dialog,
+and Item Properties is the first of them. `Edit` and `Choices` are live over it
+and act on the dialog, following the row its own cursor is on — `Edit` on the
+item's text and its note, blank on the note file, on the statistics, and on an
+assignment with no editor behind it; `Choices` throughout, being the note on
+the Note row and the Assignment Profile on every other. One predicate per verb
+answers for the key, the F-key cell, the dialog's hint line and the menu entry
+together, so the four cannot drift apart.
+
+Category Properties is the second, and the one that shows the mechanism
+generalising: two dispatchers, `edit_field_available` and
+`choices_field_available`, answer by which box is open, so a dialog joins in
+with an arm apiece. Both verbs there are live on the Note field and nowhere
+else — the four text fields are live as the cursor reaches them, so typing is
+the editor, and the three match settings take Space. Two F-key tables and the
+function that chose between them came out when those cells became computed:
+F2, F3 and F8 are now three computed cells in one block, each asked of the same
+state its key is dispatched on. The remaining four dialogs are still dim, and
+the bottom bar is what names their keys. Its `Help` went with the rest, F1 turning out to be bound in the
 Date Filter dialog alone, which keeps the label. So did the Assignment
 Profile's `InclCat`, a word that appeared in that one label and nowhere else in
 the program, over an F7 that steps a category search when one is open — and

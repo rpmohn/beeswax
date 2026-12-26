@@ -2412,6 +2412,75 @@ def main():
     checks.check("and the Category Manager has the same one",
                  panel_row(panel([F9, alt("e")]), "Undo"), "Undo Ctrl+Z")
 
+    # ── Edit and Choices inside Item Properties ─────────────────────────────
+    # The first dialog to answer for its own F2 and F3.  Everything over a
+    # dialog used to dim, because what the menus act on is the view behind the
+    # box while the reader is looking at the box; the way out of that is an
+    # entry point per dialog, and this is the first of them.  One predicate per
+    # verb, read by the key, the bar, the hint line and the menu entry alike.
+    checks.section("Item Properties -- Edit and Choices by row")
+
+    IPROW  = ["j", F6]                           # the dialog on item I00
+    IPCOL  = [alt("l"), "j", ENTER, "h", "j", F6]   # the same, with a Date column
+    IPBAR  = "| Edit | Choices | | | | | | |"
+    NOEDIT = "| | Choices | | | | | | |"
+
+    def ip(keys, name="ip.bwx"):
+        return panel(keys, name=name)
+
+    def ip_bar(n, base=None, name="ip.bwx"):
+        return " ".join(ip((base or IPROW) + [DOWN] * n, name)[-2].split())
+
+    def ip_hint(n, base=None, name="ip.bwx"):
+        return " ".join(ip((base or IPROW) + [DOWN] * n, name)[-1].split())
+
+    # Six rows: the item's text, Note, Note file, Statistics, then one
+    # assignment apiece for Entry (a Date category) and the section head.
+    # F2 has an editor behind the first two and nothing behind the rest --
+    # Entry included, this view carrying no column to hand the calendar.
+    checks.check("the bar names Edit only where F2 has an editor",
+                 [ip_bar(n) for n in range(6)],
+                 [IPBAR, IPBAR, NOEDIT, NOEDIT, NOEDIT, NOEDIT])
+    # The same row, once Entry is a column: F2 edits a Date assignment by
+    # handing it to the column calendar, so the answer turns on the view as
+    # well as on the row.  The section head stays blank, having no calendar.
+    checks.check("and names it again once that Date row has a column",
+                 (ip_bar(4, IPCOL, "ipc.bwx"), ip_bar(5, IPCOL, "ipc.bwx")),
+                 (IPBAR, NOEDIT))
+    # The hint line asks the same question, so it cannot promise a key the
+    # cell above it has gone blank for.  Three of these said "Press F2".
+    checks.check("the hint line agrees with the bar",
+                 (ip_hint(2), ip_hint(3), ip_hint(4),
+                  ip_hint(4, IPCOL, "ipc.bwx")),
+                 ("The note file is read-only.",
+                  "Item statistics are read-only.",
+                  "Del removes this assignment.",
+                  "Press F2 for the calendar. Del to remove assignment."))
+
+    # The entry does what the key does, through the one method both reach.
+    checks.check("Edit from the menu opens the row F2 opens",
+                 ("Type to edit" in "".join(ip(IPROW + [alt("e"), "e"])),
+                  "Type to edit" in "".join(ip(IPROW + [F2]))),
+                 (True, True))
+    # And dims where the key is inert.  A dimmed entry does not answer, so the
+    # panel is still open on the e -- Ctrl+Z, the Undo row, says it is.
+    checks.check("and dims on the three rows F2 does nothing on",
+                 [("Ctrl+Z" in "".join(ip(IPROW + [DOWN] * n + [alt("e"), "e"])))
+                  for n in (2, 3, 4)],
+                 [True, True, True])
+    checks.check("but opens the calendar where F2 does",
+                 ("Su Mo Tu" in "".join(ip(IPCOL + [DOWN] * 4 + [alt("e"), "e"],
+                                           "ipc.bwx")),
+                  "Su Mo Tu" in "".join(ip(IPCOL + [DOWN] * 4 + [F2], "ipc.bwx"))),
+                 (True, True))
+    # Choices acts on every row here -- the note on the Note row, and the
+    # Assignment Profile, which is what Agenda's F3 opens in the main column,
+    # on all the others -- so it is live throughout and the bar says so.
+    checks.check("Choices over the dialog opens what F3 opens there",
+                 ("Assignment Profile" in "".join(ip(IPROW + [alt("e"), "c"])),
+                  "Assignment Profile" in "".join(ip(IPROW + [F3]))),
+                 (True, True))
+
     # Each entry has to do what its key does, which is the whole of what earns a
     # key that column.  Undo first, non-vacuously: the item is there without it
     # and back again after the Redo.
@@ -2980,14 +3049,21 @@ def main():
     checks.check("the panel is drawn over the box, not under it",
                  (len(overlap) > 0, set(overlap)), (True, {1}))
 
-    # What can be chosen from up there is almost nothing, and for one reason:
-    # every entry under the bar acts on the view behind the box, and the box is
-    # what the reader is looking at.  Three hold, being the three that already
+    # What can be chosen from up there was almost nothing, and for one reason:
+    # every entry under the bar acted on the view behind the box, and the box is
+    # what the reader is looking at.  Three held, being the three that already
     # worked from inside a dialog before a menu would open there -- Ctrl+S and
     # Ctrl+Q are handled above every dialog in the chain, and About is a
     # statement any key dismisses with the dialog still underneath.
-    checks.check("the Edit menu is dim end to end over a dialog",
-                 unchanged_by(IP + [alt("e")], "urdpecnmfi"), [True] * 10)
+    #
+    # Five, now that Item Properties answers for its own F2 and F3.  `e` and `c`
+    # are the fifth and sixth letters of this panel, and they are live here
+    # because the cursor is on the item's text, where both keys are bound; the
+    # section above walks every row and watches Edit come and go with the field.
+    # The other eight stay dim, and the three menus below stay dim end to end.
+    checks.check("the Edit menu is dim over a dialog but for its own two verbs",
+                 unchanged_by(IP + [alt("e")], "urdpecnmfi"),
+                 [True] * 4 + [False, False] + [True] * 4)
     checks.check("and the Item, View and Category menus with it",
                  (unchanged_by(IP + [alt("i")], "odxr"),
                   unchanged_by(IP + [alt("v")], "miad"),
@@ -3171,6 +3247,25 @@ def main():
                  (cbar(CatP + [TAB] * 5), cbar(CatP + [TAB] * 6),
                   cbar(CatP + [TAB] * 7)),
                  ("| | | | | | | Default | |",) * 3)
+
+    # The second dialog to answer for its own F2 and F3 from the menu, and the
+    # one that proves the mechanism generalised: `edit_field_available` and
+    # `choices_field_available` dispatch on which box is open, so an arm per
+    # dialog is all a dialog needs to join in.  Two tables and the function that
+    # chose between them went when these cells became computed -- the bar
+    # checks above are the ones that say the output did not move with them.
+    #
+    # Choosing Edit on the Note field runs $EDITOR, so this goes through the
+    # stub the note checks use.  On every other field the entry does not answer
+    # and the panel is still open on the letter, Ctrl+Z being the Undo row.
+    def catp_menu(keys):
+        return "Ctrl+Z" in noted_by_menu(keys)
+
+    checks.check("the menu's two verbs follow that same Note field",
+                 ([catp_menu(CatP + [alt("e"), ch]) for ch in "ec"],
+                  [catp_menu(CatP + [TAB] * 3 + [alt("e"), ch]) for ch in "ec"],
+                  [catp_menu(CatP + [TAB] * 4 + [alt("e"), ch]) for ch in "ec"]),
+                 ([True, True], [False, False], [True, True]))
 
     # A sub-layer of the dialog bars the key as well as the field.  The
     # section-sort picker opens from the SectionSorting field and leaves
