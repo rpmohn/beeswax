@@ -1223,11 +1223,49 @@ fn col_props_field(app: &mut App) -> Option<TextField<'_>> {
     })
 }
 
+/// The keys of a Head field's category list, which both Properties boxes share.
+///
+/// One reader rather than two copies: the list is the same list, drawn by the
+/// same overlay, and only what ENTER writes differs between the boxes.
+enum HeadPickKey { Step(isize), Confirm, Cancel, Ignore }
+
+fn head_pick_key(code: KeyCode, modifiers: KeyModifiers) -> HeadPickKey {
+    use HeadPickKey::*;
+    let ctrl = modifiers.contains(KeyModifiers::CONTROL);
+    match code {
+        KeyCode::Up    | KeyCode::Char('k') => Step(-1),
+        KeyCode::Down  | KeyCode::Char('j') => Step(1),
+        KeyCode::PageUp                     => Step(-12),
+        KeyCode::PageDown                   => Step(12),
+        KeyCode::Char('b') if ctrl          => Step(-12),
+        KeyCode::Char('f') if ctrl          => Step(12),
+        // The list's ends.  Far enough in either direction is the end of any
+        // list, which is what `HeadPick::step` clamps to.
+        KeyCode::Home  | KeyCode::Char('g') => Step(isize::MIN / 2),
+        KeyCode::End   | KeyCode::Char('G') => Step(isize::MAX / 2),
+        KeyCode::Enter                      => Confirm,
+        KeyCode::Esc                        => Cancel,
+        _ => Ignore,
+    }
+}
+
 fn handle_col_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     let active = match &app.col_mode {
         ColMode::Props { active_field, .. } => *active_field,
         _ => return,
     };
+    // F3's category list, while it is up, takes the keys first.  It has to:
+    // Head is a text field, and the editor below would read j, k and ENTER as
+    // text rather than as a walk through the list.
+    if app.col_props_head_pick_open_p() {
+        match head_pick_key(code, modifiers) {
+            HeadPickKey::Step(d) => app.col_props_head_pick_step(d),
+            HeadPickKey::Confirm => app.col_props_head_pick_confirm(),
+            HeadPickKey::Cancel  => app.col_props_head_pick_cancel(),
+            HeadPickKey::Ignore  => {}
+        }
+        return;
+    }
     let bare = !modifiers.contains(KeyModifiers::CONTROL)
             && !modifiers.contains(KeyModifiers::ALT);
     // A letter is not text in the digits-only Width field, so j / k leave the
@@ -1257,6 +1295,10 @@ fn handle_col_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     match code {
         KeyCode::Enter => app.col_props_confirm(),
         KeyCode::Esc   => app.col_props_cancel(),
+        // F3 (CHOICES) on the head: pick which category heads this column.
+        // F2 above still edits its name -- Agenda gives a Head setting both
+        // verbs, and they do different things.
+        KeyCode::F(3)  => app.col_props_head_pick_open(),
         KeyCode::Up    | KeyCode::Char('k') => app.col_props_field_prev(),
         KeyCode::Down  | KeyCode::Char('j') => app.col_props_field_next(),
         KeyCode::Left  | KeyCode::Char('h') => app.col_props_left(),
@@ -2229,6 +2271,17 @@ fn sec_props_head_field(app: &mut App) -> Option<TextField<'_>> {
 }
 
 fn handle_sec_props_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
+    // The head's category list first, for the reason the column's box gives:
+    // the head is a text field, and the editor would eat the list's keys.
+    if app.sec_props_head_pick_open_p() {
+        match head_pick_key(code, modifiers) {
+            HeadPickKey::Step(d) => app.sec_props_head_pick_step(d),
+            HeadPickKey::Confirm => app.sec_props_head_pick_confirm(),
+            HeadPickKey::Cancel  => app.sec_props_head_pick_cancel(),
+            HeadPickKey::Ignore  => {}
+        }
+        return;
+    }
     let is_head = matches!(
         app.sec_mode,
         SectionMode::Props { active_field: SecPropsField::Head, .. }
@@ -2258,6 +2311,10 @@ fn handle_sec_props_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers
         KeyCode::BackTab | KeyCode::Up => app.sec_props_tab(),
         KeyCode::F(3) | KeyCode::Char(' ') if is_sorting => app.sec_open_sort_dialog(),
         KeyCode::F(3) if is_filter => app.sec_open_filter_picker(),
+        // F3 (CHOICES) on the head: which category this section heads.  F2
+        // still renames the section, as the column's box still renames its
+        // category -- two verbs on one setting, which is how Agenda has it.
+        KeyCode::F(3) if is_head => app.sec_props_head_pick_open(),
         _ => {}
     }
 }

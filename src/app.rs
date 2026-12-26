@@ -307,6 +307,18 @@ pub enum ColMode {
         head_buf:      String,
         head_cur:      usize,
         head_scroll:   usize,
+        /// Some while F3's category picker is overlaid on the box.
+        head_pick:     Option<HeadPick>,
+        /// The category F3 chose, if it chose one: the id, not the name.
+        ///
+        /// This box is buffered -- ENTER writes and Esc closes -- so the
+        /// picker puts its answer here and lets ENTER apply it, the way the
+        /// typed head waits in `head_buf`.  Writing the column on the spot
+        /// would be the Item Properties bug over again, where Esc had nothing
+        /// to put back.  It also tells `col_props_confirm` which of the box's
+        /// two verbs to perform: a picked category re-points the column, a
+        /// typed one renames the category it already points at.
+        head_picked:   Option<usize>,
         width_buf:     String,
         width_cur:     usize,
         width_scroll:  usize,
@@ -522,6 +534,12 @@ pub enum SectionMode {
         head_buf:       String,
         head_cur:       usize,
         head_scroll:    usize,
+        /// Some while F3's category picker is overlaid on the box.
+        head_pick:      Option<HeadPick>,
+        /// The category F3 chose, if it chose one.  Buffered for the same
+        /// reason as the column's, and likewise choosing between the box's
+        /// two verbs: re-point the section, or rename it.
+        head_picked:    Option<usize>,
         active_field:   SecPropsField,
         sort_state:     SortState,
         filter_state:   FilterState,
@@ -704,6 +722,40 @@ struct CatMoveStart {
     /// leave the file looking edited, but `apply_snapshot` is undo's restore
     /// and marks it dirty.
     dirty:  bool,
+}
+
+/// Where the cursor sits in a Head field's category picker.
+///
+/// A Head setting is both kinds at once: Agenda lets you type a head and press
+/// F3 to pick one from the list, so F2 edits the name and F3 chooses the
+/// category, and neither verb displaces the other.  That is also why this
+/// hangs off the Properties box instead of copying it the way `ColMode::Choices`
+/// copies the form: the picker is an overlay on a box that stays open and keeps
+/// every setting it already had, so there is nothing to copy and nothing to put
+/// back when the picker closes.
+#[derive(Clone, Copy, Debug)]
+pub struct HeadPick {
+    pub cursor: usize,
+    pub scroll: usize,
+}
+
+impl HeadPick {
+    /// Open on the category the box is already pointing at.
+    fn at(cursor: usize) -> Self {
+        Self { cursor, scroll: cursor.saturating_sub(11) }
+    }
+
+    /// Move by `delta` rows, stopping at either end of a list of `len`.
+    fn step(&mut self, delta: isize, len: usize) {
+        if len == 0 { return; }
+        let last = len - 1;
+        self.cursor = if delta < 0 {
+            self.cursor.saturating_sub((-delta) as usize)
+        } else {
+            (self.cursor + delta as usize).min(last)
+        };
+        self.scroll = stored_scroll_start(self.scroll, self.cursor, 12);
+    }
 }
 
 /// What Item Properties has to put back when Esc cancels it.
@@ -3363,6 +3415,10 @@ impl App {
                     self.item_props_choices();
                 } else if matches!(self.cat_state.mode, CatMode::Props { .. }) {
                     self.cat_props_open_editor();
+                } else if matches!(self.col_mode, ColMode::Props { .. }) {
+                    self.col_props_head_pick_open();
+                } else if matches!(self.sec_mode, SectionMode::Props { .. }) {
+                    self.sec_props_head_pick_open();
                 } else {
                     self.choices_open();
                 }
@@ -5764,6 +5820,8 @@ impl App {
         let date_fmt  = col.date_fmt.clone();
         let format    = col.format;
         self.col_mode = ColMode::Props {
+            head_pick: None,
+            head_picked: None,
             head_buf, head_cur, head_scroll: head_cur.saturating_sub(8),
             width_buf, width_cur, width_scroll: width_cur.saturating_sub(34),
             format, date_fmt, active_field: PropsField::Head, is_date,
@@ -5773,10 +5831,36 @@ impl App {
     pub fn col_props_confirm(&mut self) {
         self.push_undo();
         let old = std::mem::replace(&mut self.col_mode, ColMode::Normal);
-        if let ColMode::Props { head_buf, width_buf, format, date_fmt, .. } = old {
+        if let ColMode::Props { head_buf, head_picked, width_buf, format, date_fmt, .. } = old {
             if self.view.columns.is_empty() || self.col_cursor == 0 { return; }
             let idx  = (self.col_cursor - 1).min(self.view.columns.len() - 1);
             let name = head_buf.trim().to_string();
+            // The box's two verbs, told apart by whether F3 chose anything.
+            // A pick re-points the column at another category; a typed head
+            // renames the category the column already points at.  Keeping them
+            // separate is what makes either one predictable: a pick that also
+            // renamed would quietly rename a category the user only meant to
+            // point at.
+            let repoint = head_picked.filter(|id| *id != self.view.columns[idx].cat_id);
+            if let Some(cat_id) = repoint {
+                let flat = flatten_cats(&self.categories);
+                let kind = flat.iter().find(|c| c.id == cat_id)
+                               .map(|c| c.kind).unwrap_or(CategoryKind::Standard);
+                self.view.columns[idx].cat_id = cat_id;
+                if !name.is_empty() { self.view.columns[idx].name = name; }
+                // The box was showing the old category's date settings, so the
+                // format follows the new category's kind, as it does on Add.
+                if kind == CategoryKind::Date {
+                    if self.view.columns[idx].date_fmt.is_none() {
+                        self.view.columns[idx].date_fmt = Some(DateFmt::default());
+                    }
+                } else {
+                    self.view.columns[idx].date_fmt = None;
+                }
+                self.view.columns[idx].width  = width_buf.trim().parse::<usize>().unwrap_or(12).max(1);
+                self.view.columns[idx].format = format;
+                return;
+            }
             if !name.is_empty() {
                 let cat_id = self.view.columns[idx].cat_id;
                 self.view.columns[idx].name = name.clone();
@@ -5791,6 +5875,76 @@ impl App {
             self.view.columns[idx].format   = format;
             self.view.columns[idx].date_fmt = date_fmt;
         }
+    }
+
+    // ── Column Properties: the Head field's category picker ───────────────
+    //
+    // F2 edits the head's name and F3 picks which category heads the column.
+    // Agenda gives a Head setting both verbs, and they are not alternatives:
+    // one renames, the other re-points.  Only the Column *Add* form had the
+    // picker before, which left the only way to re-point an existing column
+    // behind a different menu path -- `View > Column > Properties`, which
+    // opens a different box of the same name.
+
+    pub fn col_props_head_pick_open(&mut self) {
+        if !matches!(self.col_mode,
+                     ColMode::Props { active_field: PropsField::Head, head_pick: None, .. }) {
+            return;
+        }
+        if self.col_cursor == 0 || self.view.columns.is_empty() { return; }
+        let idx    = (self.col_cursor - 1).min(self.view.columns.len() - 1);
+        let cat_id = self.view.columns[idx].cat_id;
+        let flat   = flatten_cats(&self.categories);
+        if flat.is_empty() { return; }
+        // Open on the category the column already points at, not on the top of
+        // the list: the picker is showing a setting, not asking a fresh question.
+        let cur = flat.iter().position(|c| c.id == cat_id).unwrap_or(0);
+        if let ColMode::Props { head_pick, .. } = &mut self.col_mode {
+            *head_pick = Some(HeadPick::at(cur));
+        }
+    }
+
+    pub fn col_props_head_pick_step(&mut self, delta: isize) {
+        let len = flatten_cats(&self.categories).len();
+        if let ColMode::Props { head_pick: Some(p), .. } = &mut self.col_mode {
+            p.step(delta, len);
+        }
+    }
+
+    pub fn col_props_head_pick_confirm(&mut self) {
+        let pick = match &self.col_mode {
+            ColMode::Props { head_pick: Some(p), .. } => *p,
+            _ => return,
+        };
+        let flat = flatten_cats(&self.categories);
+        let chosen = flat.get(pick.cursor).map(|c| (c.id, c.name.clone()));
+        if let ColMode::Props { head_pick, head_picked, head_buf, head_cur, head_scroll, .. } =
+            &mut self.col_mode
+        {
+            *head_pick = None;
+            if let Some((cat_id, name)) = chosen {
+                // The buffer follows the choice, so the box shows what ENTER
+                // will write and F2 can still edit it afterwards.
+                *head_picked = Some(cat_id);
+                *head_cur    = name.chars().count();
+                // Zero, not a hand-rolled offset: `text_field_spans` clamps a
+                // stored scroll so the caret stays visible, so 0 shows the
+                // chosen name from its start and only scrolls if it has to.
+                // The two boxes give their head fields different widths, so
+                // anything computed here would be right in one and wrong in
+                // the other.
+                *head_scroll = 0;
+                *head_buf    = name;
+            }
+        }
+    }
+
+    pub fn col_props_head_pick_cancel(&mut self) {
+        if let ColMode::Props { head_pick, .. } = &mut self.col_mode { *head_pick = None; }
+    }
+
+    pub fn col_props_head_pick_open_p(&self) -> bool {
+        matches!(self.col_mode, ColMode::Props { head_pick: Some(_), .. })
     }
 
     pub fn col_props_cancel(&mut self) {
@@ -6819,6 +6973,8 @@ impl App {
         let name = self.view.sections[sec_idx].name.clone();
         let head_cur = name.chars().count();
         self.sec_mode = SectionMode::Props {
+            head_pick: None,
+            head_picked: None,
             sec_idx,
             head_buf:      name,
             head_cur,
@@ -6866,13 +7022,82 @@ impl App {
 
     pub fn sec_props_confirm(&mut self) {
         self.push_undo();
-        if let SectionMode::Props { sec_idx, ref head_buf, .. } = self.sec_mode {
+        if let SectionMode::Props { sec_idx, ref head_buf, head_picked, .. } = self.sec_mode {
             let trimmed = head_buf.trim().to_string();
-            if !trimmed.is_empty() && sec_idx < self.view.sections.len() {
-                self.view.sections[sec_idx].name = trimmed;
+            if sec_idx < self.view.sections.len() {
+                // Same two verbs as the column's box: F3 re-points the section
+                // at another category, a typed head renames it.
+                if let Some(cat_id) = head_picked {
+                    self.view.sections[sec_idx].cat_id = cat_id;
+                }
+                if !trimmed.is_empty() {
+                    self.view.sections[sec_idx].name = trimmed;
+                }
             }
         }
         self.sec_mode = SectionMode::Normal;
+    }
+
+    // ── Section Properties: the Head field's category picker ──────────────
+    //
+    // The same pair of verbs as the column's, for the same reason: a section
+    // head is a category, so F3 chooses which one and F2 renames the section.
+
+    pub fn sec_props_head_pick_open(&mut self) {
+        let sec_idx = match &self.sec_mode {
+            SectionMode::Props { sec_idx, active_field: SecPropsField::Head, head_pick: None, .. } =>
+                *sec_idx,
+            _ => return,
+        };
+        if sec_idx >= self.view.sections.len() { return; }
+        let cat_id = self.view.sections[sec_idx].cat_id;
+        let flat   = flatten_cats(&self.categories);
+        if flat.is_empty() { return; }
+        let cur = flat.iter().position(|c| c.id == cat_id).unwrap_or(0);
+        if let SectionMode::Props { head_pick, .. } = &mut self.sec_mode {
+            *head_pick = Some(HeadPick::at(cur));
+        }
+    }
+
+    pub fn sec_props_head_pick_step(&mut self, delta: isize) {
+        let len = flatten_cats(&self.categories).len();
+        if let SectionMode::Props { head_pick: Some(p), .. } = &mut self.sec_mode {
+            p.step(delta, len);
+        }
+    }
+
+    pub fn sec_props_head_pick_confirm(&mut self) {
+        let pick = match &self.sec_mode {
+            SectionMode::Props { head_pick: Some(p), .. } => *p,
+            _ => return,
+        };
+        let flat = flatten_cats(&self.categories);
+        let chosen = flat.get(pick.cursor).map(|c| (c.id, c.name.clone()));
+        if let SectionMode::Props { head_pick, head_picked, head_buf, head_cur, head_scroll, .. } =
+            &mut self.sec_mode
+        {
+            *head_pick = None;
+            if let Some((cat_id, name)) = chosen {
+                *head_picked = Some(cat_id);
+                *head_cur    = name.chars().count();
+                // Zero, not a hand-rolled offset: `text_field_spans` clamps a
+                // stored scroll so the caret stays visible, so 0 shows the
+                // chosen name from its start and only scrolls if it has to.
+                // The two boxes give their head fields different widths, so
+                // anything computed here would be right in one and wrong in
+                // the other.
+                *head_scroll = 0;
+                *head_buf    = name;
+            }
+        }
+    }
+
+    pub fn sec_props_head_pick_cancel(&mut self) {
+        if let SectionMode::Props { head_pick, .. } = &mut self.sec_mode { *head_pick = None; }
+    }
+
+    pub fn sec_props_head_pick_open_p(&self) -> bool {
+        matches!(self.sec_mode, SectionMode::Props { head_pick: Some(_), .. })
     }
 
     pub fn sec_props_cancel(&mut self) {
@@ -11211,6 +11436,21 @@ impl App {
     }
 
     pub fn choices_field_available(&self) -> bool {
+        // A Head setting answers to both F2 and F3, so it reaches this
+        // predicate and `edit_field_available` alike: one renames the head,
+        // the other picks which category it is.
+        if matches!(self.col_mode,
+                    ColMode::Props { active_field: PropsField::Head, head_pick: None, .. })
+            && !flatten_cats(&self.categories).is_empty()
+        {
+            return true;
+        }
+        if matches!(self.sec_mode,
+                    SectionMode::Props { active_field: SecPropsField::Head, head_pick: None, .. })
+            && !flatten_cats(&self.categories).is_empty()
+        {
+            return true;
+        }
         match (&self.mode, &self.cat_state.mode) {
             (Mode::ItemProps { .. }, _)   => self.item_props_can_choose(),
             (_, CatMode::Props { .. })    => self.cat_props_can_choose(),

@@ -999,6 +999,97 @@ def main():
     # The column-head picker is the Choices overlay on the Column Add form. It
     # carries the affordances the retired quick-add picker had: search, inline
     # create, rename, properties, delete.
+    # ── Head settings answer to both F2 and F3 ──────────────────────────────
+    # Agenda gives a Head setting two verbs, and they are not alternatives:
+    # F2 (EDIT) renames the head, F3 (CHOICES) picks which category it is.
+    # Only the Column *Add* form had the picker, so the only way to re-point an
+    # existing column was a different menu path that opens a different box of
+    # the same name, and a section could not be re-pointed at all.
+    checks.section("Column and Section Properties -- F2 renames a head, F3 picks it")
+
+    def hp_setup(name):
+        src = path("headpick.bwx")
+        fixtures.sections(src, 2, 2)
+        target = path(name)
+        shutil.copyfile(src, target)
+        return target
+
+    # The cursor opens on an item, so k reaches the section head above it.
+    SEC_PROPS = ["k", F6]
+    ADD_COL   = [alt("l"), "j", ENTER]
+    COL_PROPS = ADD_COL + ["l", F6]
+
+    def hp_cols(keys):
+        target = hp_setup("hpcol.bwx")
+        app.run(target, keys, keep=True)
+        return [(c["name"], c["cat_id"]) for c in read_save(target)["views"][0]["columns"]]
+
+    def hp_secs(keys):
+        target = hp_setup("hpsec.bwx")
+        app.run(target, keys, keep=True)
+        return [(s["name"], s["cat_id"]) for s in read_save(target)["views"][0]["sections"]]
+
+    def hp_screen(keys):
+        target = hp_setup("hpscr.bwx")
+        return screen(app.run(target, keys, keep=True, save=False))
+
+    checks.check("F3 offers the category list over either box",
+                 ("Select category for column head"  in hp_screen(COL_PROPS + [F3]),
+                  "Select category for section head" in hp_screen(SEC_PROPS + [F3])),
+                 (True, True))
+
+    # The list opens on the category the box already points at, not on the top
+    # of it: it is showing a setting, not asking a fresh question.  k walks up
+    # from there, so ENTER lands on a different category than the one in place.
+    checks.check("ENTER in the list re-points the column and the section",
+                 (hp_cols(ADD_COL), hp_cols(COL_PROPS + [F3, "k", ENTER, ENTER]),
+                  hp_secs([])[0],  hp_secs(SEC_PROPS + [F3, "k", ENTER, ENTER])[0]),
+                 ([("Entry", 3)], [("MAIN", 2)],
+                  ("Initial Section", 6), ("Done", 5)))
+
+    # Esc in the list drops the choice; Esc on the box drops it too, because
+    # both boxes are buffered -- the picker writes into the box, not through to
+    # the column, which is what lets Esc mean cancel.
+    checks.check("Esc in the list, and Esc on the box, both leave the head alone",
+                 (hp_cols(COL_PROPS + [F3, "k", ESC, ENTER]),
+                  hp_cols(COL_PROPS + [F3, "k", ENTER, ESC]),
+                  hp_secs(SEC_PROPS + [F3, "k", ESC, ENTER])[0],
+                  hp_secs(SEC_PROPS + [F3, "k", ENTER, ESC])[0]),
+                 ([("Entry", 3)], [("Entry", 3)],
+                  ("Initial Section", 6), ("Initial Section", 6)))
+
+    # The other verb still works, and still means rename rather than re-point:
+    # the category id does not move.  A pick does not rename, either -- the two
+    # verbs stay apart, or a pick would quietly rename a category the user only
+    # meant to point at.
+    checks.check("typing still renames the head, and does not re-point it",
+                 (hp_cols(COL_PROPS + list("ZZ") + [ENTER]),
+                  hp_secs(SEC_PROPS + list("ZZ") + [ENTER])[0]),
+                 ([("EntryZZ", 3)], ("Initial SectionZZ", 6)))
+
+    # The bar names F3 only where it does something.  Width is a typed setting
+    # with no list behind it, and DOWN rather than j to reach it: j on the head
+    # is text, not a walk.
+    def hp_bar(keys):
+        rows = hp_screen(keys).split("\n")
+        for i, row in enumerate(rows):
+            if "F1 " in row and i + 1 < len(rows):
+                return rows[i + 1]
+        return ""
+
+    checks.check("the bar names Choices on a head and not on Width",
+                 ("Choices" in hp_bar(COL_PROPS),
+                  "Choices" in hp_bar(COL_PROPS + [DOWN]),
+                  "Choices" in hp_bar(SEC_PROPS)),
+                 (True, False, True))
+
+    # And the menu entry goes where the key goes, as it does for the two boxes
+    # that already answered for their own F3.
+    checks.check("Edit > Choices opens the same list",
+                 ("Select category for column head"  in hp_screen(COL_PROPS + [alt("e"), "c"]),
+                  "Select category for section head" in hp_screen(SEC_PROPS + [alt("e"), "c"])),
+                 (True, True))
+
     checks.section("Column-head picker (Alt+l quick add)")
 
     def picker(keys, enhanced=False):
@@ -3020,18 +3111,23 @@ def main():
     ADDFORM = [alt("v")] + [DOWN] * 3 + [ENTER, DOWN, ENTER]   # View > Column > Add
     # Both rows lost their Default when F8 stopped being a table entry: the Add
     # form opens on its head, a category name with no default, and so does
-    # Column Properties.  The contrast the check is making is unchanged -- one
-    # names F3 and the other names nothing.
-    checks.check("the three column states no longer share one row",
-                 (cbar(ADDFORM), cbar(ADDCOL + ["l", F6])),
-                 ("| | Choices | | | | | | |", BLANK_ROW))
-    # Non-vacuous: Column Properties really does bind nothing, so the row above
-    # is not merely a thinner guess.  F2, F3 and F6 all leave the box alone.
+    # Column Properties.  The two head rows now match, which is the point --
+    # the bar follows the *setting*, and a head is a head in either box, so it
+    # names Choices in both.  The contrast is with a setting of another kind:
+    # Width, one field down, is typed and has a default instead.
     props = ADDCOL + ["l", F6]
-    checks.check("and Column Properties answers to none of the three",
-                 [("Column Properties" in "".join(panel(props + [k])))
+    checks.check("the bar follows the setting, not the box it is in",
+                 (cbar(ADDFORM), cbar(props), cbar(props + [DOWN])),
+                 ("| | Choices | | | | | | |",
+                  "| | Choices | | | | | | |",
+                  "| | | | | | | Default | |"))
+    # Non-vacuous: of the three keys the old shared table named, F3 is the one
+    # Column Properties answers to, and it answers by opening the category
+    # list.  F2 and F6 still leave the box exactly as it was.
+    checks.check("and F3 is the one of the three it answers to",
+                 [("Select category for column head" in "".join(panel(props + [k])))
                   for k in (F2, F3, F6)],
-                 [True] * 3)
+                 [False, True, False])
 
     # And the picker that form opens is really two pickers, which is where the
     # split first went wrong.  F3 on Head opens the category tree, where F2 and
@@ -3284,10 +3380,13 @@ def main():
 
     # Column Properties: the head is a category name and has no default; width,
     # format and the seven date settings have one apiece.  The head takes j and
-    # k as text, so the fields are walked with the arrow here.
+    # k as text, so the fields are walked with the arrow here.  The head's row
+    # is not blank any more -- it names the Choices that picks the category --
+    # but it still names no Default, which is what this check is about.
     checks.check("Column Properties offers it on every setting but the head",
                  (cbar(CP), cbar(CP + [DOWN]), cbar(CP + [DOWN] * 4)),
-                 (BLANK, "| | | | | | | Default | |", "| | | | | | | Default | |"))
+                 ("| | Choices | | | | | | |",
+                  "| | | | | | | Default | |", "| | | | | | | Default | |"))
     def crow(keys, label):
         for r in panel(keys):
             if label in r: return " ".join(r.split("\u2551")[1].split())

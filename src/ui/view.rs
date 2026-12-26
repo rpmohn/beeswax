@@ -836,7 +836,7 @@ pub fn render(frame: &mut Frame, app: &App) {
 
     // ── Column Properties modal ───────────────────────────────────────────────
     if let ColMode::Props { head_buf, head_cur, head_scroll, width_buf, width_cur, width_scroll,
-                            format, date_fmt, active_field, is_date } = &app.col_mode {
+                            format, date_fmt, active_field, is_date, .. } = &app.col_mode {
         let modal_h = if *is_date { 17u16 } else { 9u16 };
         let modal_rect = centered_rect(66, modal_h, area);
         frame.render_widget(Clear, modal_rect);
@@ -2091,7 +2091,7 @@ pub fn render_ask_save_dialog(frame: &mut Frame, app: &App, area: Rect) {
 
 pub fn render_sec_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
     let (sec_idx, head_buf, head_cur, head_scroll, active_field, sort_state, filter_state, filter_scroll, filter_cursor) = match &app.sec_mode {
-        SectionMode::Props { sec_idx, head_buf, head_cur, head_scroll, active_field, sort_state, filter_state, filter_scroll, filter_cursor } =>
+        SectionMode::Props { sec_idx, head_buf, head_cur, head_scroll, active_field, sort_state, filter_state, filter_scroll, filter_cursor, .. } =>
             (*sec_idx, head_buf.as_str(), *head_cur, *head_scroll, *active_field, sort_state, filter_state, *filter_scroll, *filter_cursor),
         _ => return,
     };
@@ -2744,5 +2744,63 @@ fn render_file_props_password_sub(frame: &mut Frame, app: &App, area: Rect, sub:
     }
     lines.push(err_line());
 
+    frame.render_widget(Paragraph::new(lines).style(app.theme.dialog), inner);
+}
+
+// ── Head-field category picker ───────────────────────────────────────────────
+//
+// F3 on the Head setting of Column Properties or Section Properties.  Drawn
+// from `render.rs` after every box, because it is an overlay on a box that
+// stays open: `view::render` draws the column's box and `render_sec_props_dialog`
+// the section's, so anything drawn earlier would be painted over.
+//
+// Not the `cat_picker` overlay above, which belongs to the Column *Add* form:
+// that one also carries an inline category create row, a delete confirmation
+// and the search header, none of which this list answers to.  The rows are
+// built with the same prefix helper, so the two read as the same list.
+pub fn render_head_pick(frame: &mut Frame, app: &App, area: Rect) {
+    let (cursor, scroll, what) = match (&app.col_mode, &app.sec_mode) {
+        (ColMode::Props { head_pick: Some(p), .. }, _) => (p.cursor, p.scroll, "column"),
+        (_, SectionMode::Props { head_pick: Some(p), .. }) => (p.cursor, p.scroll, "section"),
+        _ => return,
+    };
+
+    let rev  = app.theme.item_selected_field;
+    let dim  = Style::default().add_modifier(Modifier::DIM);
+    let flat = flatten_cats(&app.categories);
+
+    let mut rows: Vec<Line<'static>> = Vec::new();
+    if flat.is_empty() {
+        rows.push(Line::from(Span::styled(" (no categories)", dim)));
+    } else {
+        for (i, cat) in flat.iter().enumerate() {
+            let note_ind = cat_note_indicator(&app.categories, cat.id);
+            rows.push(Line::from(vec![
+                Span::raw(catmgr::picker_prefix(cat.depth, cat.kind, note_ind)),
+                if i == cursor { Span::styled(cat.name.clone(), rev) }
+                else           { Span::raw(cat.name.clone()) },
+            ]));
+        }
+    }
+
+    const MAX_ROWS: usize = 20;
+    let n = rows.len();
+    let h = (n.min(MAX_ROWS) as u16 + 3).min(area.height.saturating_sub(4)).max(5);
+    let rect = centered_rect(44, h, area);
+    frame.render_widget(Clear, rect);
+
+    let block = Block::default().borders(Borders::ALL)
+        .title(" Choices ").style(app.theme.dialog_border);
+    frame.render_widget(block.clone(), rect);
+    let inner = block.inner(rect);
+
+    let list_h = inner.height.saturating_sub(1) as usize;
+    let offset = scroll.min(cursor)
+        .max(cursor.saturating_sub(list_h.saturating_sub(1)))
+        .min(n.saturating_sub(list_h));
+    app.list_view.publish(list_h, offset);
+
+    let mut lines = vec![Line::from(Span::raw(format!(" Select category for {} head", what)))];
+    lines.extend(rows.into_iter().skip(offset).take(list_h));
     frame.render_widget(Paragraph::new(lines).style(app.theme.dialog), inner);
 }

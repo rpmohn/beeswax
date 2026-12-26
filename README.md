@@ -315,7 +315,7 @@ they were — the labels went, not the bindings — and a dialog's bar keeps its
 Edit and Choices, and Props in the two pickers that bind F6 — not in the
 properties dialogs and not in the Assignment Profile, none of whose handlers
 ever bound it: a Props key inside a properties dialog named the box the reader
-already had open. Column Properties binds no F-key but F8, and the Add form and
+already had open. Column Properties binds F8 and, on its head, F3, and the Add form and
 the choices picker have rows of their own now rather than the one the three of
 them shared, which was wrong in two of the three whichever set it named. The choices picker's own row is blank too:
 the only one of the three that reaches it is the Position chooser, a fixed
@@ -389,7 +389,22 @@ cursor sat on. Enter now leaves the box and keeps what was done in it, F2 and
 `i` being the editor's keys; Esc restores the state the box opened on, takes
 the undo steps Del pushed back off the stack so a redo cannot resurrect a
 cancelled removal, and puts the dirty flag back as it found it. With an editor
-open Esc still closes just the editor, so it takes two to leave the box. Its `Help` went with the rest, F1 turning out to be bound in the
+open Esc still closes just the editor, so it takes two to leave the box.
+
+**A head setting answers to both F2 and F3.** Agenda gives a Head two verbs and
+they are not alternatives: `Edit` renames the head, `Choices` picks which
+category it *is*. beeswax had them split across two boxes that share one title
+— `View > Column > Properties` from the menu opens a category picker, F6 on a
+column opens a box that renames instead — and a section could not be re-pointed
+at all. Both Properties boxes now carry both verbs: F3 opens the category list,
+opening on the category the box already points at rather than at the top of the
+list, and F2 or typing still renames. The two stay apart deliberately, since a
+pick that also renamed would quietly rename a category the user only meant to
+point at — so a pick re-points and leaves the name alone, and typing renames
+and leaves the category alone. The picker writes into the box rather than
+through to the model, which is what lets Esc still mean cancel; re-pointing a
+column to or from a Date category takes its date format with it, as adding one
+does. The two same-named Column Properties boxes are still two boxes. Its `Help` went with the rest, F1 turning out to be bound in the
 Date Filter dialog alone, which keeps the label. So did the Assignment
 Profile's `InclCat`, a word that appeared in that one label and nowhere else in
 the program, over an F7 that steps a category search when one is open — and

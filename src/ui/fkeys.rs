@@ -279,8 +279,11 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
         &CHOICES_FKEYS   // F3 = Choices (opens sort dialog)
     } else if matches!(app.sec_mode, SectionMode::Props { active_field: SecPropsField::Filter, .. }) {
         &CHOICES_FKEYS   // F3 = Choices (opens filter picker)
+    } else if matches!(app.sec_mode, SectionMode::Props { head_pick: Some(_), .. })
+           || matches!(app.col_mode, ColMode::Props { head_pick: Some(_), .. }) {
+        &MENU_FKEYS   // the category list is up: ENTER and ESC, nothing named
     } else if matches!(app.sec_mode, SectionMode::Props { .. }) {
-        &MENU_FKEYS   // Head field — no F3
+        &MENU_FKEYS   // Head: F2 and F3 both arrive from the predicates below
     } else if matches!(app.mode, Mode::ItemMove { .. })
            || matches!(app.col_mode, ColMode::Move) {
         &MOVE_FKEYS   // all three Reposition modes blank the bar
@@ -298,7 +301,7 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
     } else if matches!(app.col_mode, ColMode::SetTime { .. }) {
         &SET_TIME_FKEYS
     } else if matches!(app.col_mode, ColMode::Props { .. }) {
-        &MENU_FKEYS   // F8 arrives from default_field_available
+        &MENU_FKEYS   // F8, and F3 on the head, arrive from the predicates
     } else if matches!(app.col_mode, ColMode::Choices { .. }) {
         &COL_CHOICES_FKEYS   // the category kind went to CAT_PICKER_FKEYS above
     } else if matches!(app.col_mode, ColMode::Form {
