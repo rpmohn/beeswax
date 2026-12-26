@@ -377,7 +377,19 @@ the editor, and the three match settings take Space. Two F-key tables and the
 function that chose between them came out when those cells became computed:
 F2, F3 and F8 are now three computed cells in one block, each asked of the same
 state its key is dispatched on. The remaining four dialogs are still dim, and
-the bottom bar is what names their keys. Its `Help` went with the rest, F1 turning out to be bound in the
+the bottom bar is what names their keys.
+
+**Enter accepts a box, Esc cancels it.** Agenda promises both of every box, and
+Item Properties kept neither. Enter was bound to the text editor, so Esc was
+the only way out and the only way out had to accept; and the dialog carries no
+copy of the assignments, so Del removed one from the item there and then, with
+nothing for Esc to put back. The item's text *was* buffered and did cancel,
+leaving one box keeping two different promises depending on which row the
+cursor sat on. Enter now leaves the box and keeps what was done in it, F2 and
+`i` being the editor's keys; Esc restores the state the box opened on, takes
+the undo steps Del pushed back off the stack so a redo cannot resurrect a
+cancelled removal, and puts the dirty flag back as it found it. With an editor
+open Esc still closes just the editor, so it takes two to leave the box. Its `Help` went with the rest, F1 turning out to be bound in the
 Date Filter dialog alone, which keeps the label. So did the Assignment
 Profile's `InclCat`, a word that appeared in that one label and nowhere else in
 the program, over an F7 that steps a category search when one is open — and

@@ -36,6 +36,7 @@ import json
 import os
 import pty
 import re
+import shutil
 import signal
 import struct
 import sys
@@ -88,6 +89,10 @@ F8 = "\x1b[19~"
 F9 = "\x1b[20~"
 CTRL_S = "\x13"
 CTRL_P = "\x10"
+# Undo and redo, as the terminal sends them: the suite needs both to prove a
+# cancelled dialog left no step on either stack.
+CTRL_Z = "\x1a"
+CTRL_Y = "\x19"
 GG = ["g", "g"]
 
 
@@ -2480,6 +2485,73 @@ def main():
                  ("Assignment Profile" in "".join(ip(IPROW + [alt("e"), "c"])),
                   "Assignment Profile" in "".join(ip(IPROW + [F3]))),
                  (True, True))
+
+    # ── Item Properties: ENTER accepts, ESC cancels ─────────────────────────
+    # Agenda's box page promises both of every box: "Press ENTER to leave the
+    # box and accept your changes.  Or, press ESC to leave the box and cancel
+    # your changes."  This box kept neither.  ENTER opened the text editor, so
+    # Esc was the only way out and had to accept; and `Mode::ItemProps` carries
+    # no copy of the assignments, so DEL mutated the items on the spot and Esc
+    # had nothing to put back.  The item text was buffered and did cancel,
+    # which left one box keeping two promises depending on the row.
+    checks.section("Item Properties -- ENTER accepts, ESC cancels")
+
+    def ip_item(keys):
+        """I01's assignments and text after running `keys` and saving."""
+        src = path("ipesc.bwx")
+        fixtures.items(src, 3)
+        target = path("ipescrun.bwx")
+        shutil.copyfile(src, target)
+        app.run(target, keys, keep=True)
+        item = [i for i in read_save(target)["items"]
+                if i["text"].startswith("I01")][0]
+        return (sorted(item["values"].keys()), item["text"])
+
+    ASSIGNED = (["3", "6"], "I01")
+    REMOVED  = (["6"], "I01")
+    # Row 4 is the Entry assignment, the first row DEL acts on.
+    DEL_ROW = IPROW + [DOWN] * 4 + [DEL]
+
+    checks.check("ENTER keeps what DEL did, ESC puts it back",
+                 (ip_item([]), ip_item(DEL_ROW + [ENTER]), ip_item(DEL_ROW + [ESC])),
+                 (ASSIGNED, REMOVED, ASSIGNED))
+    # The undo step DEL pushed goes with it.  Left in place it would be a step
+    # whose before and after are the same state -- and a redo could put the
+    # removal back after the user had cancelled it, which is worse.
+    checks.check("and leaves no undo or redo step behind",
+                 (ip_item(DEL_ROW + [ESC, CTRL_Z]), ip_item(DEL_ROW + [ESC, CTRL_Y])),
+                 (ASSIGNED, ASSIGNED))
+    checks.check("two removals go back together",
+                 ip_item(DEL_ROW + [DEL, ESC]), ASSIGNED)
+
+    # A cancelled box changed nothing, so the file must not look edited --
+    # `apply_snapshot` is undo's restore and marks it dirty, so the flag is put
+    # back by hand.
+    def ip_bar_file(keys):
+        return panel(keys, name="ipdirty.bwx")[-1]
+
+    checks.check("a cancelled box does not leave the file dirty",
+                 ("File: *" in ip_bar_file(DEL_ROW + [ESC]),
+                  "File: *" in ip_bar_file(DEL_ROW + [ENTER])),
+                 (False, True))
+
+    # Esc still has its inner meaning: with an editor open it closes the editor
+    # and leaves the box standing.  Two of them to leave the box.
+    checks.check("Esc with an editor open cancels only the editor",
+                 ("Item Properties" in "".join(ip(IPROW + [F2] + list("ZZ") + [ESC])),
+                  "Item Properties" in "".join(ip(IPROW + [F2] + list("ZZ")
+                                                  + [ESC, ESC]))),
+                 (True, False))
+    # ENTER is no longer the editor's key -- F2 and i are, and the text it
+    # confirms is kept by ENTER and dropped by ESC like everything else here.
+    checks.check("ENTER no longer opens the editor, and F2 still does",
+                 ("Type to edit" in "".join(ip(IPROW + [ENTER])),
+                  "Type to edit" in "".join(ip(IPROW + [F2]))),
+                 (False, True))
+    checks.check("text confirmed into the box still answers to ENTER and ESC",
+                 (ip_item(IPROW + [F2] + list("ZZ") + [ENTER, ENTER])[1],
+                  ip_item(IPROW + [F2] + list("ZZ") + [ENTER, ESC])[1]),
+                 ("I01ZZ", "I01"))
 
     # Each entry has to do what its key does, which is the whole of what earns a
     # key that column.  Undo first, non-vacuously: the item is there without it

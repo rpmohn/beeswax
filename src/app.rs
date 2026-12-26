@@ -706,6 +706,34 @@ struct CatMoveStart {
     dirty:  bool,
 }
 
+/// What Item Properties has to put back when Esc cancels it.
+///
+/// Agenda's dialog-box page promises that "ESC to leave the box and cancel
+/// your changes" holds for every box.  This one could not keep that promise:
+/// `Mode::ItemProps` carries the item index, the cursor and an optional text
+/// buffer, and nothing else, so `item_props_remove` -- DEL on an assignment --
+/// mutated `self.items` on the spot and Esc had nothing to put back.  The item
+/// text was buffered and did cancel, which made one box keep two different
+/// promises depending on which row the cursor was on.
+///
+/// A snapshot is the honest revert, as it is for the two Repositions below,
+/// and for the same reason: an assignment carries a value and a conditional
+/// flag, so putting one back is not the inverse of taking it out.
+struct ItemPropsStart {
+    snap:  Snapshot,
+    /// `dirty` as the dialog found it.  A cancelled dialog changed nothing and
+    /// must not leave the file looking edited, and `apply_snapshot` is undo's
+    /// restore, which marks it dirty.
+    dirty: bool,
+    /// How deep the undo stack was.  Unlike a Reposition, which records its
+    /// walk once at the end, DEL here pushes an undo step per removal; left in
+    /// place they would be steps whose before and after are the same state,
+    /// and a redo could put back a removal the user had just cancelled.
+    undo_depth: usize,
+    /// The save point, which `push_undo_snapshot` may have invalidated.
+    save_depth: Option<usize>,
+}
+
 /// What a Column Reposition has to put back when Esc aborts it.
 ///
 /// Narrower than `CatMoveStart` because `Snapshot` already carries `col_cursor`
@@ -743,6 +771,7 @@ pub struct App {
     /// puts back, and the flag that tells the four restructuring verbs they are
     /// steps of one edit rather than edits of their own.
     cat_move_start:  Option<CatMoveStart>,
+    item_props_start: Option<ItemPropsStart>,
     // ViewMgr
     pub vmgr_state:  ViewMgrState,
     // Column
@@ -2734,6 +2763,7 @@ impl App {
             categories: vec![main_cat],
             cat_state:  CatMgrState { cursor: 0, mode: CatMode::Normal, scroll_offset: std::cell::Cell::new(0), body_height: std::cell::Cell::new(0) },
             cat_move_start: None,
+            item_props_start: None,
             vmgr_state:  ViewMgrState { cursor: 0, mode: ViewMgrMode::Normal },
             col_cursor:  0,
             col_mode:    ColMode::Normal,
@@ -2795,6 +2825,7 @@ impl App {
             categories: data.categories,
             cat_state:  CatMgrState { cursor: 0, mode: CatMode::Normal, scroll_offset: std::cell::Cell::new(0), body_height: std::cell::Cell::new(0) },
             cat_move_start: None,
+            item_props_start: None,
             vmgr_state:  ViewMgrState { cursor: 0, mode: ViewMgrMode::Normal },
             col_cursor:  0,
             col_mode:    ColMode::Normal,
@@ -2931,6 +2962,10 @@ impl App {
             self.cat_state.mode = CatMode::Normal;
         }
         self.col_move_start = None;
+        // Same hazard, same answer: the dialog is already closed by the reset
+        // above, and its restore point describes state this snapshot has just
+        // replaced.
+        self.item_props_start = None;
         if self.file_path.is_some() { self.dirty = true; }
 
         // A window is not a dialog, though, and the screen is left as it was.
@@ -4741,6 +4776,12 @@ impl App {
         if !matches!(self.mode, Mode::Normal) { return; }
         if let CursorPos::Item { section, item } = self.cursor {
             if let Some(gi) = self.global_item_idx(section, item) {
+                self.item_props_start = Some(ItemPropsStart {
+                    snap:       self.snapshot(),
+                    dirty:      self.dirty,
+                    undo_depth: self.undo_stack.len(),
+                    save_depth: self.save_depth,
+                });
                 self.mode = Mode::ItemProps { gi, cursor: 0, edit_buf: None };
             }
         }
@@ -4752,9 +4793,31 @@ impl App {
             Mode::ItemProps { edit_buf, .. } if edit_buf.is_some() => {
                 *edit_buf = None;
             }
-            Mode::ItemProps { .. } => { self.mode = Mode::Normal; }
+            Mode::ItemProps { .. } => {
+                self.mode = Mode::Normal;
+                let Some(start) = self.item_props_start.take() else { return };
+                self.apply_snapshot(start.snap);
+                self.undo_stack.truncate(start.undo_depth);
+                self.redo_stack.clear();
+                self.save_depth = start.save_depth;
+                self.dirty      = start.dirty;
+            }
             _ => {}
         }
+    }
+
+    /// ENTER: leave the box and keep what was done in it.
+    ///
+    /// The box footer has said "Press ENTER when done" all along, and Agenda's
+    /// own rule is that ENTER leaves a box and accepts its changes -- but the
+    /// key was bound to the text editor instead, so Esc was the only way out
+    /// and the only way out had to accept.  That is why Esc could not cancel:
+    /// making it cancel without this would have left no way to keep a removal.
+    /// F2 and `i` still open the editor, which is where that verb belongs.
+    pub fn item_props_accept(&mut self) {
+        if !matches!(self.mode, Mode::ItemProps { .. }) { return; }
+        self.item_props_start = None;
+        self.mode = Mode::Normal;
     }
 
     /// Enter in-place text edit for the Item text field (cursor == 0).
@@ -4947,6 +5010,7 @@ impl App {
                 if let Some((cat_id, _, kind, _)) = list.get(c - 4) {
                     if *kind == CategoryKind::Date {
                         if let Some(col_idx) = self.view.columns.iter().position(|c| c.cat_id == *cat_id) {
+                            self.item_props_start = None;   // handed to the calendar
                             self.mode = Mode::Normal;
                             self.col_cursor = col_idx + 1;
                             self.col_open_calendar();
@@ -4967,6 +5031,7 @@ impl App {
         if cur == 1 {
             self.pending_note = Some(NoteTarget::Item(gi));
         } else {
+            self.item_props_start = None;   // handed to the Assignment Profile
             self.mode = Mode::Normal;
             self.assign_open();
         }

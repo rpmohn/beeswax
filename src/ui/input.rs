@@ -1487,7 +1487,12 @@ fn handle_item_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     }) { return; }
     match code {
         KeyCode::Esc                        => app.item_props_cancel(),
-        KeyCode::Enter | KeyCode::F(2)      => app.item_props_edit(),
+        // ENTER leaves the box and keeps the changes, which is what its footer
+        // has always said and what Agenda's box page gives it.  It used to open
+        // the text editor, leaving Esc as the only way out -- and so unable to
+        // mean cancel.  F2 and `i` below are that editor's keys.
+        KeyCode::Enter                      => app.item_props_accept(),
+        KeyCode::F(2)                       => app.item_props_edit(),
         KeyCode::F(3)                       => app.item_props_choices(),
         KeyCode::Up                         => app.item_props_cursor_up(),
         KeyCode::Down                       => app.item_props_cursor_down(),
