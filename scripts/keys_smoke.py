@@ -3267,6 +3267,49 @@ def main():
                   [catp_menu(CatP + [TAB] * 4 + [alt("e"), ch]) for ch in "ec"]),
                  ([True, True], [False, False], [True, True]))
 
+    # Note file is inert, in both boxes that have one.  Agenda's own Item and
+    # Category Properties carry it as a typed setting -- "the source of this
+    # item's note", read when the note is displayed and written when it is
+    # edited -- so the field is right and its editor comes back with the rest
+    # of the typed settings.  What was wrong was having the editor on the
+    # category's copy alone while the item's identical row had none.
+    #
+    # Inert has to mean untouched, not blanked: a file can already carry one,
+    # this dialog writes the whole category back on ENTER, and a buffer that
+    # quietly emptied would take the value with it.
+    def seeded_note_file(keys):
+        src = path("nfseed.bwx")
+        fixtures.sections(src, 2, 3)
+        data = read_save(src)
+
+        def walk(cats, out):
+            for c in cats:
+                out.append(c)
+                walk(c.get("children", []), out)
+            return out
+
+        for cat in walk(data["categories"], []):
+            cat["note_file"] = "c:\\info\\%s.txt" % cat["name"].split()[0].lower()
+        target = path("nfile.bwx")
+        write_save(target, data)
+        app.run(target, keys, keep=True)
+        got = {c["name"]: c["note_file"] for c in walk(read_save(target)["categories"], [])}
+        return got["Initial Section"]
+
+    KEPT = "c:\\info\\initial.txt"
+    # Tab 4 is the Note file row.  Typing, backspace and delete all used to
+    # reach the buffer behind it; none of them reaches anything now.
+    checks.check("typing on the Note file row changes nothing",
+                 (seeded_note_file([F9, F6, ENTER]),
+                  seeded_note_file([F9, F6] + [TAB] * 4 + list("XYZ") + [ENTER]),
+                  seeded_note_file([F9, F6] + [TAB] * 4 + ["\x7f", DEL] + [ENTER]),
+                  seeded_note_file([F9, F6] + [TAB] * 4 + list("XYZ") + [ESC])),
+                 (KEPT, KEPT, KEPT, KEPT))
+    # And the row still shows what it holds -- inert is not hidden.
+    nf_rows = panel([F9, F6] + [TAB] * 4, name="nfshow.bwx")
+    checks.check("and the row still draws the value it holds",
+                 any("Note file:" in r for r in nf_rows), True)
+
     # A sub-layer of the dialog bars the key as well as the field.  The
     # section-sort picker opens from the SectionSorting field and leaves
     # `active_field` pointing at it, so a predicate that asked the field alone

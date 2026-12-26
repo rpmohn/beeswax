@@ -81,8 +81,9 @@ pub enum CatMode {
         short_name_cur:   usize,
         also_match_buf:   String,
         also_match_cur:   usize,
+        // No cursor beside it: the field holds a value and draws it, but
+        // nothing moves a caret through it while the editor is away.
         note_file_buf:    String,
-        note_file_cur:    usize,
         excl_children:    bool,
         match_cat_name:   bool,
         match_short_name: bool,
@@ -8125,12 +8126,11 @@ impl App {
         let name_cur         = name.chars().count();
         let short_name_cur   = short_name.chars().count();
         let also_match_cur   = also_match.chars().count();
-        let note_file_cur    = note_file.chars().count();
         self.cat_state.mode = CatMode::Props {
             name_buf: name, name_cur,
             short_name_buf: short_name, short_name_cur,
             also_match_buf: also_match, also_match_cur,
-            note_file_buf: note_file, note_file_cur,
+            note_file_buf: note_file,
             excl_children, match_cat_name, match_short_name,
             active_field: CatPropsField::Name,
             parent_name, kind, cat_id,
@@ -8258,15 +8258,17 @@ impl App {
 
     pub fn cat_props_cursor_left(&mut self) {
         let CatMode::Props {
-            active_field, name_cur, short_name_cur, also_match_cur, note_file_cur,
+            active_field, name_cur, short_name_cur, also_match_cur,
             excl_children, match_cat_name, match_short_name, ..
         } = &mut self.cat_state.mode else { return };
         match active_field {
             CatPropsField::Name      => { if *name_cur > 0       { *name_cur -= 1; } }
             CatPropsField::ShortName => { if *short_name_cur > 0 { *short_name_cur -= 1; } }
             CatPropsField::AlsoMatch => { if *also_match_cur > 0 { *also_match_cur -= 1; } }
+            // Both note rows are inert: Note always was, Note file is until the
+            // typed settings get their editor back.  See `cat_props_field`.
             CatPropsField::Note      => {}
-            CatPropsField::NoteFile  => { if *note_file_cur > 0  { *note_file_cur -= 1; } }
+            CatPropsField::NoteFile  => {}
             CatPropsField::ExclChildren   => *excl_children    = !*excl_children,
             CatPropsField::MatchCatName   => *match_cat_name   = !*match_cat_name,
             CatPropsField::MatchShortName => *match_short_name = !*match_short_name,
@@ -8277,7 +8279,7 @@ impl App {
         let CatMode::Props {
             active_field,
             name_buf, name_cur, short_name_buf, short_name_cur,
-            also_match_buf, also_match_cur, note_file_buf, note_file_cur,
+            also_match_buf, also_match_cur,
             excl_children, match_cat_name, match_short_name, ..
         } = &mut self.cat_state.mode else { return };
         match active_field {
@@ -8285,7 +8287,7 @@ impl App {
             CatPropsField::ShortName => { let l = short_name_buf.chars().count(); if *short_name_cur < l { *short_name_cur += 1; } }
             CatPropsField::AlsoMatch => { let l = also_match_buf.chars().count(); if *also_match_cur < l { *also_match_cur += 1; } }
             CatPropsField::Note      => {}
-            CatPropsField::NoteFile  => { let l = note_file_buf.chars().count();  if *note_file_cur < l  { *note_file_cur += 1; } }
+            CatPropsField::NoteFile  => {}
             CatPropsField::ExclChildren   => *excl_children    = !*excl_children,
             CatPropsField::MatchCatName   => *match_cat_name   = !*match_cat_name,
             CatPropsField::MatchShortName => *match_short_name = !*match_short_name,

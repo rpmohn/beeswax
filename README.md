@@ -684,6 +684,16 @@ children** makes this category's children mutually exclusive, so an item can be
 assigned to only one of them at a time. Space steps each, F8 restores the
 default, and Enter writes them back.
 
+**Note file takes no text for now.** Agenda has it in both the Item and the
+Category Properties box as a typed setting — the name of a separate file to
+use as the source of that note, read when the note is displayed and written
+when it is edited — so the field is right and an editor for it will come back
+with the rest of the typed settings. What was wrong was having the editor on
+the category's copy alone, while an item's identical row had none at all. Both
+are inert until they can be the same thing. The row still draws whatever value
+it holds and the dialog still writes that value back untouched, so a note file
+already set in a file survives a trip through the box.
+
 Those three belong to Standard categories alone and are not drawn for any
 other kind: matching item text against a name means nothing where the values
 are dates or numbers, and a Date category's children are its own date values.

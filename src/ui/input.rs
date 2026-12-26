@@ -972,16 +972,30 @@ fn handle_catmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     }
 }
 
-/// None for the boolean and Note fields, which take no text.
+/// None for the boolean fields, for Note, and now for Note file, none of which
+/// take text.
+///
+/// Note file is the one that used to.  Agenda's own box has it as a typed
+/// setting -- "1 to 8 character name of a separate text file to attach as the
+/// source of this category's note", read when the note is displayed and
+/// written when the note is edited -- so the field is right and the editor
+/// will come back with the rest of the typed settings.  What was wrong was
+/// having it here alone: an item's copy of the same setting has no editor at
+/// all, so one half of a pair of identical rows took text and the other did
+/// not.  Both are inert until they can be the same thing.
+///
+/// Inert, not gone.  The row still draws, the cursor still stops on it, and
+/// `cat_props_confirm` still writes the buffer back to the category -- which
+/// is now always the value it loaded, so a note file already set in a file
+/// survives a trip through this dialog untouched.
 fn cat_props_field(app: &mut App) -> Option<TextField<'_>> {
     let CatMode::Props { active_field, name_buf, name_cur, short_name_buf, short_name_cur,
-                         also_match_buf, also_match_cur, note_file_buf, note_file_cur, .. }
+                         also_match_buf, also_match_cur, .. }
         = &mut app.cat_state.mode else { return None };
     Some(match active_field {
         CatPropsField::Name      => TextField::new(name_buf,       name_cur),
         CatPropsField::ShortName => TextField::new(short_name_buf, short_name_cur),
         CatPropsField::AlsoMatch => TextField::new(also_match_buf, also_match_cur),
-        CatPropsField::NoteFile  => TextField::new(note_file_buf,  note_file_cur),
         _ => return None,
     })
 }
