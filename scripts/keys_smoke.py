@@ -1062,10 +1062,17 @@ def main():
     # the category id does not move.  A pick does not rename, either -- the two
     # verbs stay apart, or a pick would quietly rename a category the user only
     # meant to point at.
+    # F2 first, and two ENTERs: one completes the setting, the next leaves the
+    # box.  A typed setting is opened before it takes text, so bare letters no
+    # longer reach the head at all -- which is the point of the gate.
     checks.check("typing still renames the head, and does not re-point it",
+                 (hp_cols(COL_PROPS + [F2] + list("ZZ") + [ENTER, ENTER]),
+                  hp_secs(SEC_PROPS + [F2] + list("ZZ") + [ENTER, ENTER])[0]),
+                 ([("EntryZZ", 3)], ("Initial SectionZZ", 6)))
+    checks.check("and bare letters do not reach a closed head",
                  (hp_cols(COL_PROPS + list("ZZ") + [ENTER]),
                   hp_secs(SEC_PROPS + list("ZZ") + [ENTER])[0]),
-                 ([("EntryZZ", 3)], ("Initial SectionZZ", 6)))
+                 ([("Entry", 3)], ("Initial Section", 6)))
 
     # The bar names F3 only where it does something.  Width is a typed setting
     # with no list behind it, and DOWN rather than j to reach it: j on the head
@@ -1459,10 +1466,15 @@ def main():
                  sections(["j", "k", "\x0a"]),
                  ["Section2", "Initial Section", "Section3"])
 
-    # The safety property.  Category Properties opens with the Name field live,
-    # so j and k there are letters, not navigation.
-    checks.check("j/k type into a live text field",
-                 cats([F9] + GG + ["j", F6] + list("jk") + [ENTER])[1], "  Entryjk")
+    # This used to be the safety property: Category Properties opened with the
+    # Name field live, so j and k there were letters and could not navigate.
+    # A typed setting now waits for F2, so the exception is gone -- j and k
+    # mean the same thing in this box as in every other.
+    checks.check("j/k do not type into a closed setting",
+                 cats([F9] + GG + ["j", F6] + list("jk") + [ENTER])[1], "  Entry")
+    checks.check("and do type once F2 has opened it",
+                 cats([F9] + GG + ["j", F6, F2] + list("jk") + [ENTER, ENTER])[1],
+                 "  Entryjk")
 
     # Width takes digits only, so a letter is not text there either and j has
     # to navigate out of it.  The quick add picks a Date category, so the field
@@ -2585,6 +2597,143 @@ def main():
     # no copy of the assignments, so DEL mutated the items on the spot and Esc
     # had nothing to put back.  The item text was buffered and did cancel,
     # which left one box keeping two promises depending on the row.
+    # ── A typed setting waits to be asked ───────────────────────────────────
+    # Agenda does not let a typed setting take text the moment the cursor
+    # reaches it: EDIT opens it first.  beeswax gated three boxes that way
+    # already -- Item Properties through `edit_buf`, View Properties through
+    # `name_editing`, File Properties through `desc_editing` -- and left the
+    # rest live on arrival, which also meant j and k typed letters wherever a
+    # text field held the cursor, the one place vi navigation did not reach.
+    checks.section("Typed settings -- F2 opens, ENTER completes, Esc puts back")
+
+    def ts_seed(name):
+        src = path("typed.bwx")
+        fixtures.sections(src, 2, 2)
+        target = path(name)
+        shutil.copyfile(src, target)
+        return target
+
+    TS_SEC  = ["k", F6]                              # cursor starts on an item
+    TS_COL  = [alt("l"), "j", ENTER, "l", F6]
+    TS_CAT  = [F9, F6]
+
+    def ts_secs(keys):
+        target = ts_seed("tssec.bwx")
+        app.run(target, keys, keep=True)
+        return read_save(target)["views"][0]["sections"][0]["name"]
+
+    def ts_cols(keys):
+        target = ts_seed("tscol.bwx")
+        app.run(target, keys, keep=True)
+        c = read_save(target)["views"][0]["columns"][0]
+        return (c["name"], c["width"])
+
+    def ts_cats(keys):
+        target = ts_seed("tscat.bwx")
+        app.run(target, keys, keep=True)
+        return [c.strip() for c in flat_categories(read_save(target)["categories"])][-1]
+
+    # Bare letters reach nothing; F2 opens the setting and then they do.
+    checks.check("bare letters do not reach a closed setting",
+                 (ts_secs(TS_SEC + list("ZZ") + [ENTER]),
+                  ts_cols(TS_COL + list("ZZ") + [ENTER])[0],
+                  ts_cats(TS_CAT + list("ZZ") + [ENTER])),
+                 ("Initial Section", "Entry", "Initial Section"))
+    checks.check("F2 opens it, and two ENTERs write it",
+                 (ts_secs(TS_SEC + [F2] + list("ZZ") + [ENTER, ENTER]),
+                  ts_cols(TS_COL + [F2] + list("ZZ") + [ENTER, ENTER])[0],
+                  ts_cats(TS_CAT + [F2] + list("ZZ") + [ENTER, ENTER])),
+                 ("Initial SectionZZ", "EntryZZ", "Initial SectionZZ"))
+    # `i` is the other way in, as it is in View and File Properties.
+    checks.check("and `i` opens it too",
+                 ts_secs(TS_SEC + ["i"] + list("ZZ") + [ENTER, ENTER]),
+                 "Initial SectionZZ")
+
+    # Esc has two meanings, as it does in Item Properties: with the text open it
+    # puts the setting back and the box stays; closed, it cancels the box.
+    checks.check("Esc puts the setting back and leaves the box standing",
+                 (ts_secs(TS_SEC + [F2] + list("ZZ") + [ESC, ENTER]),
+                  "Section Properties" in "".join(
+                      panel(TS_SEC + [F2] + list("ZZ") + [ESC], name="tsbox.bwx"))),
+                 ("Initial Section", True))
+
+    # The caret opens at the end of the value, so typing extends the setting
+    # rather than replacing it -- a width of 12 and a typed 9 make 129.
+    checks.check("the caret opens at the end of the value",
+                 ts_cols(TS_COL + [DOWN, F2, "9", ENTER, ENTER])[1], 129)
+
+    # And the width's old exception is gone: a letter was never text there, so
+    # the handler had to let j and k past the editor.  Nothing is text now
+    # until asked, so there is no exception left to make.
+    def ts_bar(keys):
+        rows = panel(keys, name="tsnav.bwx")
+        for i, row in enumerate(rows):
+            if "F1 " in row and i + 1 < len(rows):
+                return " ".join(rows[i + 1].split())
+        return ""
+
+    # Column Properties walks Head -> Width -> Format, and the bar follows:
+    # Choices belongs to the head, Default to the two below it.  Tab does the
+    # same walk, which that box did not bind at all before.
+    checks.check("j and Tab both walk the settings",
+                 (ts_bar(TS_COL), ts_bar(TS_COL + ["j"]), ts_bar(TS_COL + [TAB])),
+                 ("| Edit | Choices | | | | | | |",
+                  "| Edit | | | | | | Default | |",
+                  "| Edit | | | | | | Default | |"))
+    # ── DEL clears a setting without opening it ─────────────────────────────
+    # Agenda's own key for it: "Highlight category in Filter, Condition, or
+    # Action setting.  Press DEL."  Note the scope -- the settings that can be
+    # absent, not names.  A name's confirm skips an empty value, so blanking
+    # one would show a cleared setting that quietly came back on ENTER, which
+    # is why DEL is bound on the settings that mean something empty and left
+    # off the three required names.
+    #
+    # No undo step either: the rule agreed for DEL is that it pushes one where
+    # a setting writes through to the model and not where it is a dialog
+    # buffer, and all of these are buffers.  Esc is the way back.
+    def ts_cat_fields(keys):
+        target = ts_seed("tsdel.bwx")
+        app.run(target, keys, keep=True)
+        def walk(cs):
+            for c in cs:
+                yield c
+                yield from walk(c.get("children", []))
+        last = list(walk(read_save(target)["categories"]))[-1]
+        return (last.get("name"), last.get("short_name"))
+
+    # Round trip: type a short name, save it, then clear it with DEL.
+    checks.check("DEL clears a setting that is allowed to be empty",
+                 (ts_cat_fields(TS_CAT + [TAB, F2] + list("SN") + [ENTER, ENTER]),
+                  ts_cat_fields(TS_CAT + [TAB, F2] + list("SN") + [ENTER, DEL, ENTER])),
+                 (("Initial Section", "SN"), ("Initial Section", "")))
+    # A width cleared reads as the default, `col_props_confirm` parsing an
+    # empty buffer with unwrap_or(12).
+    checks.check("and a cleared width falls back to the default",
+                 (ts_cols(TS_COL + [DOWN, F2, "9", "9", ENTER, ENTER])[1],
+                  ts_cols(TS_COL + [DOWN, F2, "9", "9", ENTER, DEL, ENTER])[1]),
+                 (1299, 12))
+    # The three required names keep their value: DEL is not bound on them.
+    checks.check("DEL leaves a required name alone",
+                 (ts_cols(TS_COL + [DEL, ENTER])[0],
+                  ts_secs(TS_SEC + [DEL, ENTER]),
+                  ts_cat_fields(TS_CAT + [DEL, ENTER])[0]),
+                 ("Entry", "Initial Section", "Initial Section"))
+    # Esc is what puts a cleared setting back, there being no undo step.  The
+    # seed width is itself 12, so clearing it has to be measured against a width
+    # that is not the default: write 1299 first, close the box, then reopen it
+    # and clear.  ENTER keeps the clear, Esc discards it.
+    WIDE = TS_COL + [DOWN, F2, "9", "9", ENTER, ENTER, F6, DOWN]
+    checks.check("Esc puts a cleared setting back, ENTER keeps it",
+                 (ts_cols(WIDE + [DEL, ESC])[1], ts_cols(WIDE + [DEL, ENTER])[1]),
+                 (1299, 12))
+
+    # Section Properties had no backward step: Tab/Down and BackTab/Up all
+    # called the one forward function, so Up moved down.
+    checks.check("and Up in Section Properties really goes up",
+                 ("Sort" in "".join(panel(TS_SEC + ["j", UP, " "], name="tsback.bwx")),
+                  "Sort" in "".join(panel(TS_SEC + ["j", " "], name="tsback.bwx"))),
+                 (False, True))
+
     checks.section("Item Properties -- ENTER accepts, ESC cancels")
 
     def ip_item(keys):
@@ -3116,11 +3265,14 @@ def main():
     # names Choices in both.  The contrast is with a setting of another kind:
     # Width, one field down, is typed and has a default instead.
     props = ADDCOL + ["l", F6]
+    # Both heads now name Edit as well, the key that opens a typed setting for
+    # text.  The Add form's head is a picker with no typing behind it, so it
+    # names Choices alone -- which is the contrast that still holds.
     checks.check("the bar follows the setting, not the box it is in",
                  (cbar(ADDFORM), cbar(props), cbar(props + [DOWN])),
                  ("| | Choices | | | | | | |",
-                  "| | Choices | | | | | | |",
-                  "| | | | | | | Default | |"))
+                  "| Edit | Choices | | | | | | |",
+                  "| Edit | | | | | | Default | |"))
     # Non-vacuous: of the three keys the old shared table named, F3 is the one
     # Column Properties answers to, and it answers by opening the category
     # list.  F2 and F6 still leave the box exactly as it was.
@@ -3385,8 +3537,8 @@ def main():
     # but it still names no Default, which is what this check is about.
     checks.check("Column Properties offers it on every setting but the head",
                  (cbar(CP), cbar(CP + [DOWN]), cbar(CP + [DOWN] * 4)),
-                 ("| | Choices | | | | | | |",
-                  "| | | | | | | Default | |", "| | | | | | | Default | |"))
+                 ("| Edit | Choices | | | | | | |",
+                  "| Edit | | | | | | Default | |", "| | | | | | | Default | |"))
     def crow(keys, label):
         for r in panel(keys):
             if label in r: return " ".join(r.split("\u2551")[1].split())
@@ -3394,8 +3546,8 @@ def main():
     # Non-vacuous on two settings of different kinds: a number typed into a
     # text buffer and a fixed option stepped with Space.
     checks.check("and restores a width and a clock alike",
-                 (crow(CP + [DOWN, "3", "0"], "Width:"),
-                  crow(CP + [DOWN, "3", "0", F8], "Width:"),
+                 (crow(CP + [DOWN, F2, "3", "0"], "Width:"),
+                  crow(CP + [DOWN, F2, "3", "0", F8], "Width:"),
                   "24 hr" in "".join(panel(CP + [DOWN] * 4 + [" "])),
                   "24 hr" in "".join(panel(CP + [DOWN] * 4 + [" ", F8]))),
                  ("Width: 1230", "Width: 12", True, False))
@@ -3411,9 +3563,15 @@ def main():
     # Category Properties named Edit and Choices on all eight of its fields and
     # binds them on one: cat_props_open_editor is a single `if` on the Note
     # field.  Default lands on the three match settings.
-    checks.check("Category Properties names its two keys on the Note field",
+    #
+    # Choices is still the Note field's alone -- nothing else there has a list.
+    # Edit is now named on the typed settings too, where it opens the text; the
+    # Name field is the first of them, and Note file, which takes no text at
+    # all, still names neither.
+    EDIT_ONLY = "| Edit | | | | | | | |"
+    checks.check("Choices stays on the Note field, Edit reaches the typed ones",
                  (cbar(CatP), cbar(CatP + [TAB] * 3), cbar(CatP + [TAB] * 4)),
-                 (BLANK, EDITED, BLANK))
+                 (EDIT_ONLY, EDITED, BLANK))
     checks.check("and offers Default on the three match settings",
                  (cbar(CatP + [TAB] * 5), cbar(CatP + [TAB] * 6),
                   cbar(CatP + [TAB] * 7)),
@@ -3436,7 +3594,9 @@ def main():
                  ([catp_menu(CatP + [alt("e"), ch]) for ch in "ec"],
                   [catp_menu(CatP + [TAB] * 3 + [alt("e"), ch]) for ch in "ec"],
                   [catp_menu(CatP + [TAB] * 4 + [alt("e"), ch]) for ch in "ec"]),
-                 ([True, True], [False, False], [True, True]))
+                 # True means the panel stayed open, so the entry was dim.  On
+                 # the Name field Edit now answers and Choices still does not.
+                 ([False, True], [False, False], [True, True]))
 
     # Note file is inert, in both boxes that have one.  Agenda's own Item and
     # Category Properties carry it as a typed setting -- "the source of this
@@ -3538,7 +3698,9 @@ def main():
     checks.check("the tab order skips them, forward and back",
                  (cbar(DATEP + [TAB] * 3), cbar(DATEP + [TAB] * 5),
                   cbar(DATEP + [UP, UP])),
-                 (EDITED, BLANK, EDITED))
+                 # Five fields, so TAB*5 wraps round to Name -- a typed setting,
+                 # which names the Edit that opens it.
+                 (EDITED, "| Edit | | | | | | | |", EDITED))
     # And F8 is never named on a field the dialog does not draw.
     checks.check("nor is Default offered anywhere in that box",
                  ["Default" in cbar(DATEP + [TAB] * k) for k in range(0, 5)],
@@ -3788,7 +3950,9 @@ def main():
     target = path("named.bwx")
     fixtures.sections(target, 1, 1)
     # What -> Include -> Print to -> Line width -> File.
-    app.run(target, PRINT_MENU + [TAB] * 4 + list("out.txt") + [ENTER],
+    # F2 opens the File setting before it takes text, as everywhere else; the
+    # first ENTER completes the name and the second leaves the box.
+    app.run(target, PRINT_MENU + [TAB] * 4 + [F2] + list("out.txt") + [ENTER, ENTER],
             keep=True, save=False)
     checks.check("a typed File name is used, beside the .bwx",
                  os.path.exists(path("out.txt")), True)

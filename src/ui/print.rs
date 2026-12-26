@@ -15,7 +15,7 @@ use super::view::cell_edit_spans;
 pub fn render_overlay(frame: &mut Frame, app: &App, area: Rect) {
     match &app.print_mode {
         PrintMode::Normal => {}
-        PrintMode::Final { field, what, include, dest, width, width_buf, file_buf, file_cur } =>
+        PrintMode::Final { field, what, include, dest, width, width_buf, file_buf, file_cur, .. } =>
             render_final(frame, app, area, *field, *what, *include, *dest,
                          *width, width_buf.as_deref(), file_buf, *file_cur),
         PrintMode::Done { message } => render_done(frame, app, area, message),

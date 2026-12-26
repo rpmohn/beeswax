@@ -169,7 +169,8 @@ fn edit_text_field(app: &mut App, code: KeyCode, modifiers: KeyModifiers,
 /// The Print box's File field, when that is the field it is on.
 fn print_file_field(app: &mut App) -> Option<TextField<'_>> {
     match &mut app.print_mode {
-        PrintMode::Final { field: PrintField::File, file_buf, file_cur, .. } =>
+        PrintMode::Final { field: PrintField::File, file_buf, file_cur,
+                           file_editing: true, .. } =>
             Some(TextField::new(file_buf, file_cur)),
         _ => None,
     }
@@ -185,11 +186,13 @@ fn handle_print(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     // The File field takes text, so the shared editor sees the key first and
     // the verbs below are what it leaves: a space belongs in a filename, and
     // Left and Right move along it rather than changing a setting.
-    if matches!(&app.print_mode, PrintMode::Final { field: PrintField::File, .. }) {
+    if matches!(&app.print_mode, PrintMode::Final { field: PrintField::File, .. })
+        && app.print_editing()
+    {
         match edit_text_field(app, code, modifiers, print_file_field) {
             LineEditResult::Handled   => return,
-            LineEditResult::Confirm   => { app.print_confirm(); return; }
-            LineEditResult::Cancel    => { app.print_cancel();  return; }
+            LineEditResult::Confirm   => { app.print_end_edit();    return; }
+            LineEditResult::Cancel    => { app.print_cancel_edit(); return; }
             LineEditResult::Unhandled => {}
         }
     }
@@ -200,6 +203,12 @@ fn handle_print(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         // whatever the field it lands on has to offer, so the box needs no
         // separate instructions for its one number.
         KeyCode::Char(' ') | KeyCode::Right => app.print_step_field(true),
+        // F2 (EDIT) or `i` opens the file name; j / k walk the settings, which
+        // they could not do while the name took every letter as text.
+        KeyCode::F(2) | KeyCode::Char('i') => app.print_begin_edit(),
+        KeyCode::Delete => app.print_clear_field(),
+        KeyCode::Char('j') => app.print_field_next(),
+        KeyCode::Char('k') => app.print_field_prev(),
         KeyCode::Char('+') | KeyCode::Char('=') => app.print_step_field(true),
         KeyCode::Char('-') | KeyCode::Char('_') | KeyCode::Left => app.print_step_field(false),
         KeyCode::Char(c) if c.is_ascii_digit() => app.print_width_type(c),
@@ -990,7 +999,7 @@ fn handle_catmgr_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 /// survives a trip through this dialog untouched.
 fn cat_props_field(app: &mut App) -> Option<TextField<'_>> {
     let CatMode::Props { active_field, name_buf, name_cur, short_name_buf, short_name_cur,
-                         also_match_buf, also_match_cur, .. }
+                         also_match_buf, also_match_cur, editing: true, .. }
         = &mut app.cat_state.mode else { return None };
     Some(match active_field {
         CatPropsField::Name      => TextField::new(name_buf,       name_cur),
@@ -1002,8 +1011,10 @@ fn cat_props_field(app: &mut App) -> Option<TextField<'_>> {
 
 fn handle_catmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     match edit_text_field(app, code, modifiers, cat_props_field) {
-        LineEditResult::Confirm   => { app.cat_props_confirm(); return; }
-        LineEditResult::Cancel    => { app.cat_props_cancel();  return; }
+        // While the text is open ENTER completes the setting and Esc puts it
+        // back, both leaving the box; a second press reaches the box itself.
+        LineEditResult::Confirm   => { app.cat_props_end_edit();    return; }
+        LineEditResult::Cancel    => { app.cat_props_cancel_edit(); return; }
         LineEditResult::Handled   => return,
         LineEditResult::Unhandled => {}
     }
@@ -1011,6 +1022,12 @@ fn handle_catmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     match code {
         KeyCode::Enter     => app.cat_props_confirm(),
         KeyCode::Esc       => app.cat_props_cancel(),
+        // F2 means "open what the cursor is on": the note's external editor on
+        // the Note row, and the text of a typed setting on the other three.
+        // F3 stays the note's alone -- the typed settings have no list.
+        KeyCode::F(2) | KeyCode::Char('i') if app.cat_props_typed_field() =>
+            app.cat_props_begin_edit(),
+        KeyCode::Delete if app.cat_props_typed_field() => app.cat_props_clear_field(),
         KeyCode::F(2) | KeyCode::F(3) => app.cat_props_open_editor(),
         KeyCode::F(8) => { app.cat_props_default_field(); }
         // Space cycles a fixed-option field, which here is one of the three
@@ -1081,19 +1098,18 @@ fn handle_catmgr_move(app: &mut App, key: BareKey) {
 
 fn col_form_width_field(app: &mut App) -> Option<TextField<'_>> {
     match &mut app.col_mode {
-        ColMode::Form { width_buf, width_cur, .. } => Some(TextField::new(width_buf, width_cur)),
+        ColMode::Form { width_buf, width_cur, editing: true, .. } =>
+            Some(TextField::new(width_buf, width_cur)),
         _ => None,
     }
 }
 
 fn handle_col_form(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
-    let width_active = matches!(&app.col_mode, ColMode::Form { active_field: ColFormField::Width, .. });
-    // A letter is not text in a digits-only field, so j / k skip the width
-    // editor and reach the field navigation at the end, as on every other field.
-    let vi_nav = matches!(code, KeyCode::Char('j') | KeyCode::Char('k'))
-        && !modifiers.contains(KeyModifiers::CONTROL)
-        && !modifiers.contains(KeyModifiers::ALT);
-    if width_active && !vi_nav {
+    // The width takes digits only once F2 or `i` has opened it, so the j / k
+    // exception this handler used to need is gone: nothing is text until asked.
+    let width_active = app.col_form_editing()
+        && matches!(&app.col_mode, ColMode::Form { active_field: ColFormField::Width, .. });
+    if width_active {
         // Width field only accepts ASCII digits; other printable keys are no-ops.
         if matches!(code, KeyCode::Char(ch) if !ch.is_ascii_digit())
             && !modifiers.contains(KeyModifiers::CONTROL)
@@ -1102,8 +1118,10 @@ fn handle_col_form(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             return;
         }
         match edit_text_field(app, code, modifiers, col_form_width_field) {
-            LineEditResult::Confirm   => { app.col_form_confirm(); return; }
-            LineEditResult::Cancel    => { app.col_form_cancel();  return; }
+            // The open text answers for ENTER and Esc; a second press reaches
+            // the form.  See `handle_col_props`.
+            LineEditResult::Confirm   => { app.col_form_end_edit();    return; }
+            LineEditResult::Cancel    => { app.col_form_cancel_edit(); return; }
             LineEditResult::Handled   => return,
             LineEditResult::Unhandled => {}
         }
@@ -1112,8 +1130,12 @@ fn handle_col_form(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     match code {
         KeyCode::Enter => app.col_form_confirm(),
         KeyCode::Esc   => app.col_form_cancel(),
-        KeyCode::Up   | KeyCode::Char('k') => app.col_form_field_prev(),
-        KeyCode::Down | KeyCode::Char('j') => app.col_form_field_next(),
+        // Tab walks the settings, as it does in every other box.
+        KeyCode::Tab     | KeyCode::Down | KeyCode::Char('j') => app.col_form_field_next(),
+        KeyCode::BackTab | KeyCode::Up   | KeyCode::Char('k') => app.col_form_field_prev(),
+        // F2 (EDIT) or `i` opens the width; the other two settings are lists.
+        KeyCode::F(2) | KeyCode::Char('i') => app.col_form_begin_edit(),
+        KeyCode::Delete => app.col_form_clear_field(),
         KeyCode::F(3) if matches!(&app.col_mode,
             ColMode::Form { active_field: ColFormField::Head, .. } |
             ColMode::Form { active_field: ColFormField::Position, .. }) => app.col_open_choices(),
@@ -1214,7 +1236,8 @@ fn handle_col_choices(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 
 /// None for every field but Head and Width, which are the two that take text.
 fn col_props_field(app: &mut App) -> Option<TextField<'_>> {
-    let ColMode::Props { active_field, head_buf, head_cur, width_buf, width_cur, .. }
+    let ColMode::Props { active_field, head_buf, head_cur, width_buf, width_cur,
+                         editing: true, .. }
         = &mut app.col_mode else { return None };
     Some(match active_field {
         PropsField::Head  => TextField::new(head_buf,  head_cur),
@@ -1271,11 +1294,11 @@ fn handle_col_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     // A letter is not text in the digits-only Width field, so j / k leave the
     // editor alone and reach the field navigation at the end.  h / l stay out
     // of this: on Width they would move the text cursor, not a field.
-    let on_text = match active {
-        PropsField::Head  => true,
-        PropsField::Width => !(bare && matches!(code, KeyCode::Char('j') | KeyCode::Char('k'))),
-        _ => false,
-    };
+    // The typed settings take text only once F2 or `i` has opened them, so
+    // there is no longer a field where j and k mean letters rather than a walk
+    // -- the Width exception that used to be needed here went with it.
+    let on_text = app.col_props_editing()
+        && matches!(active, PropsField::Head | PropsField::Width);
     if on_text {
         // Width field only accepts ASCII digits; non-digit printable keys are no-ops.
         if active == PropsField::Width
@@ -1284,8 +1307,11 @@ fn handle_col_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             return;
         }
         match edit_text_field(app, code, modifiers, col_props_field) {
-            LineEditResult::Confirm   => { app.col_props_confirm(); return; }
-            LineEditResult::Cancel    => { app.col_props_cancel();  return; }
+            // ENTER and Esc belong to the text while the text is open: one
+            // completes the setting, the other puts it back, and the box stays
+            // either way.  It takes a second press to reach the box itself.
+            LineEditResult::Confirm   => { app.col_props_end_edit();    return; }
+            LineEditResult::Cancel    => { app.col_props_cancel_edit(); return; }
             LineEditResult::Handled   => return,
             LineEditResult::Unhandled => {}
         }
@@ -1296,11 +1322,17 @@ fn handle_col_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Enter => app.col_props_confirm(),
         KeyCode::Esc   => app.col_props_cancel(),
         // F3 (CHOICES) on the head: pick which category heads this column.
-        // F2 above still edits its name -- Agenda gives a Head setting both
-        // verbs, and they do different things.
+        // F2 still edits its name -- Agenda gives a Head setting both verbs,
+        // and they do different things.
         KeyCode::F(3)  => app.col_props_head_pick_open(),
-        KeyCode::Up    | KeyCode::Char('k') => app.col_props_field_prev(),
-        KeyCode::Down  | KeyCode::Char('j') => app.col_props_field_next(),
+        // F2 (EDIT) or `i`: open the typed setting under the cursor.
+        KeyCode::F(2) | KeyCode::Char('i') => app.col_props_begin_edit(),
+        // DEL empties it without opening it, which is Agenda's own key for
+        // clearing a setting.  Inside the open text it is the line editor's
+        // forward-delete, handled above.
+        KeyCode::Delete => app.col_props_clear_field(),
+        KeyCode::BackTab | KeyCode::Up   | KeyCode::Char('k') => app.col_props_field_prev(),
+        KeyCode::Tab     | KeyCode::Down | KeyCode::Char('j') => app.col_props_field_next(),
         KeyCode::Left  | KeyCode::Char('h') => app.col_props_left(),
         // Space steps forward, the same as Right.  It can only land on a
         // fixed-option field: Head consumes it as text and Width, digits
@@ -1696,8 +1728,8 @@ fn handle_sec_form(app: &mut App, key: BareKey) {
     match code {
         KeyCode::Enter => app.sec_form_confirm(),
         KeyCode::Esc   => app.sec_form_cancel(),
-        KeyCode::Up    | KeyCode::Char('k') => app.sec_form_field_prev(),
-        KeyCode::Down  | KeyCode::Char('j') => app.sec_form_field_next(),
+        KeyCode::BackTab | KeyCode::Up   | KeyCode::Char('k') => app.sec_form_field_prev(),
+        KeyCode::Tab     | KeyCode::Down | KeyCode::Char('j') => app.sec_form_field_next(),
         KeyCode::Left  | KeyCode::Char('h') => app.sec_form_left(),
         KeyCode::Right | KeyCode::Char('l') => app.sec_form_right(),
         KeyCode::F(3)  => app.sec_open_choices(),
@@ -2127,7 +2159,7 @@ fn handle_vmgr_filter_picker(app: &mut App, code: KeyCode, modifiers: KeyModifie
 /// fixed options rather than taking text.
 fn vmgr_filter_date_field(app: &mut App) -> Option<TextField<'_>> {
     let ViewMgrMode::Props { filter_state: FilterState::DateFilter {
-        start_buf, start_cur, end_buf, end_cur, active_field, ..
+        start_buf, start_cur, end_buf, end_cur, active_field, editing: true, ..
     }, .. } = &mut app.vmgr_state.mode else { return None };
     match active_field {
         DateFilterField::Start => Some(TextField::new(start_buf, start_cur)),
@@ -2161,10 +2193,13 @@ fn handle_vmgr_date_filter(app: &mut App, code: KeyCode, modifiers: KeyModifiers
         ViewMgrMode::Props { filter_state: FilterState::DateFilter { active_field, .. }, .. } => *active_field,
         _ => return,
     };
-    if matches!(active, DateFilterField::Start | DateFilterField::End) {
+    // Start and End are typed *and* listed: F2 opens the text, F3 the calendar.
+    if matches!(active, DateFilterField::Start | DateFilterField::End)
+        && app.vmgr_filter_date_editing()
+    {
         match edit_text_field(app, code, modifiers, vmgr_filter_date_field) {
-            LineEditResult::Confirm   => { app.vmgr_filter_date_confirm(); return; }
-            LineEditResult::Cancel    => { app.vmgr_filter_date_cancel();  return; }
+            LineEditResult::Confirm   => { app.vmgr_filter_date_end_edit();    return; }
+            LineEditResult::Cancel    => { app.vmgr_filter_date_cancel_edit(); return; }
             LineEditResult::Handled   => return,
             LineEditResult::Unhandled => {}
         }
@@ -2175,6 +2210,10 @@ fn handle_vmgr_date_filter(app: &mut App, code: KeyCode, modifiers: KeyModifiers
         KeyCode::Tab | KeyCode::Down | KeyCode::Char('j')   => app.vmgr_filter_date_tab(),
         KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => app.vmgr_filter_date_tab_back(),
         KeyCode::Char(' ')          => app.vmgr_filter_date_toggle(),
+        // F2 opens the date for text, F3 opens the calendar: a date setting is
+        // typed and listed both, so the two verbs sit side by side.
+        KeyCode::F(2) | KeyCode::Char('i') => app.vmgr_filter_date_begin_edit(),
+        KeyCode::Delete             => app.vmgr_filter_date_clear_field(),
         KeyCode::F(3)               => app.vmgr_filter_date_cal_open(),
         KeyCode::F(1)               => app.vmgr_filter_date_help_open(),
         _ => {}
@@ -2264,7 +2303,8 @@ fn handle_sec_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 
 fn sec_props_head_field(app: &mut App) -> Option<TextField<'_>> {
     match &mut app.sec_mode {
-        SectionMode::Props { head_buf, head_cur, active_field: SecPropsField::Head, .. } =>
+        SectionMode::Props { head_buf, head_cur, active_field: SecPropsField::Head,
+                             editing: true, .. } =>
             Some(TextField::new(head_buf, head_cur)),
         _ => None,
     }
@@ -2294,10 +2334,11 @@ fn handle_sec_props_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers
         app.sec_mode,
         SectionMode::Props { active_field: SecPropsField::Filter, .. }
     );
-    if is_head {
+    if is_head && app.sec_props_editing() {
         match edit_text_field(app, code, modifiers, sec_props_head_field) {
-            LineEditResult::Confirm   => { app.sec_props_confirm(); return; }
-            LineEditResult::Cancel    => { app.sec_props_cancel();  return; }
+            // See the column box: the open text answers for ENTER and Esc.
+            LineEditResult::Confirm   => { app.sec_props_end_edit();    return; }
+            LineEditResult::Cancel    => { app.sec_props_cancel_edit(); return; }
             LineEditResult::Handled   => return,
             LineEditResult::Unhandled => {}
         }
@@ -2305,16 +2346,18 @@ fn handle_sec_props_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers
     match code {
         KeyCode::Enter => app.sec_props_confirm(),
         KeyCode::Esc   => app.sec_props_cancel(),
-        KeyCode::Up   if is_filter => app.sec_filter_list_up(),
-        KeyCode::Down if is_filter => app.sec_filter_list_down(),
-        KeyCode::Tab | KeyCode::Down   => app.sec_props_tab(),
-        KeyCode::BackTab | KeyCode::Up => app.sec_props_tab(),
+        // On the Filter setting the arrows and j / k walk its list instead.
+        KeyCode::Up   | KeyCode::Char('k') if is_filter => app.sec_filter_list_up(),
+        KeyCode::Down | KeyCode::Char('j') if is_filter => app.sec_filter_list_down(),
+        KeyCode::Tab     | KeyCode::Down | KeyCode::Char('j') => app.sec_props_tab(),
+        KeyCode::BackTab | KeyCode::Up   | KeyCode::Char('k') => app.sec_props_tab_back(),
         KeyCode::F(3) | KeyCode::Char(' ') if is_sorting => app.sec_open_sort_dialog(),
         KeyCode::F(3) if is_filter => app.sec_open_filter_picker(),
         // F3 (CHOICES) on the head: which category this section heads.  F2
         // still renames the section, as the column's box still renames its
         // category -- two verbs on one setting, which is how Agenda has it.
         KeyCode::F(3) if is_head => app.sec_props_head_pick_open(),
+        KeyCode::F(2) | KeyCode::Char('i') if is_head => app.sec_props_begin_edit(),
         _ => {}
     }
 }
@@ -2343,7 +2386,7 @@ fn handle_sec_filter_picker(app: &mut App, code: KeyCode, modifiers: KeyModifier
 
 fn sec_filter_date_field(app: &mut App) -> Option<TextField<'_>> {
     let SectionMode::Props { filter_state: FilterState::DateFilter {
-        start_buf, start_cur, end_buf, end_cur, active_field, ..
+        start_buf, start_cur, end_buf, end_cur, active_field, editing: true, ..
     }, .. } = &mut app.sec_mode else { return None };
     match active_field {
         DateFilterField::Start => Some(TextField::new(start_buf, start_cur)),
@@ -2376,10 +2419,12 @@ fn handle_sec_date_filter(app: &mut App, code: KeyCode, modifiers: KeyModifiers)
         SectionMode::Props { filter_state: FilterState::DateFilter { active_field, .. }, .. } => *active_field,
         _ => return,
     };
-    if matches!(active, DateFilterField::Start | DateFilterField::End) {
+    if matches!(active, DateFilterField::Start | DateFilterField::End)
+        && app.sec_filter_date_editing()
+    {
         match edit_text_field(app, code, modifiers, sec_filter_date_field) {
-            LineEditResult::Confirm   => { app.sec_filter_date_confirm(); return; }
-            LineEditResult::Cancel    => { app.sec_filter_date_cancel();  return; }
+            LineEditResult::Confirm   => { app.sec_filter_date_end_edit();    return; }
+            LineEditResult::Cancel    => { app.sec_filter_date_cancel_edit(); return; }
             LineEditResult::Handled   => return,
             LineEditResult::Unhandled => {}
         }
@@ -2390,6 +2435,10 @@ fn handle_sec_date_filter(app: &mut App, code: KeyCode, modifiers: KeyModifiers)
         KeyCode::Tab | KeyCode::Down | KeyCode::Char('j')   => app.sec_filter_date_tab(),
         KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => app.sec_filter_date_tab_back(),
         KeyCode::Char(' ')          => app.sec_filter_date_toggle(),
+        // F2 opens the date for text, F3 opens the calendar: a date setting is
+        // typed and listed both, so the two verbs sit side by side.
+        KeyCode::F(2) | KeyCode::Char('i') => app.sec_filter_date_begin_edit(),
+        KeyCode::Delete             => app.sec_filter_date_clear_field(),
         KeyCode::F(3)               => app.sec_filter_date_cal_open(),
         KeyCode::F(1)               => app.sec_filter_date_help_open(),
         _ => {}

@@ -119,6 +119,40 @@ fn elide_front(s: &str, w: usize) -> String {
 /// Renders a scrollable text-entry field of fixed width, keeping the cursor always visible.
 /// Returns spans filling exactly `field_w` columns: `cursor_sty` for the character under the
 /// cursor, `text_sty` for all other characters (including trailing padding).
+/// A typed setting's value: a caret while it is open for text, the whole value
+/// reversed while it is merely the setting under the cursor.
+///
+/// A closed setting is *selected*, not being edited, so it should look like
+/// every other selected setting in its box -- the value reversed end to end.
+/// These fields used to show a caret parked at the end of the value whether or
+/// not the text was open, which read as an edit already in progress in a box
+/// that had not been asked for one.
+///
+/// An empty value still reverses one column, or the setting would vanish
+/// exactly when the cursor was on it.
+pub fn setting_value_spans(
+    buf: &str,
+    cursor: usize,
+    scroll: usize,
+    field_w: usize,
+    editing: bool,
+    rev: ratatui::style::Style,
+) -> Vec<ratatui::text::Span<'static>> {
+    if editing {
+        return text_field_spans(buf, cursor, scroll, field_w,
+                                ratatui::style::Style::default(), rev);
+    }
+    if field_w == 0 { return vec![]; }
+    let shown: String = buf.chars().take(field_w).collect();
+    let shown = if shown.is_empty() { " ".to_string() } else { shown };
+    let pad = field_w.saturating_sub(shown.chars().count());
+    let mut spans = vec![ratatui::text::Span::styled(shown, rev)];
+    if pad > 0 {
+        spans.push(ratatui::text::Span::raw(" ".repeat(pad)));
+    }
+    spans
+}
+
 pub fn text_field_spans(
     buf: &str,
     cursor: usize,

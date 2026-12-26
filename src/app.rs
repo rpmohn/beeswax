@@ -88,6 +88,12 @@ pub enum CatMode {
         match_cat_name:   bool,
         match_short_name: bool,
         active_field:     CatPropsField,
+        /// True once F2 or `i` has opened the active typed setting; see
+        /// `ColMode::Props::editing`.  The name, short name and also-match
+        /// settings all went live the moment the cursor reached them.
+        editing:          bool,
+        /// The setting's value as F2 found it, so Esc can put it back.
+        pre_edit:         Option<String>,
         /// Snapshotted at open time for read-only display.
         parent_name:      String,
         kind:             CategoryKind,
@@ -280,6 +286,11 @@ pub enum ColMode {
         width_cur:    usize,
         position:     ColPos,
         active_field: ColFormField,
+        /// True once F2 or `i` has opened the width for digits; see
+        /// `ColMode::Props::editing`.
+        editing:      bool,
+        /// The width as F2 found it, so Esc can put it back.
+        pre_edit:     Option<String>,
     },
     /// F3 Choices picker overlaid on the form.
     Choices {
@@ -307,6 +318,24 @@ pub enum ColMode {
         head_buf:      String,
         head_cur:      usize,
         head_scroll:   usize,
+        /// True once F2 or `i` has opened the active typed setting for
+        /// editing.  One flag for the box, not one per field: only one setting
+        /// is active at a time, so the flag means "the active one is open".
+        ///
+        /// Agenda does not let a typed setting take text the moment the cursor
+        /// reaches it -- EDIT opens it first -- and beeswax already gated View
+        /// Properties' name and File Properties' description this way.  Here
+        /// the head and the width went live on arrival, which also meant j and
+        /// k typed letters into the head instead of walking the fields, the
+        /// one place in the box where vi navigation did not work.
+        editing:       bool,
+        /// The setting's value as F2 found it, so Esc can put it back.
+        ///
+        /// Esc has two meanings here, as it does in Item Properties: with the
+        /// text open it cancels the text, and the box stays; closed, it
+        /// cancels the box.  The buffer *is* the box's copy of the setting, so
+        /// cancelling the text means restoring what was in it.
+        pre_edit:      Option<String>,
         /// Some while F3's category picker is overlaid on the box.
         head_pick:     Option<HeadPick>,
         /// The category F3 chose, if it chose one: the id, not the name.
@@ -419,6 +448,12 @@ pub enum FilterState {
         end_cur:        usize,
         range:          DateFilterRange,
         active_field:   DateFilterField,
+        /// True once F2 or `i` has opened Start or End for text.  Both are
+        /// typed *and* listed -- F3 brings the calendar -- so the two verbs
+        /// sit side by side here as they do on a Head.
+        editing:        bool,
+        /// The date as F2 found it, so Esc can put it back.
+        pre_edit:       Option<String>,
         fmt_code:       DateFmtCode,
         /// F3 calendar over the Start/End field, as (year, month, day).
         cal:            Option<(i32, u32, u32)>,
@@ -501,6 +536,16 @@ pub enum PrintMode {
         width_buf: Option<String>,
         file_buf: String,
         file_cur: usize,
+        /// True once F2 or `i` has opened the file name for text.
+        ///
+        /// The width above is left as it is: it was built to Agenda's numeric
+        /// rule, where the first digit starts a new number rather than editing
+        /// the old one, and `width_buf` being None is how it says the setting
+        /// is untouched.  Gating that would overturn a documented choice, so
+        /// it waits for a decision rather than being changed in passing.
+        file_editing: bool,
+        /// The file name as F2 found it, so Esc can put it back.
+        file_pre_edit: Option<String>,
     },
     /// What came of it, shown until a key is pressed.
     Done {
@@ -534,6 +579,11 @@ pub enum SectionMode {
         head_buf:       String,
         head_cur:       usize,
         head_scroll:    usize,
+        /// True once F2 or `i` has opened the head for editing; see the
+        /// column box's `editing` for why a typed setting waits to be asked.
+        editing:        bool,
+        /// The head as F2 found it; see the column box's `pre_edit`.
+        pre_edit:       Option<String>,
         /// Some while F3's category picker is overlaid on the box.
         head_pick:      Option<HeadPick>,
         /// The category F3 chose, if it chose one.  Buffered for the same
@@ -4532,6 +4582,8 @@ impl App {
             width_buf,
             position:     ColPos::Right,
             active_field: focus,
+            editing:      false,
+            pre_edit:     None,
         };
     }
 
@@ -5543,11 +5595,61 @@ impl App {
         }
     }
 
+    /// DEL: empty the width.  See `col_props_clear_field`.
+    pub fn col_form_clear_field(&mut self) {
+        if let ColMode::Form { active_field: ColFormField::Width, width_buf, width_cur,
+                               editing: false, .. } = &mut self.col_mode
+        {
+            width_buf.clear();
+            *width_cur = 0;
+        }
+    }
+
+    /// F2 (EDIT) or `i`: open the width for digits.
+    pub fn col_form_begin_edit(&mut self) {
+        let ColMode::Form { active_field: ColFormField::Width, width_buf, .. } = &self.col_mode
+            else { return };
+        let before = width_buf.clone();
+        if let ColMode::Form { editing, pre_edit, .. } = &mut self.col_mode {
+            *editing  = true;
+            *pre_edit = Some(before);
+        }
+    }
+
+    pub fn col_form_editing(&self) -> bool {
+        matches!(self.col_mode, ColMode::Form { editing: true, .. })
+    }
+
+    /// ENTER with the width open: keep it, and leave the form open.
+    pub fn col_form_end_edit(&mut self) {
+        if let ColMode::Form { editing, pre_edit, .. } = &mut self.col_mode {
+            *editing  = false;
+            *pre_edit = None;
+        }
+    }
+
+    /// Esc with the width open: put it back, and leave the form open.
+    pub fn col_form_cancel_edit(&mut self) {
+        let Some(before) = (match &self.col_mode {
+            ColMode::Form { pre_edit, .. } => pre_edit.clone(),
+            _ => None,
+        }) else { return };
+        if let ColMode::Form { width_buf, width_cur, editing, pre_edit, .. } = &mut self.col_mode {
+            *width_cur = before.chars().count();
+            *width_buf = before;
+            *editing   = false;
+            *pre_edit  = None;
+        }
+    }
+
     pub fn col_form_cancel(&mut self) {
         self.col_mode = ColMode::Normal;
     }
 
     pub fn col_form_field_next(&mut self) {
+        if let ColMode::Form { editing, pre_edit, .. } = &mut self.col_mode {
+            *editing = false; *pre_edit = None;
+        }
         if let ColMode::Form { active_field, is_add, .. } = &mut self.col_mode {
             *active_field = match active_field {
                 ColFormField::Head     => ColFormField::Width,
@@ -5558,6 +5660,9 @@ impl App {
     }
 
     pub fn col_form_field_prev(&mut self) {
+        if let ColMode::Form { editing, pre_edit, .. } = &mut self.col_mode {
+            *editing = false; *pre_edit = None;
+        }
         if let ColMode::Form { active_field, is_add, .. } = &mut self.col_mode {
             *active_field = match active_field {
                 ColFormField::Head     => if *is_add { ColFormField::Position } else { ColFormField::Width },
@@ -5575,7 +5680,7 @@ impl App {
         if !matches!(active, ColFormField::Head | ColFormField::Position) { return; }
 
         let old = std::mem::replace(&mut self.col_mode, ColMode::Normal);
-        if let ColMode::Form { is_add, head_cat_idx, width_buf, width_cur, position, active_field } = old {
+        if let ColMode::Form { is_add, head_cat_idx, width_buf, width_cur, position, active_field, .. } = old {
             let (kind, picker_cursor) = match active_field {
                 ColFormField::Head => {
                     let flat = flatten_cats(&self.categories);
@@ -5696,6 +5801,8 @@ impl App {
             self.col_mode = ColMode::Form {
                 is_add, head_cat_idx: new_head, width_buf, width_cur,
                 position: new_pos, active_field,
+                // Coming back from the list leaves nothing open for text.
+                editing: false, pre_edit: None,
             };
         }
     }
@@ -5703,7 +5810,8 @@ impl App {
     pub fn col_choices_cancel(&mut self) {
         let old = std::mem::replace(&mut self.col_mode, ColMode::Normal);
         if let ColMode::Choices { is_add, head_cat_idx, width_buf, width_cur, position, active_field, .. } = old {
-            self.col_mode = ColMode::Form { is_add, head_cat_idx, width_buf, width_cur, position, active_field };
+            self.col_mode = ColMode::Form { is_add, head_cat_idx, width_buf, width_cur, position, active_field,
+                                            editing: false, pre_edit: None };
         }
     }
 
@@ -5820,6 +5928,8 @@ impl App {
         let date_fmt  = col.date_fmt.clone();
         let format    = col.format;
         self.col_mode = ColMode::Props {
+            editing: false,
+            pre_edit: None,
             head_pick: None,
             head_picked: None,
             head_buf, head_cur, head_scroll: head_cur.saturating_sub(8),
@@ -5885,6 +5995,92 @@ impl App {
     // picker before, which left the only way to re-point an existing column
     // behind a different menu path -- `View > Column > Properties`, which
     // opens a different box of the same name.
+
+    /// DEL: empty the typed setting under the cursor, without opening it.
+    ///
+    /// Agenda's own key for clearing a setting -- "Highlight category in
+    /// Filter, Condition, or Action setting.  Press DEL" -- and already Del's
+    /// meaning everywhere else in beeswax.  While the text *is* open Del stays
+    /// the line editor's forward-delete, which is why this only answers on a
+    /// closed setting: the editor runs first and returns.
+    ///
+    /// No undo step.  The rule agreed for Del is that it pushes one where a
+    /// setting writes through to the model and does not where it is a dialog
+    /// buffer, and every typed setting in these boxes is a buffer: nothing has
+    /// reached the file yet, so Esc is what puts a cleared setting back.
+    pub fn col_props_clear_field(&mut self) {
+        if let ColMode::Props { active_field, width_buf, width_cur, width_scroll,
+                                editing: false, .. }
+            = &mut self.col_mode
+        {
+            match active_field {
+                // An emptied width reads as the default when the box is
+                // confirmed, `col_props_confirm` parsing it with unwrap_or(12).
+                PropsField::Width => { width_buf.clear(); *width_cur = 0; *width_scroll = 0; }
+                // Not the head: `col_props_confirm` skips an empty name, so
+                // clearing it would show a blank setting that came back on
+                // ENTER.  Agenda documents DEL for the settings that can be
+                // absent -- a filter, a condition, an action -- not for names.
+                _ => {}
+            }
+        }
+    }
+
+    /// F2 (EDIT) or `i`: open the active typed setting for text.
+    pub fn col_props_begin_edit(&mut self) {
+        let ColMode::Props { active_field, head_buf, width_buf, .. } = &self.col_mode else { return };
+        let before = match active_field {
+            PropsField::Head  => head_buf.clone(),
+            PropsField::Width => width_buf.clone(),
+            _ => return,
+        };
+        if let ColMode::Props { editing, pre_edit, .. } = &mut self.col_mode {
+            // The caret is left where the box put it, at the end of the value,
+            // so Ctrl+U clears the setting and typing extends it.
+            *editing  = true;
+            *pre_edit = Some(before);
+        }
+    }
+
+    /// ENTER with the text open: keep what was typed, and leave the box open.
+    ///
+    /// Agenda's ENTER completes a setting; it takes another to leave the box,
+    /// which is how Item Properties already behaves.  The value stays buffered
+    /// either way -- the box writes on its own ENTER and discards on Esc.
+    pub fn col_props_end_edit(&mut self) {
+        if let ColMode::Props { editing, pre_edit, .. } = &mut self.col_mode {
+            *editing  = false;
+            *pre_edit = None;
+        }
+    }
+
+    /// Esc with the text open: put the setting back and leave the box open.
+    pub fn col_props_cancel_edit(&mut self) {
+        let Some(before) = (match &self.col_mode {
+            ColMode::Props { pre_edit, .. } => pre_edit.clone(),
+            _ => None,
+        }) else { return };
+        if let ColMode::Props { active_field, head_buf, head_cur, head_scroll,
+                                width_buf, width_cur, width_scroll,
+                                editing, pre_edit, .. } = &mut self.col_mode
+        {
+            match active_field {
+                PropsField::Head  => {
+                    *head_cur = before.chars().count(); *head_scroll = 0; *head_buf = before;
+                }
+                PropsField::Width => {
+                    *width_cur = before.chars().count(); *width_scroll = 0; *width_buf = before;
+                }
+                _ => {}
+            }
+            *editing  = false;
+            *pre_edit = None;
+        }
+    }
+
+    pub fn col_props_editing(&self) -> bool {
+        matches!(self.col_mode, ColMode::Props { editing: true, .. })
+    }
 
     pub fn col_props_head_pick_open(&mut self) {
         if !matches!(self.col_mode,
@@ -5952,6 +6148,7 @@ impl App {
     }
 
     pub fn col_props_field_next(&mut self) {
+        if let ColMode::Props { ref mut editing, .. } = self.col_mode { *editing = false; }
         if let ColMode::Props { ref mut active_field, is_date, .. } = self.col_mode {
             *active_field = match active_field {
                 PropsField::Head        => PropsField::Width,
@@ -5969,6 +6166,7 @@ impl App {
     }
 
     pub fn col_props_field_prev(&mut self) {
+        if let ColMode::Props { ref mut editing, .. } = self.col_mode { *editing = false; }
         if let ColMode::Props { ref mut active_field, is_date, .. } = self.col_mode {
             *active_field = match active_field {
                 PropsField::Head        => if is_date { PropsField::TimeSep } else { PropsField::Format },
@@ -5988,8 +6186,12 @@ impl App {
     pub fn col_props_left(&mut self) {
         if let ColMode::Props { ref active_field, ref mut head_cur, ref mut head_scroll,
                                 ref mut width_cur, ref mut width_scroll,
-                                ref mut format, ref mut date_fmt, .. } = self.col_mode {
+                                ref mut format, ref mut date_fmt, editing, .. } = self.col_mode {
             match active_field {
+                // Nothing to move while the setting is closed; see the twin
+                // in `col_props_right`.
+                PropsField::Head if !editing  => {}
+                PropsField::Width if !editing => {}
                 PropsField::Head   => { if *head_cur > 0 { *head_cur -= 1; *head_scroll = (*head_scroll).min(*head_cur); } }
                 PropsField::Width  => { if *width_cur > 0 { *width_cur -= 1; *width_scroll = (*width_scroll).min(*width_cur); } }
                 PropsField::Format => { *format = col_format_prev(*format); }
@@ -6042,8 +6244,12 @@ impl App {
     pub fn col_props_right(&mut self) {
         if let ColMode::Props { ref active_field, ref mut head_cur, ref mut head_scroll, ref head_buf,
                                 ref mut width_cur, ref mut width_scroll, ref width_buf,
-                                ref mut format, ref mut date_fmt, .. } = self.col_mode {
+                                ref mut format, ref mut date_fmt, editing, .. } = self.col_mode {
             match active_field {
+                // A caret only means something while the setting is open for
+                // text; closed, these two keys have nothing to move.
+                PropsField::Head if !editing  => {}
+                PropsField::Width if !editing => {}
                 PropsField::Head  => {
                     let len = head_buf.chars().count();
                     if *head_cur < len { *head_cur += 1; *head_scroll = (*head_cur).saturating_sub(8); }
@@ -6973,6 +7179,8 @@ impl App {
         let name = self.view.sections[sec_idx].name.clone();
         let head_cur = name.chars().count();
         self.sec_mode = SectionMode::Props {
+            editing: false,
+            pre_edit: None,
             head_pick: None,
             head_picked: None,
             sec_idx,
@@ -6988,11 +7196,32 @@ impl App {
     }
 
     pub fn sec_props_tab(&mut self) {
+        if let SectionMode::Props { editing, pre_edit, .. } = &mut self.sec_mode {
+            *editing = false; *pre_edit = None;
+        }
         if let SectionMode::Props { active_field, .. } = &mut self.sec_mode {
             *active_field = match active_field {
                 SecPropsField::Head        => SecPropsField::ItemSorting,
                 SecPropsField::ItemSorting => SecPropsField::Filter,
                 SecPropsField::Filter      => SecPropsField::Head,
+            };
+        }
+    }
+
+    /// The other way round the three settings.
+    ///
+    /// There was no backward step: BackTab and Up both called `sec_props_tab`,
+    /// so Up moved *down* and getting to the setting above meant going forward
+    /// twice.  Every other box has had both directions all along.
+    pub fn sec_props_tab_back(&mut self) {
+        if let SectionMode::Props { editing, pre_edit, .. } = &mut self.sec_mode {
+            *editing = false; *pre_edit = None;
+        }
+        if let SectionMode::Props { active_field, .. } = &mut self.sec_mode {
+            *active_field = match active_field {
+                SecPropsField::Head        => SecPropsField::Filter,
+                SecPropsField::ItemSorting => SecPropsField::Head,
+                SecPropsField::Filter      => SecPropsField::ItemSorting,
             };
         }
     }
@@ -7042,6 +7271,46 @@ impl App {
     //
     // The same pair of verbs as the column's, for the same reason: a section
     // head is a category, so F3 chooses which one and F2 renames the section.
+
+    /// F2 (EDIT) or `i`: open the head for text.
+    pub fn sec_props_begin_edit(&mut self) {
+        let SectionMode::Props { head_buf, active_field: SecPropsField::Head, .. } = &self.sec_mode
+            else { return };
+        let before = head_buf.clone();
+        if let SectionMode::Props { editing, pre_edit, .. } = &mut self.sec_mode {
+            *editing  = true;
+            *pre_edit = Some(before);
+        }
+    }
+
+    /// ENTER with the head open: keep it, and leave the box open.
+    pub fn sec_props_end_edit(&mut self) {
+        if let SectionMode::Props { editing, pre_edit, .. } = &mut self.sec_mode {
+            *editing  = false;
+            *pre_edit = None;
+        }
+    }
+
+    /// Esc with the head open: put it back, and leave the box open.
+    pub fn sec_props_cancel_edit(&mut self) {
+        let Some(before) = (match &self.sec_mode {
+            SectionMode::Props { pre_edit, .. } => pre_edit.clone(),
+            _ => None,
+        }) else { return };
+        if let SectionMode::Props { head_buf, head_cur, head_scroll, editing, pre_edit, .. } =
+            &mut self.sec_mode
+        {
+            *head_cur = before.chars().count();
+            *head_scroll = 0;
+            *head_buf = before;
+            *editing  = false;
+            *pre_edit = None;
+        }
+    }
+
+    pub fn sec_props_editing(&self) -> bool {
+        matches!(self.sec_mode, SectionMode::Props { editing: true, .. })
+    }
 
     pub fn sec_props_head_pick_open(&mut self) {
         let sec_idx = match &self.sec_mode {
@@ -7417,6 +7686,108 @@ impl App {
 
     /// Open the date filter dialog for the category under the picker cursor.
     /// Only does anything if that category has kind == Date.
+    /// F2 (EDIT) or `i` on Start or End: open the date for text.
+    ///
+    /// One pair of verbs serves both boxes -- `FilterState::DateFilter` is the
+    /// same variant whether it hangs off View Properties or Section
+    /// Properties, so only reaching it differs.
+    pub fn filter_date_begin_edit(fs: &mut FilterState) {
+        let FilterState::DateFilter { active_field, start_buf, end_buf, .. } = fs else { return };
+        let before = match active_field {
+            DateFilterField::Start => start_buf.clone(),
+            DateFilterField::End   => end_buf.clone(),
+            _ => return,
+        };
+        if let FilterState::DateFilter { editing, pre_edit, .. } = fs {
+            *editing  = true;
+            *pre_edit = Some(before);
+        }
+    }
+
+    /// DEL: empty the date under the cursor.  See `col_props_clear_field`.
+    pub fn filter_date_clear_field(fs: &mut FilterState) {
+        let FilterState::DateFilter { active_field, start_buf, start_cur,
+                                      end_buf, end_cur, editing, .. } = fs else { return };
+        if *editing { return; }
+        match active_field {
+            DateFilterField::Start => { start_buf.clear(); *start_cur = 0; }
+            DateFilterField::End   => { end_buf.clear();   *end_cur = 0; }
+            _ => {}
+        }
+    }
+
+    pub fn vmgr_filter_date_clear_field(&mut self) {
+        if let ViewMgrMode::Props { filter_state, .. } = &mut self.vmgr_state.mode {
+            Self::filter_date_clear_field(filter_state);
+        }
+    }
+
+    pub fn sec_filter_date_clear_field(&mut self) {
+        if let SectionMode::Props { filter_state, .. } = &mut self.sec_mode {
+            Self::filter_date_clear_field(filter_state);
+        }
+    }
+
+    pub fn filter_date_end_edit(fs: &mut FilterState) {
+        if let FilterState::DateFilter { editing, pre_edit, .. } = fs {
+            *editing  = false;
+            *pre_edit = None;
+        }
+    }
+
+    pub fn filter_date_cancel_edit(fs: &mut FilterState) {
+        let FilterState::DateFilter { active_field, start_buf, start_cur, end_buf, end_cur,
+                                      editing, pre_edit, .. } = fs else { return };
+        let Some(before) = pre_edit.take() else { return };
+        let n = before.chars().count();
+        match active_field {
+            DateFilterField::Start => { *start_cur = n; *start_buf = before; }
+            DateFilterField::End   => { *end_cur   = n; *end_buf   = before; }
+            _ => {}
+        }
+        *editing = false;
+    }
+
+    pub fn vmgr_filter_date_begin_edit(&mut self) {
+        if let ViewMgrMode::Props { filter_state, .. } = &mut self.vmgr_state.mode {
+            Self::filter_date_begin_edit(filter_state);
+        }
+    }
+    pub fn vmgr_filter_date_end_edit(&mut self) {
+        if let ViewMgrMode::Props { filter_state, .. } = &mut self.vmgr_state.mode {
+            Self::filter_date_end_edit(filter_state);
+        }
+    }
+    pub fn vmgr_filter_date_cancel_edit(&mut self) {
+        if let ViewMgrMode::Props { filter_state, .. } = &mut self.vmgr_state.mode {
+            Self::filter_date_cancel_edit(filter_state);
+        }
+    }
+    pub fn vmgr_filter_date_editing(&self) -> bool {
+        matches!(&self.vmgr_state.mode,
+                 ViewMgrMode::Props { filter_state: FilterState::DateFilter { editing: true, .. }, .. })
+    }
+
+    pub fn sec_filter_date_begin_edit(&mut self) {
+        if let SectionMode::Props { filter_state, .. } = &mut self.sec_mode {
+            Self::filter_date_begin_edit(filter_state);
+        }
+    }
+    pub fn sec_filter_date_end_edit(&mut self) {
+        if let SectionMode::Props { filter_state, .. } = &mut self.sec_mode {
+            Self::filter_date_end_edit(filter_state);
+        }
+    }
+    pub fn sec_filter_date_cancel_edit(&mut self) {
+        if let SectionMode::Props { filter_state, .. } = &mut self.sec_mode {
+            Self::filter_date_cancel_edit(filter_state);
+        }
+    }
+    pub fn sec_filter_date_editing(&self) -> bool {
+        matches!(&self.sec_mode,
+                 SectionMode::Props { filter_state: FilterState::DateFilter { editing: true, .. }, .. })
+    }
+
     pub fn vmgr_filter_date_open(&mut self) {
         let flat = flatten_cats(&self.categories);
         let (cursor, scroll, entries, cat_id, kind) = match &self.vmgr_state.mode {
@@ -7454,6 +7825,8 @@ impl App {
             });
         if let ViewMgrMode::Props { ref mut filter_state, .. } = self.vmgr_state.mode {
             *filter_state = FilterState::DateFilter {
+                editing: false,
+                pre_edit: None,
                 cat_id, show, start_buf, start_cur: 0, end_buf, end_cur: 0,
                 range, active_field: DateFilterField::Show, fmt_code,
                 cal: None,
@@ -7464,6 +7837,7 @@ impl App {
     }
 
     pub fn vmgr_filter_date_tab(&mut self) {
+        self.vmgr_filter_date_end_edit();
         if self.vmgr_date_fs().is_some_and(date_filter_block_exit) { return; }
         if let ViewMgrMode::Props { filter_state: FilterState::DateFilter { active_field, show, start_buf, end_buf, .. }, .. } = &mut self.vmgr_state.mode {
             let has_bounds = !start_buf.trim().is_empty() || !end_buf.trim().is_empty();
@@ -7472,6 +7846,7 @@ impl App {
     }
 
     pub fn vmgr_filter_date_tab_back(&mut self) {
+        self.vmgr_filter_date_end_edit();
         if self.vmgr_date_fs().is_some_and(date_filter_block_exit) { return; }
         if let ViewMgrMode::Props { filter_state: FilterState::DateFilter { active_field, show, start_buf, end_buf, .. }, .. } = &mut self.vmgr_state.mode {
             let has_bounds = !start_buf.trim().is_empty() || !end_buf.trim().is_empty();
@@ -7618,6 +7993,8 @@ impl App {
             });
         if let SectionMode::Props { ref mut filter_state, .. } = self.sec_mode {
             *filter_state = FilterState::DateFilter {
+                editing: false,
+                pre_edit: None,
                 cat_id, show, start_buf, start_cur: 0, end_buf, end_cur: 0,
                 range, active_field: DateFilterField::Show, fmt_code,
                 cal: None,
@@ -7628,6 +8005,7 @@ impl App {
     }
 
     pub fn sec_filter_date_tab(&mut self) {
+        self.sec_filter_date_end_edit();
         if self.sec_date_fs().is_some_and(date_filter_block_exit) { return; }
         if let SectionMode::Props { filter_state: FilterState::DateFilter { active_field, show, start_buf, end_buf, .. }, .. } = &mut self.sec_mode {
             let has_bounds = !start_buf.trim().is_empty() || !end_buf.trim().is_empty();
@@ -7636,6 +8014,7 @@ impl App {
     }
 
     pub fn sec_filter_date_tab_back(&mut self) {
+        self.sec_filter_date_end_edit();
         if self.sec_date_fs().is_some_and(date_filter_block_exit) { return; }
         if let SectionMode::Props { filter_state: FilterState::DateFilter { active_field, show, start_buf, end_buf, .. }, .. } = &mut self.sec_mode {
             let has_bounds = !start_buf.trim().is_empty() || !end_buf.trim().is_empty();
@@ -8417,6 +8796,8 @@ impl App {
         let short_name_cur   = short_name.chars().count();
         let also_match_cur   = also_match.chars().count();
         self.cat_state.mode = CatMode::Props {
+            editing: false,
+            pre_edit: None,
             name_buf: name, name_cur,
             short_name_buf: short_name, short_name_cur,
             also_match_buf: also_match, also_match_cur,
@@ -8462,12 +8843,97 @@ impl App {
     /// note is not a list.  Until the binding changes, both predicates tell the
     /// truth about what is bound, which is what keeps the bar and the menu from
     /// claiming more than the key does.
+    /// DEL: empty the typed setting under the cursor.  See
+    /// `col_props_clear_field`.  The Note and Note file rows are left alone:
+    /// one opens an external editor and the other takes no text at all.
+    pub fn cat_props_clear_field(&mut self) {
+        if let CatMode::Props { active_field, short_name_buf, short_name_cur,
+                                also_match_buf, also_match_cur,
+                                editing: false, .. } = &mut self.cat_state.mode
+        {
+            match active_field {
+                // Both of these are written through empty and mean something
+                // empty, unlike the name above, which `cat_props_confirm`
+                // refuses to blank.
+                CatPropsField::ShortName => { short_name_buf.clear(); *short_name_cur = 0; }
+                CatPropsField::AlsoMatch => { also_match_buf.clear(); *also_match_cur = 0; }
+                _ => {}
+            }
+        }
+    }
+
+    /// F2 (EDIT) or `i`: open the active typed setting for text.
+    pub fn cat_props_begin_edit(&mut self) {
+        let CatMode::Props { active_field, name_buf, short_name_buf, also_match_buf, .. } =
+            &self.cat_state.mode else { return };
+        let before = match active_field {
+            CatPropsField::Name      => name_buf.clone(),
+            CatPropsField::ShortName => short_name_buf.clone(),
+            CatPropsField::AlsoMatch => also_match_buf.clone(),
+            _ => return,
+        };
+        if let CatMode::Props { editing, pre_edit, .. } = &mut self.cat_state.mode {
+            *editing  = true;
+            *pre_edit = Some(before);
+        }
+    }
+
+    pub fn cat_props_editing(&self) -> bool {
+        matches!(self.cat_state.mode, CatMode::Props { editing: true, .. })
+    }
+
+    /// ENTER with the text open: keep it, and leave the box open.
+    pub fn cat_props_end_edit(&mut self) {
+        if let CatMode::Props { editing, pre_edit, .. } = &mut self.cat_state.mode {
+            *editing  = false;
+            *pre_edit = None;
+        }
+    }
+
+    /// Esc with the text open: put the setting back, and leave the box open.
+    pub fn cat_props_cancel_edit(&mut self) {
+        let Some(before) = (match &self.cat_state.mode {
+            CatMode::Props { pre_edit, .. } => pre_edit.clone(),
+            _ => None,
+        }) else { return };
+        if let CatMode::Props { active_field, name_buf, name_cur, short_name_buf, short_name_cur,
+                                also_match_buf, also_match_cur, editing, pre_edit, .. } =
+            &mut self.cat_state.mode
+        {
+            let n = before.chars().count();
+            match active_field {
+                CatPropsField::Name      => { *name_cur = n;       *name_buf = before; }
+                CatPropsField::ShortName => { *short_name_cur = n; *short_name_buf = before; }
+                CatPropsField::AlsoMatch => { *also_match_cur = n; *also_match_buf = before; }
+                _ => {}
+            }
+            *editing  = false;
+            *pre_edit = None;
+        }
+    }
+
+    /// True on the three settings that hold typed text, whether or not the
+    /// text is open.  F2 means "open what the cursor is on", which is the
+    /// note's external editor on the Note row and a text buffer on these.
+    pub fn cat_props_typed_field(&self) -> bool {
+        matches!(&self.cat_state.mode,
+                 CatMode::Props { active_field: CatPropsField::Name
+                                              | CatPropsField::ShortName
+                                              | CatPropsField::AlsoMatch, .. })
+    }
+
     pub fn cat_props_can_edit(&self) -> bool {
+        // The bar names Edit on the note row and on a closed typed setting;
+        // once the text is open there is nothing left for the bar to offer.
+        if self.cat_props_typed_field() {
+            return !self.cat_props_editing();
+        }
         matches!(&self.cat_state.mode,
                  CatMode::Props { active_field: CatPropsField::Note, .. })
     }
 
     pub fn cat_props_can_choose(&self) -> bool {
+        if self.cat_props_typed_field() { return false; }
         self.cat_props_can_edit()
     }
 
@@ -8511,6 +8977,9 @@ impl App {
     }
 
     pub fn cat_props_field_next(&mut self) {
+        if let CatMode::Props { editing, pre_edit, .. } = &mut self.cat_state.mode {
+            *editing = false; *pre_edit = None;
+        }
         let standard = self.cat_props_standard_only();
         if let CatMode::Props { active_field, .. } = &mut self.cat_state.mode {
             *active_field = match *active_field {
@@ -8530,6 +8999,9 @@ impl App {
     }
 
     pub fn cat_props_field_prev(&mut self) {
+        if let CatMode::Props { editing, pre_edit, .. } = &mut self.cat_state.mode {
+            *editing = false; *pre_edit = None;
+        }
         let standard = self.cat_props_standard_only();
         if let CatMode::Props { active_field, .. } = &mut self.cat_state.mode {
             *active_field = match *active_field {
@@ -8549,9 +9021,13 @@ impl App {
     pub fn cat_props_cursor_left(&mut self) {
         let CatMode::Props {
             active_field, name_cur, short_name_cur, also_match_cur,
-            excl_children, match_cat_name, match_short_name, ..
+            excl_children, match_cat_name, match_short_name, editing, ..
         } = &mut self.cat_state.mode else { return };
+        let editing = *editing;
         match active_field {
+            // A caret has nothing to move until the setting is open for text.
+            CatPropsField::Name | CatPropsField::ShortName | CatPropsField::AlsoMatch
+                if !editing => {}
             CatPropsField::Name      => { if *name_cur > 0       { *name_cur -= 1; } }
             CatPropsField::ShortName => { if *short_name_cur > 0 { *short_name_cur -= 1; } }
             CatPropsField::AlsoMatch => { if *also_match_cur > 0 { *also_match_cur -= 1; } }
@@ -8570,9 +9046,13 @@ impl App {
             active_field,
             name_buf, name_cur, short_name_buf, short_name_cur,
             also_match_buf, also_match_cur,
-            excl_children, match_cat_name, match_short_name, ..
+            excl_children, match_cat_name, match_short_name, editing, ..
         } = &mut self.cat_state.mode else { return };
+        let editing = *editing;
         match active_field {
+            // Nothing to move until the text is open; see `cat_props_cursor_left`.
+            CatPropsField::Name | CatPropsField::ShortName | CatPropsField::AlsoMatch
+                if !editing => {}
             CatPropsField::Name      => { let l = name_buf.chars().count();       if *name_cur < l       { *name_cur += 1; } }
             CatPropsField::ShortName => { let l = short_name_buf.chars().count(); if *short_name_cur < l { *short_name_cur += 1; } }
             CatPropsField::AlsoMatch => { let l = also_match_buf.chars().count(); if *also_match_cur < l { *also_match_cur += 1; } }
@@ -9478,6 +9958,8 @@ impl App {
     pub fn print_open_final(&mut self) {
         let file_buf = self.print_settings.file.clone();
         self.print_mode = PrintMode::Final {
+            file_editing: false,
+            file_pre_edit: None,
             field:     PrintField::What,
             what:      self.print_settings.what,
             include:   self.print_settings.include,
@@ -9501,6 +9983,7 @@ impl App {
     }
 
     pub fn print_field_next(&mut self) {
+        self.print_end_edit();
         self.print_width_commit();
         if let PrintMode::Final { field, .. } = &mut self.print_mode {
             *field = match *field {
@@ -9514,6 +9997,7 @@ impl App {
     }
 
     pub fn print_field_prev(&mut self) {
+        self.print_end_edit();
         self.print_width_commit();
         if let PrintMode::Final { field, .. } = &mut self.print_mode {
             *field = match *field {
@@ -9531,6 +10015,53 @@ impl App {
     ///
     /// `up` is only consulted by the width, because a list of three choices
     /// walked in one direction reaches all of them.
+    /// DEL: empty the file name.  See `col_props_clear_field`.
+    pub fn print_clear_field(&mut self) {
+        if let PrintMode::Final { field: PrintField::File, file_buf, file_cur,
+                                  file_editing: false, .. } = &mut self.print_mode
+        {
+            file_buf.clear();
+            *file_cur = 0;
+        }
+    }
+
+    /// F2 (EDIT) or `i`: open the file name for text.
+    pub fn print_begin_edit(&mut self) {
+        let PrintMode::Final { field: PrintField::File, file_buf, .. } = &self.print_mode
+            else { return };
+        let before = file_buf.clone();
+        if let PrintMode::Final { file_editing, file_pre_edit, .. } = &mut self.print_mode {
+            *file_editing  = true;
+            *file_pre_edit = Some(before);
+        }
+    }
+
+    pub fn print_editing(&self) -> bool {
+        matches!(self.print_mode, PrintMode::Final { file_editing: true, .. })
+    }
+
+    pub fn print_end_edit(&mut self) {
+        if let PrintMode::Final { file_editing, file_pre_edit, .. } = &mut self.print_mode {
+            *file_editing  = false;
+            *file_pre_edit = None;
+        }
+    }
+
+    pub fn print_cancel_edit(&mut self) {
+        let Some(before) = (match &self.print_mode {
+            PrintMode::Final { file_pre_edit, .. } => file_pre_edit.clone(),
+            _ => None,
+        }) else { return };
+        if let PrintMode::Final { file_buf, file_cur, file_editing, file_pre_edit, .. } =
+            &mut self.print_mode
+        {
+            *file_cur = before.chars().count();
+            *file_buf = before;
+            *file_editing  = false;
+            *file_pre_edit = None;
+        }
+    }
+
     pub fn print_step_field(&mut self, up: bool) {
         self.print_width_commit();
         if let PrintMode::Final { field, what, include, dest, width, .. } = &mut self.print_mode {
@@ -11428,6 +11959,20 @@ impl App {
     // Category Manager's, and a dialog of one is never up with a dialog of
     // another.
     pub fn edit_field_available(&self) -> bool {
+        // A typed setting that is closed names the key that opens it; once it
+        // is open the bar has nothing left to offer, the keys being the text's.
+        if matches!(self.col_mode,
+                    ColMode::Props { active_field: PropsField::Head | PropsField::Width,
+                                     editing: false, head_pick: None, .. })
+        {
+            return true;
+        }
+        if matches!(self.sec_mode,
+                    SectionMode::Props { active_field: SecPropsField::Head,
+                                         editing: false, head_pick: None, .. })
+        {
+            return true;
+        }
         match (&self.mode, &self.cat_state.mode) {
             (Mode::ItemProps { .. }, _)   => self.item_props_can_edit(),
             (_, CatMode::Props { .. })    => self.cat_props_can_edit(),

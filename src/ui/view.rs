@@ -583,7 +583,7 @@ pub fn render(frame: &mut Frame, app: &App) {
     let show_form = matches!(app.col_mode, ColMode::Form { .. } | ColMode::Choices { .. });
     if show_form {
         let (is_add, head_cat_idx, width_buf, _width_cur, position, active_field) = match &app.col_mode {
-            ColMode::Form { is_add, head_cat_idx, width_buf, width_cur, position, active_field } |
+            ColMode::Form { is_add, head_cat_idx, width_buf, width_cur, position, active_field, .. } |
             ColMode::Choices { is_add, head_cat_idx, width_buf, width_cur, position, active_field, .. } =>
                 (*is_add, *head_cat_idx, width_buf.as_str(), *width_cur, *position, *active_field),
             _ => unreachable!(),
@@ -836,7 +836,7 @@ pub fn render(frame: &mut Frame, app: &App) {
 
     // ── Column Properties modal ───────────────────────────────────────────────
     if let ColMode::Props { head_buf, head_cur, head_scroll, width_buf, width_cur, width_scroll,
-                            format, date_fmt, active_field, is_date, .. } = &app.col_mode {
+                            format, date_fmt, active_field, is_date, editing, .. } = &app.col_mode {
         let modal_h = if *is_date { 17u16 } else { 9u16 };
         let modal_rect = centered_rect(66, modal_h, area);
         frame.render_widget(Clear, modal_rect);
@@ -877,7 +877,7 @@ pub fn render(frame: &mut Frame, app: &App) {
                 .saturating_sub(" Column head:  ".len() + type_str.len());
             if head_active {
                 let mut spans = vec![label];
-                spans.extend(super::text_field_spans(head_buf, *head_cur, *head_scroll, head_field_w, Style::default(), rev));
+                spans.extend(super::setting_value_spans(head_buf, *head_cur, *head_scroll, head_field_w, *editing, rev));
                 spans.push(type_span);
                 Line::from(spans)
             } else {
@@ -894,7 +894,7 @@ pub fn render(frame: &mut Frame, app: &App) {
             let width_field_w = (inner.width as usize).saturating_sub(" Width:        ".len());
             if width_active {
                 let mut spans = vec![label];
-                spans.extend(super::text_field_spans(width_buf, *width_cur, *width_scroll, width_field_w, Style::default(), rev));
+                spans.extend(super::setting_value_spans(width_buf, *width_cur, *width_scroll, width_field_w, *editing, rev));
                 Line::from(spans)
             } else {
                 Line::from(vec![label, Span::raw(width_buf.clone())])
@@ -2090,9 +2090,9 @@ pub fn render_ask_save_dialog(frame: &mut Frame, app: &App, area: Rect) {
 // ── Section Properties dialog ─────────────────────────────────────────────────
 
 pub fn render_sec_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
-    let (sec_idx, head_buf, head_cur, head_scroll, active_field, sort_state, filter_state, filter_scroll, filter_cursor) = match &app.sec_mode {
-        SectionMode::Props { sec_idx, head_buf, head_cur, head_scroll, active_field, sort_state, filter_state, filter_scroll, filter_cursor, .. } =>
-            (*sec_idx, head_buf.as_str(), *head_cur, *head_scroll, *active_field, sort_state, filter_state, *filter_scroll, *filter_cursor),
+    let (sec_idx, head_buf, head_cur, head_scroll, active_field, sort_state, filter_state, filter_scroll, filter_cursor, editing) = match &app.sec_mode {
+        SectionMode::Props { sec_idx, head_buf, head_cur, head_scroll, active_field, sort_state, filter_state, filter_scroll, filter_cursor, editing, .. } =>
+            (*sec_idx, head_buf.as_str(), *head_cur, *head_scroll, *active_field, sort_state, filter_state, *filter_scroll, *filter_cursor, *editing),
         _ => return,
     };
 
@@ -2122,7 +2122,7 @@ pub fn render_sec_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
     let field_w    = left_w.saturating_sub(head_label.len()).min(22);
     let head_field: Line = if active_field == SecPropsField::Head {
         let mut spans = vec![Span::styled(head_label, dlabel_sel)];
-        spans.extend(super::text_field_spans(head_buf, head_cur, head_scroll, field_w, Style::default(), rev));
+        spans.extend(super::setting_value_spans(head_buf, head_cur, head_scroll, field_w, editing, rev));
         Line::from(spans)
     } else {
         let displayed: String = head_buf.chars().take(field_w).collect();
@@ -2194,7 +2194,7 @@ pub fn render_sec_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
         let head_active = active_field == SecPropsField::Head;
         let left_part: Vec<Span> = if head_active {
             let mut spans = vec![Span::styled(head_label, dlabel_sel)];
-            spans.extend(super::text_field_spans(head_buf, head_cur, head_scroll, field_w, Style::default(), rev));
+            spans.extend(super::setting_value_spans(head_buf, head_cur, head_scroll, field_w, editing, rev));
             spans
         } else {
             let displayed: String = head_buf.chars().take(field_w).collect();
