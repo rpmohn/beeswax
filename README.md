@@ -363,17 +363,18 @@ reader is looking at the box. The way out of that is an entry point per dialog,
 and Item Properties is the first of them. `Edit` and `Choices` are live over it
 and act on the dialog, following the row its own cursor is on — `Edit` on the
 item's text and its note, blank on the note file, on the statistics, and on an
-assignment with no editor behind it; `Choices` throughout, being the note on
-the Note row and the Assignment Profile on every other. One predicate per verb
+assignment with no editor behind it; `Choices` on every row but the Note,
+opening the Assignment Profile. One predicate per verb
 answers for the key, the F-key cell, the dialog's hint line and the menu entry
 together, so the four cannot drift apart.
 
 Category Properties is the second, and the one that shows the mechanism
 generalising: two dispatchers, `edit_field_available` and
 `choices_field_available`, answer by which box is open, so a dialog joins in
-with an arm apiece. Both verbs there are live on the Note field and nowhere
-else — the four text fields are live as the cursor reaches them, so typing is
-the editor, and the three match settings take Space. Two F-key tables and the
+with an arm apiece. `Edit` there is live on the Note field and on the three
+typed ones, and `Choices` on none of them — a typed setting waits for F2 now
+rather than taking letters as the cursor arrives, the three match settings take
+Space, and so does the Note. Two F-key tables and the
 function that chose between them came out when those cells became computed:
 F2, F3 and F8 are now three computed cells in one block, each asked of the same
 state its key is dispatched on. The remaining four dialogs are still dim, and
@@ -404,7 +405,39 @@ point at — so a pick re-points and leaves the name alone, and typing renames
 and leaves the category alone. The picker writes into the box rather than
 through to the model, which is what lets Esc still mean cancel; re-pointing a
 column to or from a Date category takes its date format with it, as adding one
-does. The two same-named Column Properties boxes are still two boxes. Its `Help` went with the rest, F1 turning out to be bound in the
+does. The two same-named Column Properties boxes are still two boxes.
+
+**A typed setting waits to be asked.** Agenda does not let one take text the
+moment the cursor reaches it: `Edit` opens it first. Three boxes did that
+already and the rest were live on arrival, which cost more than grammar — a
+live field takes every letter as text, so `j` and `k` could not navigate
+wherever the cursor sat on one, the single place in these boxes where the vi
+keys did not work. Two handlers carried explicit exceptions letting them past
+the editor in a digits-only width; nothing is text until asked now, so both
+came out rather than being extended. Enter completes a setting and Esc puts it
+back, the box staying either way, and a second press reaches the box itself —
+which needs the value `Edit` found, since the buffer *is* the box's copy of the
+setting, so cancelling the text is a restore and not a discard. Del clears a
+setting without opening it, bound on the ones that can mean something empty and
+left off the three required names, whose confirms skip an empty value: clearing
+one of those showed a blank setting that came back on Enter. A closed setting
+has to look closed, too, so the caret these fields drew whenever the cursor was
+on them gave way to the reversed value every other selected setting has always
+drawn. Tab and `j`/`k` now both walk the settings in every box that has
+settings to walk, Customize excepted, being a grid rather than a list.
+
+**Space opens the box behind an ellipsis.** Agenda gives an ellipsis setting
+Space the way it gives a list setting F3 — "press the Spacebar to display a
+secondary box". The sorting and statistics settings had it; the two Note rows
+did not. What they had instead was `Choices`, opening the very editor `Edit`
+opens: one key named for a list, with nothing to choose. Space opens both notes
+now and F3 opens neither, which empties `Choices` out of Category Properties
+altogether, nothing in that box offering a list. Item Properties keeps it on
+every row but the Note, where it opens the Assignment Profile. Item statistics
+and Section statistics still draw the ellipsis with nothing behind it; the
+second is not even in the tab order, being drawn dim and unreachable.
+
+Its `Help` went with the rest, F1 turning out to be bound in the
 Date Filter dialog alone, which keeps the label. So did the Assignment
 Profile's `InclCat`, a word that appeared in that one label and nowhere else in
 the program, over an F7 that steps a category search when one is open — and

@@ -1024,14 +1024,17 @@ fn handle_catmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Esc       => app.cat_props_cancel(),
         // F2 means "open what the cursor is on": the note's external editor on
         // the Note row, and the text of a typed setting on the other three.
-        // F3 stays the note's alone -- the typed settings have no list.
         KeyCode::F(2) | KeyCode::Char('i') if app.cat_props_typed_field() =>
             app.cat_props_begin_edit(),
         KeyCode::Delete if app.cat_props_typed_field() => app.cat_props_clear_field(),
-        KeyCode::F(2) | KeyCode::F(3) => app.cat_props_open_editor(),
+        // F3 is gone from this box: it opened the very editor F2 opens, and
+        // nothing here offers a list for Choices to show.
+        KeyCode::F(2) => app.cat_props_open_editor(),
         KeyCode::F(8) => { app.cat_props_default_field(); }
-        // Space cycles a fixed-option field, which here is one of the three
-        // match settings.  A text field swallows it above, in line_edit.
+        // Space has both of its box meanings here: it opens the secondary box
+        // behind the Note's ellipsis, and cycles the Yes/No of a match setting.
+        // An open text field swallows it above, in line_edit.
+        KeyCode::Char(' ') if app.cat_props_note_field() => app.cat_props_open_editor(),
         KeyCode::Char(' ') => app.cat_props_toggle(),
         KeyCode::Tab if modifiers.contains(KeyModifiers::SHIFT) => app.cat_props_field_prev(),
         // j / k navigate only when no text field is live: a text field runs
@@ -1568,6 +1571,10 @@ fn handle_item_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Enter                      => app.item_props_accept(),
         KeyCode::F(2)                       => app.item_props_edit(),
         KeyCode::F(3)                       => app.item_props_choices(),
+        // SPACE opens the box behind an ellipsis setting, which here is the
+        // Note.  F3 above no longer answers on that row -- it opened the same
+        // editor F2 does, so one key was named Choices with nothing to choose.
+        KeyCode::Char(' ')                  => app.item_props_open_ellipsis(),
         KeyCode::Up                         => app.item_props_cursor_up(),
         KeyCode::Down                       => app.item_props_cursor_down(),
         KeyCode::Home                       => app.item_props_cursor_home(),

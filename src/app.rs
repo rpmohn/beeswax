@@ -5097,8 +5097,11 @@ impl App {
     /// predicate rather than a bare `true` because the menu entry has to ask
     /// something, and because the answer stops being yes the moment a row here
     /// gains a chooser of its own.
+    /// F3 answers on every row but the Note: elsewhere it opens the Assignment
+    /// Profile, which is a real list of categories.
     pub fn item_props_can_choose(&self) -> bool {
         matches!(self.mode, Mode::ItemProps { .. })
+            && !matches!(self.mode, Mode::ItemProps { cursor: 1, .. })
     }
 
     pub fn item_props_edit(&mut self) {
@@ -5131,18 +5134,35 @@ impl App {
     }
 
     /// F3: Note field → open note editor (modal stays open); other fields → open Assignment Profile.
-    pub fn item_props_choices(&mut self) {
+    /// SPACE: open the secondary box behind an ellipsis setting.
+    ///
+    /// Agenda gives an ellipsis setting Space the way it gives a list setting
+    /// F3: "If the setting displays an ellipsis, press the Spacebar to display
+    /// a secondary box."  The Note row is the one here with a box behind it.
+    /// Item statistics draws an ellipsis too, but beeswax has no statistics
+    /// box to open, so Space has nothing to do on that row yet.
+    pub fn item_props_open_ellipsis(&mut self) {
         let (gi, cur) = match &self.mode {
             Mode::ItemProps { gi, cursor, .. } => (*gi, *cursor),
             _ => return,
         };
         if cur == 1 {
             self.pending_note = Some(NoteTarget::Item(gi));
-        } else {
-            self.item_props_start = None;   // handed to the Assignment Profile
-            self.mode = Mode::Normal;
-            self.assign_open();
         }
+    }
+
+    pub fn item_props_choices(&mut self) {
+        let cur = match &self.mode {
+            Mode::ItemProps { cursor, .. } => *cursor,
+            _ => return,
+        };
+        // The Note row is an ellipsis setting, not a list.  F3 used to open the
+        // very editor F2 opens, which named a key Choices and gave it nothing
+        // to choose; Space opens that box now.
+        if cur == 1 { return; }
+        self.item_props_start = None;   // handed to the Assignment Profile
+        self.mode = Mode::Normal;
+        self.assign_open();
     }
 
     /// Del: remove the selected assignment (only valid when cursor >= 4).
@@ -8932,9 +8952,20 @@ impl App {
                  CatMode::Props { active_field: CatPropsField::Note, .. })
     }
 
+    /// True on the Note row, the one setting in this box with a secondary box.
+    pub fn cat_props_note_field(&self) -> bool {
+        matches!(&self.cat_state.mode,
+                 CatMode::Props { active_field: CatPropsField::Note, .. })
+    }
+
+    /// Nothing in this box offers a list, so F3 names nothing here.
+    ///
+    /// The three match settings are Yes/No, cycled with Space; the typed ones
+    /// take F2; and the Note is an ellipsis, which Space opens.  F3 used to
+    /// open the same external editor F2 does -- a key named Choices with
+    /// nothing to choose.
     pub fn cat_props_can_choose(&self) -> bool {
-        if self.cat_props_typed_field() { return false; }
-        self.cat_props_can_edit()
+        false
     }
 
     pub fn cat_props_open_editor(&mut self) {

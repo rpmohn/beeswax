@@ -467,7 +467,9 @@ pub fn render_cat_props_modal(frame: &mut Frame, app: &App, area: Rect) {
         let fw = 20usize;
         let _iw = inner.width as usize;
 
-        // Read note live so it reflects edits made via F2/F3 without reopening Props.
+        // Read note live so it reflects edits made via F2 or SPACE without
+        // reopening Props.  F3 used to be a third way in and is gone: nothing
+        // in that box offers a list for Choices to show.
         let note_text = cat_note_for_id(&app.categories, *cat_id);
 
         // Agenda draws the three match settings for Standard categories only.

@@ -2532,6 +2532,7 @@ def main():
     IPCOL  = [alt("l"), "j", ENTER, "h", "j", F6]   # the same, with a Date column
     IPBAR  = "| Edit | Choices | | | | | | |"
     NOEDIT = "| | Choices | | | | | | |"
+    IPNOTE = "| Edit | | | | | | | |"
 
     def ip(keys, name="ip.bwx"):
         return panel(keys, name=name)
@@ -2546,9 +2547,13 @@ def main():
     # assignment apiece for Entry (a Date category) and the section head.
     # F2 has an editor behind the first two and nothing behind the rest --
     # Entry included, this view carrying no column to hand the calendar.
+    #
+    # Choices is named on every row but the Note, where it used to open the
+    # very editor F2 opens: elsewhere it opens the Assignment Profile, which is
+    # a real list.  The Note is an ellipsis setting, and Space opens it.
     checks.check("the bar names Edit only where F2 has an editor",
                  [ip_bar(n) for n in range(6)],
-                 [IPBAR, IPBAR, NOEDIT, NOEDIT, NOEDIT, NOEDIT])
+                 [IPBAR, IPNOTE, NOEDIT, NOEDIT, NOEDIT, NOEDIT])
     # The same row, once Entry is a column: F2 edits a Date assignment by
     # handing it to the column calendar, so the answer turns on the view as
     # well as on the row.  The section head stays blank, having no calendar.
@@ -3569,9 +3574,12 @@ def main():
     # Name field is the first of them, and Note file, which takes no text at
     # all, still names neither.
     EDIT_ONLY = "| Edit | | | | | | | |"
-    checks.check("Choices stays on the Note field, Edit reaches the typed ones",
+    # Choices used to be named on the Note row, where F3 opened the very editor
+    # F2 opens -- a key named Choices with nothing to choose.  Nothing in this
+    # box offers a list, so the bar names Choices nowhere in it now.
+    checks.check("Edit alone on the Note field, and on the typed ones",
                  (cbar(CatP), cbar(CatP + [TAB] * 3), cbar(CatP + [TAB] * 4)),
-                 (EDIT_ONLY, EDITED, BLANK))
+                 (EDIT_ONLY, EDIT_ONLY, BLANK))
     checks.check("and offers Default on the three match settings",
                  (cbar(CatP + [TAB] * 5), cbar(CatP + [TAB] * 6),
                   cbar(CatP + [TAB] * 7)),
@@ -3594,9 +3602,28 @@ def main():
                  ([catp_menu(CatP + [alt("e"), ch]) for ch in "ec"],
                   [catp_menu(CatP + [TAB] * 3 + [alt("e"), ch]) for ch in "ec"],
                   [catp_menu(CatP + [TAB] * 4 + [alt("e"), ch]) for ch in "ec"]),
-                 # True means the panel stayed open, so the entry was dim.  On
-                 # the Name field Edit now answers and Choices still does not.
-                 ([False, True], [False, False], [True, True]))
+                 # True means the panel stayed open, so the entry was dim.  Edit
+                 # answers on the Name and the Note; Choices answers on neither,
+                 # having been the Note's duplicate of Edit.
+                 ([False, True], [False, True], [True, True]))
+
+    # ── SPACE opens the box behind an ellipsis ──────────────────────────────
+    # Agenda gives an ellipsis setting Space the way it gives a list setting F3:
+    # "If the setting displays an ellipsis, press the Spacebar to display a
+    # secondary box."  Both Note rows drew the ellipsis and had no Space; what
+    # they had was F3, opening the same external editor F2 opens.
+    IPN  = ["j", F6, DOWN]                                    # Item Props, Note
+    CATN = CatP + [TAB] * 3                                   # Cat Props, Note
+    checks.check("SPACE opens the note, in both boxes that hold one",
+                 ([("Rang twice." in noted_by_menu(IPN + [k])) for k in (" ", F2, F3)],
+                  [("Rang twice." in noted_by_menu(CATN + [k])) for k in (" ", F2, F3)]),
+                 # F2 still opens it and F3 no longer does, in both.
+                 ([True, True, False], [True, True, False]))
+    # Item Properties keeps Choices where it means something: on every row but
+    # the Note, F3 opens the Assignment Profile, which is a real list.
+    checks.check("and Choices stays where a list really opens",
+                 (cbar(["j", F6]), cbar(["j", F6, DOWN])),
+                 ("| Edit | Choices | | | | | | |", EDIT_ONLY))
 
     # Note file is inert, in both boxes that have one.  Agenda's own Item and
     # Category Properties carry it as a typed setting -- "the source of this
@@ -3695,12 +3722,16 @@ def main():
                  [True, True])
     # The tab order skips what is not drawn, so the cursor cannot land on an
     # invisible field: five fields there, and Note file wraps round to Name.
+    # The bar cannot tell these rows apart any more -- every one of them names
+    # Edit alone, now that Choices is gone from the box -- so ask the rows what
+    # they are instead: F2 on the Note hands the file to $EDITOR, while on a
+    # typed setting it opens the text in place and no editor runs.
     checks.check("the tab order skips them, forward and back",
-                 (cbar(DATEP + [TAB] * 3), cbar(DATEP + [TAB] * 5),
-                  cbar(DATEP + [UP, UP])),
-                 # Five fields, so TAB*5 wraps round to Name -- a typed setting,
-                 # which names the Edit that opens it.
-                 (EDITED, "| Edit | | | | | | | |", EDITED))
+                 ("Rang twice." in noted_by_menu(DATEP + [TAB] * 3 + [F2]),
+                  "Rang twice." in noted_by_menu(DATEP + [TAB] * 5 + [F2]),
+                  "Rang twice." in noted_by_menu(DATEP + [UP, UP] + [F2])),
+                 # Five fields, so TAB*5 wraps round to Name, a typed setting.
+                 (True, False, True))
     # And F8 is never named on a field the dialog does not draw.
     checks.check("nor is Default offered anywhere in that box",
                  ["Default" in cbar(DATEP + [TAB] * k) for k in range(0, 5)],

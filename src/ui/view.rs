@@ -73,7 +73,7 @@ fn status_line(app: &App, width: u16) -> Line<'static> {
             // that this view carries as a column.
             match cursor {
                 0 => " Press F2 to edit the item text.",
-                1 => " Press F2 to edit the note.",
+                1 => " Press F2 or SPACE to open the note.",
                 2 => " The note file is read-only.",
                 3 => " Item statistics are read-only.",
                 _ if app.item_props_can_edit() =>
