@@ -41,8 +41,13 @@ fn render_final(
         .borders(Borders::ALL)
         .border_type(BorderType::Double)
         .title_top(Line::from(" Print ").alignment(Alignment::Center))
+        // The SPACE and +/- this used to name are how every cycling setting in
+        // every box works, and no other border spells them out; saying it here
+        // left no room for the key that is particular to this one.  F2 opens
+        // the file name for typing, which was bound from the start and said
+        // nowhere -- `edit_field_available` had no arm for Print until now.
         .title_bottom(
-            Line::from(" SPACE or +/- to change, ENTER to print, ESC to cancel ")
+            super::box_footer(app, true, "ENTER to print, ESC to cancel", dlg.width)
                 .alignment(Alignment::Center),
         )
         .style(app.theme.dialog_border);

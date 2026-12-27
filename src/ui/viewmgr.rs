@@ -155,6 +155,11 @@ pub fn render_view_props_overlay(frame: &mut Frame, app: &App, area: Rect) {
                        app.inactive_views.get(ii).unwrap_or(&app.view)
                    };
 
+    // Five boxes draw over this one; only the innermost names keys.
+    let vprops_focused = matches!(&app.vmgr_state.mode, ViewMgrMode::Props {
+        filter_state: FilterState::Closed, sort_state: SortState::Closed,
+        sec_sort_picker: None, sec_add_picker: None, view_stats_open: false, .. });
+
     let dlg = centered_rect(66, 19, area);
     frame.render_widget(Clear, dlg);
     let title = if is_new { " Add View " } else { " View Properties " };
@@ -163,7 +168,7 @@ pub fn render_view_props_overlay(frame: &mut Frame, app: &App, area: Rect) {
         .border_type(BorderType::Double)
         .style(app.theme.dialog_border)
         .title_top(Line::from(title).alignment(Alignment::Center))
-        .title_bottom(Line::from(" Press ENTER when done, ESC to cancel ").alignment(Alignment::Center));
+        .title_bottom(super::box_footer(app, vprops_focused, "ENTER when done, ESC to cancel", dlg.width).alignment(Alignment::Center));
     frame.render_widget(block.clone(), dlg);
     let inner = block.inner(dlg);
     let content = inner;
@@ -560,7 +565,7 @@ pub fn render_view_props_overlay(frame: &mut Frame, app: &App, area: Rect) {
         let block = Block::default()
             .borders(Borders::ALL)
             .title_top(Line::from(" Filter ").alignment(Alignment::Center))
-            .title_bottom(Line::from(" Press ENTER to accept ").alignment(Alignment::Center))
+            .title_bottom(super::box_footer(app, true, "ENTER to accept", dlg_rect.width).alignment(Alignment::Center))
             .style(app.theme.dialog_border);
         frame.render_widget(block.clone(), dlg_rect);
         let inner = block.inner(dlg_rect);
@@ -632,7 +637,7 @@ pub fn render_view_props_overlay(frame: &mut Frame, app: &App, area: Rect) {
             .borders(Borders::ALL)
             .style(app.theme.dialog_border)
             .title_top(Line::from(" Section Select ").alignment(Alignment::Center))
-            .title_bottom(Line::from(" Press ENTER to accept ").alignment(Alignment::Center));
+            .title_bottom(super::box_footer(app, true, "ENTER to accept", pick_rect.width).alignment(Alignment::Center));
         frame.render_widget(pick_block.clone(), pick_rect);
         let pick_inner = pick_block.inner(pick_rect);
 
@@ -770,7 +775,7 @@ pub fn render_date_filter_dialog(
         .borders(Borders::ALL)
         .border_type(BorderType::Double)
         .title(Line::from(" Date Filter ").alignment(Alignment::Center))
-        .title_bottom(Line::from(" Press ENTER to accept, ESC to cancel ").alignment(Alignment::Center))
+        .title_bottom(super::box_footer(app, !app.date_filter_child_open(), "ENTER to accept, ESC to cancel", dlg_rect.width).alignment(Alignment::Center))
         .style(app.theme.dialog_border);
     frame.render_widget(block.clone(), dlg_rect);
     let inner = block.inner(dlg_rect);

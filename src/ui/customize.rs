@@ -90,7 +90,8 @@ pub fn render_overlay(frame: &mut Frame, app: &App, area: Rect) {
         .border_style(border_style)
         .style(content_style)
         .title(Line::from(" Tools Customize ").alignment(Alignment::Center))
-        .title_bottom(Line::from(" Press ENTER when done, ESC to cancel ").alignment(Alignment::Center));
+        .title_bottom(super::box_footer(app, true, "ENTER when done, ESC to cancel", dlg.width)
+            .alignment(Alignment::Center));
     let inner = block.inner(dlg);
     frame.render_widget(block, dlg);
 

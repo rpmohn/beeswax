@@ -12202,6 +12202,21 @@ impl App {
     /// True when F8 would do something where the cursor is: the predicate the
     /// bar asks before naming the key, so the label and the binding cannot
     /// disagree about a field.
+    /// True when a box is drawn over the date filter: the F1 help popup or
+    /// the F3 calendar.  Both sit on top of it, and the filter's own border
+    /// must not name keys that belong to them -- see `ui::box_footer`.
+    ///
+    /// Asked of both twins, the filter being reachable from Section Properties
+    /// and from View Properties alike.
+    pub fn date_filter_child_open(&self) -> bool {
+        matches!(&self.sec_mode,
+                 SectionMode::Props { filter_state: FilterState::DateFilter { help, cal, .. }, .. }
+                     if *help || cal.is_some())
+        || matches!(&self.vmgr_state.mode,
+                    ViewMgrMode::Props { filter_state: FilterState::DateFilter { help, cal, .. }, .. }
+                        if *help || cal.is_some())
+    }
+
     pub fn default_field_available(&self) -> bool {
         match (&self.col_mode, &self.cat_state.mode, &self.vmgr_state.mode) {
             (ColMode::Props { active_field, date_fmt, .. }, _, _) => match active_field {
@@ -12252,6 +12267,16 @@ impl App {
     // Category Manager's, and a dialog of one is never up with a dialog of
     // another.
     pub fn edit_field_available(&self) -> bool {
+        // Print's File name, the one typed setting in that box.  F2 has been
+        // bound there since the box was written -- `handle_print` sends it to
+        // `print_begin_edit`, which answers on File and nowhere else -- and
+        // nothing said so: this predicate had no arm for it, so the bar stayed
+        // dim and the border that now reads from it said nothing either.
+        if matches!(self.print_mode,
+                    PrintMode::Final { field: PrintField::File, file_editing: false, .. })
+        {
+            return true;
+        }
         // A typed setting that is closed names the key that opens it; once it
         // is open the bar has nothing left to offer, the keys being the text's.
         if matches!(self.col_mode,

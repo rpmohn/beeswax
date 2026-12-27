@@ -605,7 +605,7 @@ pub fn render(frame: &mut Frame, app: &App) {
             .border_type(BorderType::Double)
             .title(title)
             .title_bottom(
-                Line::from(" Press ENTER when done, ESC to cancel ")
+                super::box_footer(app, true, "ENTER when done, ESC to cancel", modal_rect.width)
                     .alignment(Alignment::Center),
             )
             .style(app.theme.dialog_border);
@@ -803,8 +803,14 @@ pub fn render(frame: &mut Frame, app: &App) {
         let picker_rect = centered_rect(44, picker_h, area);
         frame.render_widget(Clear, picker_rect);
 
+        // This border was blank, the bar alone saying that F2 renames a
+        // category and F6 opens its properties -- and, with a search open,
+        // that F7 and F8 step through the matches.
         let block = Block::default().borders(Borders::ALL)
-            .title(box_title).style(app.theme.dialog_border);
+            .title(box_title)
+            .title_bottom(super::box_footer(app, !confirm_delete, "ENTER to accept, ESC to cancel", picker_rect.width)
+                .alignment(Alignment::Center))
+            .style(app.theme.dialog_border);
         frame.render_widget(block.clone(), picker_rect);
         let inner = block.inner(picker_rect);
 
@@ -866,7 +872,7 @@ pub fn render(frame: &mut Frame, app: &App) {
             .border_type(BorderType::Double)
             .title(" Column Properties ")
             .title_bottom(
-                Line::from(" Press ENTER when done, ESC to cancel ")
+                super::box_footer(app, true, "ENTER when done, ESC to cancel", modal_rect.width)
                     .alignment(Alignment::Center),
             )
             .style(app.theme.dialog_border);
@@ -1161,7 +1167,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         let block = Block::default()
             .borders(Borders::ALL)
             .title_top(Line::from(" Select Category ").alignment(Alignment::Center))
-            .title_bottom(Line::from(" Press ENTER to accept ").alignment(Alignment::Center))
+            .title_bottom(super::box_footer(app, true, "ENTER to accept", dlg_rect.width).alignment(Alignment::Center))
             .style(app.theme.dialog_border);
         frame.render_widget(block.clone(), dlg_rect);
         let inner = block.inner(dlg_rect);
@@ -1285,7 +1291,7 @@ pub fn render(frame: &mut Frame, app: &App) {
             .border_type(BorderType::Double)
             .title(" Item Properties ")
             .title_bottom(
-                Line::from(" Press ENTER when done, ESC to cancel ")
+                super::box_footer(app, true, "ENTER when done, ESC to cancel", modal_rect.width)
                     .alignment(Alignment::Center),
             )
             .style(app.theme.dialog_border);
@@ -1382,7 +1388,7 @@ pub fn render(frame: &mut Frame, app: &App) {
             .borders(Borders::ALL)
             .border_type(BorderType::Plain)
             .title_bottom(
-                Line::from(" Press ENTER to accept, ESC to cancel ")
+                super::box_footer(app, true, "ENTER to accept, ESC to cancel", dlg_rect.width)
                     .alignment(Alignment::Center),
             )
             .style(app.theme.dialog_border);
@@ -1411,7 +1417,7 @@ pub fn render(frame: &mut Frame, app: &App) {
             .borders(Borders::ALL)
             .border_type(BorderType::Plain)
             .title_bottom(
-                Line::from(" Press ENTER to accept, ESC to cancel ")
+                super::box_footer(app, true, "ENTER to accept, ESC to cancel", dlg_rect.width)
                     .alignment(Alignment::Center),
             )
             .style(app.theme.dialog_border);
@@ -1529,10 +1535,14 @@ pub fn render(frame: &mut Frame, app: &App) {
         let box_w  = 50u16;
         let dlg_rect = centered_rect(box_w, box_h, area);
         frame.render_widget(Clear, dlg_rect);
+        // The F2 here was written into the border and stayed there with a
+        // search open, where the bar says PrevSel and NextSel and F2 does
+        // nothing.  It comes from `box_footer` now, like every other box, and
+        // the keys this box owns outright follow it.
         let block = Block::default().borders(Borders::ALL)
             .title(" Assignment Profile ")
             .title_bottom(
-                Line::from(" Space=assign  F2=edit  Ins=add  Del=discard ")
+                super::box_footer(app, true, "Space=assign  Ins=add  Del=discard", dlg_rect.width)
                     .alignment(Alignment::Center),
             )
             .style(app.theme.dialog_border);
@@ -1674,7 +1684,13 @@ pub fn render(frame: &mut Frame, app: &App) {
             .border_type(BorderType::Double)
             .title(" Section Add ")
             .title_bottom(
-                Line::from(" F3=choose category   Enter=confirm   Esc=cancel ")
+                // Was " F3=choose category   Enter=confirm   Esc=cancel ",
+                // written out by hand: the only border left wording its own
+                // keys, and in a style no other box used.  F3 is bound on
+                // every field of this box, so the text was true -- it just had
+                // nothing keeping it true.
+                super::box_footer(app, true, "ENTER when done, ESC to cancel",
+                                  dlg_rect.width)
                     .alignment(Alignment::Center),
             )
             .style(app.theme.dialog_border);
@@ -1997,8 +2013,17 @@ pub fn render_calendar(
     // Box: 24 wide (22 inner); 11 tall with the Time row, 10 without.
     let cal_rect = centered_rect(24, if time.is_some() { 11 } else { 10 }, area);
     frame.render_widget(Clear, cal_rect);
+    // Twenty-four wide, so the border takes what fits and no more: the
+    // column calendar has F6 behind it and says so, while the date
+    // filter's calendar binds no F-key and has room for the way out.
+    // `box_footer` picks between them by what `labels_for` answers.
     let block = Block::default().borders(Borders::ALL)
-        .title(" Calendar ").style(app.theme.dialog_border);
+        .title(" Calendar ")
+        .title_bottom(super::box_footer(
+                app, !matches!(app.col_mode, ColMode::SetTime { .. }),
+                "ESC to cancel", cal_rect.width)
+            .alignment(Alignment::Center))
+        .style(app.theme.dialog_border);
     frame.render_widget(block.clone(), cal_rect);
     let inner = block.inner(cal_rect);
     let iw = inner.width as usize;
@@ -2083,7 +2108,7 @@ pub fn render_ask_save_dialog(frame: &mut Frame, app: &App, area: Rect) {
         .border_type(BorderType::Plain)
         .title(" Save Changes? ")
         .title_bottom(
-            ratatui::text::Line::from(" Press ENTER to accept, ESC to cancel ")
+            super::box_footer(app, true, "ENTER to accept, ESC to cancel", dlg.width)
                 .alignment(ratatui::layout::Alignment::Center),
         )
         .style(app.theme.dialog_border);
@@ -2117,13 +2142,19 @@ pub fn render_sec_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
         _ => return,
     };
 
+    // Four boxes draw over this one -- the filter picker, the date filter, the
+    // sort dialog and the category list -- and only the innermost names keys.
+    let sec_props_focused = matches!(filter_state, FilterState::Closed)
+        && matches!(sort_state, SortState::Closed)
+        && matches!(app.sec_mode, SectionMode::Props { head_pick: None, .. });
+
     let dlg = centered_rect(64, 11, area);
     frame.render_widget(Clear, dlg);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Double)
         .title_top(Line::from(" Section Properties ").alignment(Alignment::Center))
-        .title_bottom(Line::from(" Press ENTER when done, ESC to cancel ").alignment(Alignment::Center))
+        .title_bottom(super::box_footer(app, sec_props_focused, "ENTER when done, ESC to cancel", dlg.width).alignment(Alignment::Center))
         .style(app.theme.dialog_border);
     frame.render_widget(block.clone(), dlg);
     let inner = block.inner(dlg);
@@ -2370,7 +2401,7 @@ pub fn render_sec_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
         let block = Block::default()
             .borders(Borders::ALL)
             .title_top(Line::from(" Filter ").alignment(Alignment::Center))
-            .title_bottom(Line::from(" Press ENTER to accept ").alignment(Alignment::Center))
+            .title_bottom(super::box_footer(app, true, "ENTER to accept", dlg_rect.width).alignment(Alignment::Center))
             .style(app.theme.dialog_border);
         frame.render_widget(block.clone(), dlg_rect);
         let inner = block.inner(dlg_rect);
@@ -2475,7 +2506,7 @@ pub fn render_sort_dialog(
         .borders(Borders::ALL)
         .border_type(BorderType::Double)
         .title_top(Line::from(title.to_string()).alignment(Alignment::Center))
-        .title_bottom(Line::from(" Press ENTER when done, ESC to cancel ").alignment(Alignment::Center))
+        .title_bottom(super::box_footer(app, true, "ENTER when done, ESC to cancel", dlg.width).alignment(Alignment::Center))
         .style(app.theme.dialog_border);
     frame.render_widget(block.clone(), dlg);
     let inner = block.inner(dlg);
@@ -2652,7 +2683,7 @@ pub fn render_file_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
         .borders(Borders::ALL)
         .border_type(BorderType::Double)
         .title_top(Line::from(" File Properties ").alignment(Alignment::Center))
-        .title_bottom(Line::from(" Press ENTER when done, ESC to cancel ").alignment(Alignment::Center))
+        .title_bottom(super::box_footer(app, true, "ENTER when done, ESC to cancel", dlg.width).alignment(Alignment::Center))
         .style(app.theme.dialog_border);
     frame.render_widget(block.clone(), dlg);
     let inner = block.inner(dlg);
@@ -2715,7 +2746,7 @@ fn render_file_props_password_sub(frame: &mut Frame, app: &App, area: Rect, sub:
         .borders(Borders::ALL)
         .border_type(BorderType::Double)
         .title_top(Line::from(" Set File Password ").alignment(Alignment::Center))
-        .title_bottom(Line::from(" ENTER to confirm, ESC to cancel ").alignment(Alignment::Center))
+        .title_bottom(super::box_footer(app, true, "ENTER to confirm, ESC to cancel", dlg.width).alignment(Alignment::Center))
         .style(app.theme.dialog_border);
     frame.render_widget(block.clone(), dlg);
     let inner = block.inner(dlg);

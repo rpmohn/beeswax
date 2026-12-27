@@ -387,8 +387,31 @@ rather than taking letters as the cursor arrives, the three match settings take
 Space, and so does the Note. Two F-key tables and the
 function that chose between them came out when those cells became computed:
 F2, F3 and F8 are now three computed cells in one block, each asked of the same
-state its key is dispatched on. The remaining four dialogs are still dim, and
-the bottom bar is what names their keys.
+state its key is dispatched on.
+
+**A box names the keys it answers to on its own bottom border.** Section
+Properties reads `F2=edit  F3=choices  ·  ENTER when done, ESC to cancel` on
+its head and drops the `F2=edit` on Filter, where F2 does nothing; the Print
+box names the `F2=edit` that opens its file name, which was bound from the
+first and advertised nowhere; the calendar says `F6=set time`. The border is
+built from `fkeys::labels_for`, the very answer the F-key bar draws, so the
+two cannot come to disagree — and when that bar goes, nothing has to be
+worked out again. The bar sits at the far side of the screen from the box it
+describes, has six characters a cell to say anything in, and reads the same
+whether a box is open or not; a border has room for a word and is attached to
+the thing it is about.
+
+Only the box in front names anything. `labels_for` answers for whichever box
+is innermost, its chain testing the deepest state first, so a box underneath
+that asked unguarded named the keys of the box on top of it — Section
+Properties sat under the Date Filter reading `F1=help  F3=calendar`, neither of
+which does a thing in the box behind. A border too narrow for both keeps the
+keys and drops the way out: the category picker is 44 columns and reads
+`F2=edit  F6=properties`, the calendar 24 and reads `F6=set time` alone. A
+reader has already met ENTER and ESC; the keys are what the border is for. Too
+long for its box, a title is clipped at *both* ends without a word of
+complaint, which is what used to happen — `F2=edit` came off the front of the
+picker and the tail off the back.
 
 **Enter accepts a box, Esc cancels it.** Agenda promises both of every box, and
 Item Properties kept neither. Enter was bound to the text editor, so Esc was

@@ -46,9 +46,99 @@ pub fn yes_no_line(inner_w: usize, yes_active: bool, rev: ratatui::style::Style)
     ])
 }
 
-/// Build the status line that runs along the bottom of every screen:
-/// the file on the left, what is being looked at in the middle, the version on
-/// the right, and a screen's own movement hints just before it.
+/// What a bar cell's label says when a border says it instead.
+///
+/// A cell has six characters and has to abbreviate; a border has room for the
+/// word.  Empty for a label with no phrasing here, which is how a cell that
+/// means nothing to a reader stays off the border.
+fn border_verb(label: &str) -> &'static str {
+    match label {
+        "Edit"     => "edit",
+        "Choices"  => "choices",
+        "Default"  => "default",
+        "Help"     => "help",
+        "Calendar" => "calendar",
+        "Props"    => "properties",
+        "SetTime"  => "set time",
+        "PrevSel"  => "previous",
+        "NextSel"  => "next",
+        _          => "",
+    }
+}
+
+/// The keys the open box answers to, named for its own bottom border.
+///
+/// Read from `fkeys::labels_for`, the same answer the F-key bar draws, so a
+/// border cannot name a key the bar would not or miss one it would.  That is
+/// the point of moving them here: two places naming one key are two places to
+/// keep in step, and the bar is the one that sits at the far side of the
+/// screen from the box it describes.
+pub fn box_keys(app: &crate::app::App) -> Vec<String> {
+    crate::ui::fkeys::labels_for(app)
+        .iter()
+        .enumerate()
+        .filter_map(|(i, label)| {
+            let verb = border_verb(label);
+            if verb.is_empty() { None } else { Some(format!("F{}={}", i + 1, verb)) }
+        })
+        .collect()
+}
+
+/// A box's bottom border: the keys it answers to, then the way out of it.
+///
+/// `tail` is that way out, which every box has, and it reads last because it
+/// is the part a reader already knows.  A box with no key of its own gets the
+/// tail alone, exactly as it read before.
+///
+/// `focused` is false for a box with another drawn over it.  `labels_for`
+/// answers for whichever box is innermost -- its chain tests the deepest state
+/// first -- so a box underneath that asked unguarded would name the keys of
+/// the box on top of it: Section Properties sat under the Date Filter saying
+/// `F1=help  F3=calendar`, which belong to the filter and do nothing in the
+/// box behind it.  Only the box a reader can act on names keys.
+/// `width` is the box's own width, and what the border is fitted to.  A title
+/// longer than its box is clipped at both ends without a word of complaint --
+/// `F2=edit` came off the front of the category picker and the tail off the
+/// back -- so the line is shortened here instead, and in the order that loses
+/// the least: the tail goes before the keys do, being the part a reader has
+/// already learnt, and the verbs go before the key names do.
+pub fn box_footer(app: &crate::app::App, focused: bool, tail: &str, width: u16)
+    -> ratatui::text::Line<'static>
+{
+    // Two corners, and a space inside each: what a title has to live in.
+    let room = (width as usize).saturating_sub(4);
+    let keys = if focused { box_keys(app) } else { Vec::new() };
+    let bare: Vec<String> = keys.iter()
+        .map(|k| k.split('=').next().unwrap_or(k).to_string())
+        .collect();
+
+    let with_tail = |k: &str| if k.is_empty() {
+        tail.to_string()
+    } else {
+        format!("{}  \u{00b7}  {}", k, tail)
+    };
+    // The tail goes first, then the verbs.  A verb is what the border is for:
+    // `F2 F6` tells a reader nothing the bar did not, while `F2=edit
+    // F6=properties` is the whole point of saying it here.
+    let tries = [
+        with_tail(&keys.join("  ")),
+        keys.join("  "),
+        with_tail(&bare.join(" ")),
+        bare.join(" "),
+        tail.to_string(),
+    ];
+    for t in tries {
+        if !t.is_empty() && t.chars().count() <= room {
+            return ratatui::text::Line::from(format!(" {} ", t));
+        }
+    }
+    ratatui::text::Line::from(String::new())
+}
+
+/// Build the status line that runs along the top of every screen, above the
+/// menu bar: the file on the left, what is being looked at in the middle, the
+/// name and version on the right, and a screen's own movement hints just
+/// before them.
 ///
 /// A path too long for its share is elided from the front rather than the
 /// back.  The end of a path says which file this is; the beginning only says

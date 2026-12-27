@@ -225,19 +225,23 @@ static VIEW_PROPS_NAME_FKEYS: FKeyLabels = FKeyLabels {
     normal: ["", "Edit", "", "", "", "", "", "", "", ""],
 };
 
-/// View Properties on the six fields that open something: Sections, the two
-/// sortings, the sort order, Filter and View statistics.  Those are the F3
-/// arms of `handle_vmgr_props`, and the only ones.
-///
-/// Section Properties has resolved its bar by field all along -- ItemSorting
-/// and Filter to Choices, Head to blank -- and this is its twin catching up.
-/// One table across all fifteen said Edit and Choices together, true on one
-/// field and six respectively, and on the seven toggles and View protection
-/// it said both while binding neither; Space is what works there, and the bar
-/// has no cell for it.
+// View Properties' six fields that open something -- Sections, the two
+// sortings, the sort order, Filter and View statistics -- are the F3 arms of
+// `handle_vmgr_props` and answer to CHOICES_FKEYS below, which is where a
+// table of their own went.  Section Properties has resolved its bar by field
+// all along, and this was its twin catching up.  One table across all fifteen
+// said Edit and Choices together, true on one field and six respectively, and
+// on the seven toggles and View protection it said both while binding neither;
+// Space is what works there, and the bar has no cell for it.
 
-/// Render the two-row, 10-section F-key bar into `area` (must be 2 rows tall).
-pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
+/// Every label the bar would show for the state the app is in: the table the
+/// chain picks, with the three computed cells laid over it.
+///
+/// Split out from the drawing so that a box can name its own keys on its own
+/// border from this same answer.  A second table beside this one would be a
+/// second place to keep in step, which is the fault the bar is being retired
+/// for; this way a border cannot say a key the bar would not.
+pub fn labels_for(app: &App) -> [&'static str; 10] {
     let def = if app.customize_state.is_some() {
         let sub = app.customize_state.as_ref().map(|s| &s.sub_mode);
         if matches!(sub, Some(CustomizeSubMode::EditHex { .. })) {
@@ -390,6 +394,12 @@ pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
     if app.default_field_available() { actions[7] = "Default"; }
     if app.edit_field_available()    { actions[1] = "Edit"; }
     if app.choices_field_available() { actions[2] = "Choices"; }
+    actions
+}
+
+/// Render the two-row, 10-section F-key bar into `area` (must be 2 rows tall).
+pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
+    let actions = labels_for(app);
     let actions = &actions;
 
     // Layout: sec0|sec1|...|sec9  — 9 pipe chars + 10 section widths = area.width

@@ -366,7 +366,7 @@ pub fn render_cat_confirm_delete_modal(frame: &mut Frame, app: &App, area: Rect)
         .borders(Borders::ALL)
         .border_type(BorderType::Plain)
         .title_bottom(
-            Line::from(" Press ENTER to accept, ESC to cancel ")
+            super::box_footer(app, true, "ENTER to accept, ESC to cancel", modal_rect.width)
                 .alignment(Alignment::Center),
         )
         .style(app.theme.dialog_border);
@@ -412,7 +412,7 @@ pub fn render_cat_props_modal(frame: &mut Frame, app: &App, area: Rect) {
             .border_type(BorderType::Double)
             .title(" Category Properties ")
             .title_bottom(
-                Line::from(" Press ENTER when done, ESC to cancel ")
+                super::box_footer(app, true, "ENTER when done, ESC to cancel", modal_rect.width)
                     .alignment(Alignment::Center),
             )
             .style(app.theme.dialog_border);

@@ -1290,7 +1290,9 @@ def main():
     def sub_box_h(keys, nkids=4):
         out = sub_screen(keys, nkids, save=False, fresh=True).split("\n")
         top = next((i for i, l in enumerate(out) if "Select Category" in l), None)
-        bot = next((i for i, l in enumerate(out) if "Press ENTER to accept" in l), None)
+        # Without the "Press": a box's border names its own keys now, and the
+        # tail is what is left of it once they have been read off.
+        bot = next((i for i, l in enumerate(out) if "ENTER to accept" in l), None)
         return None if top is None or bot is None else bot - top + 1
 
     checks.check("Ins does not resize the box",
@@ -4202,6 +4204,92 @@ def main():
     # Print > Final writes a plain text file: one run of lines, no margins and
     # no page breaks, wrapped at the Line width setting.  These read the file
     # rather than the screen, because the file is the thing being checked.
+    # ── A box names its own keys on its own border ──────────────────────────
+    # The F-key bar is going: it sits at the far side of the screen from the
+    # box it describes, has six characters a cell to say anything in, and says
+    # the same thing whether a box is open or not.  Each border reads from
+    # `fkeys::labels_for`, the very answer the bar draws, so the two cannot
+    # come to disagree -- and when the bar goes, nothing has to be re-derived.
+    checks.section("A box names the keys it answers to on its own border")
+
+    def footers(keys, name="footer.bwx", fixture=True, cols=100):
+        """Every box's bottom border, innermost first, corners stripped."""
+        target = path(name)
+        if fixture:
+            fixtures.sections(target, 2, 2)
+        rows = screen(app.run(target, keys, keep=True, save=False,
+                              cols=cols)).split("\n")
+        out = []
+        for r in rows:
+            if "\u2518" in r or "\u255d" in r:
+                b = re.sub(r"^.*?[\u2514\u255a][\u2500\u2550]*", "", r.strip())
+                b = re.sub(r"[\u2500\u2550]*[\u2518\u255d].*$", "", b)
+                out.append(" ".join(b.split()))
+        return out
+
+    def footer(keys, **kw):
+        f = footers(keys, **kw)
+        return f[0] if f else ""
+
+    # Field by field, because the keys belong to the field and not to the box:
+    # the head answers to F2 and F3 both, and Filter to F3 alone.
+    checks.check("Section Properties names F2 and F3, by field",
+                 (footer(["k", F6]), footer(["k", F6, DOWN, DOWN])),
+                 ("F2=edit F3=choices \u00b7 ENTER when done, ESC to cancel",
+                  "F3=choices \u00b7 ENTER when done, ESC to cancel"))
+    # Print's F2 has been bound since the box was written and was named in
+    # neither place: `edit_field_available` had no arm for it, so the bar sat
+    # dim and the border read the same silence off it.
+    checks.check("Print names the F2 that was always bound there",
+                 (footer([alt("f"), "p"] + ["j"] * 4),
+                  footer([alt("f"), "p"] + ["j"] * 4 + [F2])),
+                 ("F2=edit \u00b7 ENTER to print, ESC to cancel",
+                  "ENTER to print, ESC to cancel"))
+    # Forty-four columns wide, which does not hold the keys and the way out
+    # together.  The way out goes: a reader has already met ENTER and ESC,
+    # where `F2=edit` is what the border exists to say.  Clipping is what
+    # happened before, and it took `F2=edit` off the front.
+    checks.check("a border too narrow for both keeps the keys",
+                 (footer([alt("l")]), footer([alt("l"), "/"])),
+                 ("F2=edit F6=properties", "F7=previous F8=next"))
+    # The calendar is narrower still at twenty-four, and the same call serves
+    # two of them: the column calendar has F6 behind it, the date filter's has
+    # no F-key at all and spends the room on the way out instead.
+    #
+    # The second is read as "no F-key anywhere" rather than by its text.  That
+    # calendar is drawn over two boxes and its border shares a screen row with
+    # theirs, so which fragment a scrape calls "the footer" is a matter of
+    # where the punched-through corners fall -- `ENT| |cel` is the date
+    # filter's border with the calendar through the middle of it.  What the
+    # check is really after survives that: the box binds nothing.
+    checks.check("and the calendar, narrower still, says what it has",
+                 (footer([alt("l"), "j", ENTER, "l", F3]),
+                  [f for f in footers([F6, DOWN, DOWN, F3, DOWN, DOWN, F3,
+                                       DOWN, F3],
+                                      fixture=False, name="dfcal.bwx")
+                   if re.search(r"F\d+=", f)]),
+                 ("F6=set time", []))
+    # `labels_for` answers for whichever box is innermost -- its chain tests
+    # the deepest state first -- so a box underneath that asked unguarded
+    # named the keys of the box on top of it.  Section Properties sat under
+    # the Date Filter saying F1=help and F3=calendar, which do nothing in it.
+    checks.check("a box under another does not name the keys of the box on top",
+                 footers([F6, DOWN, DOWN, F3, DOWN, DOWN, F3, DOWN],
+                         fixture=False, name="dfnest.bwx"),
+                 ["F1=help F3=calendar \u00b7 ENTER to accept, ESC to cancel",
+                  "ENTER when done, ESC to cancel"])
+    # And one layer deeper: the F1 popup covers the filter, which stops naming
+    # F1 and F3 in its turn.  Any F-key, not those two -- this is what stands
+    # in for the check on the bar's ten cells being blank here once the bar is
+    # gone, and that one would have caught a stale label of any kind where a
+    # match on two named keys would let F6 or F8 through.  The offenders are
+    # the value, so a failure says which border kept a key.
+    checks.check("however deep the boxes go",
+                 [f for f in footers([F6, DOWN, DOWN, F3, DOWN, DOWN, F3, DOWN, F1],
+                                     fixture=False, name="dfhelp2.bwx")
+                  if re.search(r"F\d+=", f)],
+                 [])
+
     checks.section("Printing writes what the view shows")
 
     PRINT_MENU = [alt("f"), "p"]   # File > Print
