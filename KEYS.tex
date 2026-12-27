@@ -141,18 +141,19 @@ now, Return among them, holding the one entry \key{View} \key{F9}.
 The underlined letter is usually the first one but need not be: File's last
 entry is \key{E}\underline{\key{x}}\key{it beeswax}, picked by its \key{x} as a
 File menu has spelled that since DOS, and \key{e} picks nothing.
-\key{Propert}\underline{\key{i}}\key{es...} answers to its \key{i} for the same
-reason, \key{Print...} having the \key{P}, and View's and Edit's Properties take
-that same \key{i}. \key{Hel}\underline{\key{p}} is opened by its \key{p}:
+\key{Propert}\underline{\key{i}}\key{es} answers to its \key{i} for the same
+reason, \key{Print} having the \key{P}, and every other Properties takes that
+same \key{i}; \key{Re}\underline{\key{p}}\key{osition} takes its \key{p},
+the \key{R} being Remove's. \key{Hel}\underline{\key{p}} is opened by its \key{p}:
 \key{Alt+h} is a column add, and the \key{e} went to Edit, which wants it more.
-Two tests in \texttt{src/menu.rs} hold the tables to unique letters and to
-leaving \key{h j k l} alone.\\[3pt]
+Three tests in \texttt{src/menu.rs} hold the tables to unique letters, to
+Properties taking its \key{i}, and to leaving \key{h j k l} alone.\\[3pt]
 \key{Edit} is the generic editor verbs --- \key{Undo} \key{Ctrl+Z},
 \key{Redo} \key{Ctrl+R}, \key{Delete} \key{x},
-\key{Du}\underline{\key{p}}\key{licate},
+\key{Dup}\underline{\key{l}}\key{icate},
 \key{Edit} \key{F2}, \key{Choices} \key{F3}, \key{Note} \key{F5},
-\key{Mark} \key{F7}, \key{Find...} \key{/},
-\key{Propert}\underline{\key{i}}\key{es...} \key{F6} --- each asked of
+\key{Mark} \key{F7}, \key{Find} \key{/},
+\key{Propert}\underline{\key{i}}\key{es} \key{F6} --- each asked of
 whatever the cursor is on.  \key{Choices} is three pickers decided by the
 column the cursor is in --- Assignment Profile in the main one, calendar on a
 date column, a category's children on any other --- and dims where \key{F3} is

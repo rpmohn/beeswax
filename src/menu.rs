@@ -50,10 +50,15 @@ pub struct SubItem {
     /// it on the right, or empty where there is none.
     ///
     /// Most of these are empty, and truthfully so: a menu entry and the
-    /// nearest key often differ.  Menu > View > Column > Properties opens the
-    /// column form; F6 on a column head opens the column properties dialog,
-    /// which is a different box.  Only a key that does the same thing goes
+    /// nearest key often differ.  Only a key that does the same thing goes
     /// here.
+    ///
+    /// Menu > View > Column > Properties used to be the example of that, and
+    /// was really an example of a bug: it opened the column *form* while F6 on
+    /// a column opened the column properties dialog, two boxes of one title.
+    /// Agenda has one -- "F10 View Column Properties ... SHORTCUT Highlight the
+    /// column head and press F6 (PROPS)" -- so the entry opens that one now,
+    /// and names F6 as the key that does the same thing.
     pub key:         &'static str,
     pub action:      MenuAction,
     pub children:    Option<&'static [SubSubItem]>,
@@ -109,8 +114,14 @@ static FILE_SUB: &[SubItem] = &[
     SubItem { label: "Save",        description: "Save current work to disk",                key: "Ctrl+S",   action: MenuAction::FileSave,       children: None },
     // Print and Properties both want a P.  Print keeps it, as a File menu
     // always gives it to Print, and Properties is picked by its i.
-    SubItem { label: "Print...",       description: "Print the current view to a file",        key: "Ctrl+P",   action: MenuAction::PrintFinal,     children: None },
-    SubItem { label: "Propert&ies...", description: "View or change file properties",          key: "",         action: MenuAction::FileProperties, children: None },
+    //
+    // Neither carries the ellipsis an entry that opens a box conventionally
+    // has.  Four entries had one, and several that open a box just as squarely
+    // had not -- Customize, both Adds, and the two Properties below -- so the
+    // mark said nothing about which entries open a box.  They all come off
+    // until there is a rule worth applying evenly.
+    SubItem { label: "Print",          description: "Print the current view to a file",        key: "Ctrl+P",   action: MenuAction::PrintFinal,     children: None },
+    SubItem { label: "Propert&ies",    description: "View or change file properties",          key: "",         action: MenuAction::FileProperties, children: None },
     // Picked by the x of Exit rather than the E, which is how a File menu has
     // spelled this since DOS.  Nothing else in this panel wants an E, so the
     // convention is speaking here and not a collision -- though the Edit menu
@@ -127,16 +138,22 @@ static FILE_SUB: &[SubItem] = &[
 static EDIT_SUB: &[SubItem] = &[
     SubItem { label: "Undo",           description: "Undo the last change",                    key: "Ctrl+Z",  action: MenuAction::Undo,       children: None },
     SubItem { label: "Redo",           description: "Redo the change just undone",             key: "Ctrl+R",  action: MenuAction::Redo,       children: None },
-    // Delete keeps the D a Delete entry has always had; Duplicate is picked by
-    // the p of Du&plicate, nothing else in this panel wanting one.
+    // Delete keeps the D a Delete entry has always had, so Duplicate is picked
+    // by the l of Dup&licate.  It had the p, which collided with nothing, but
+    // Print and Reposition hold that letter in other panels and a third claim
+    // on it is a collision waiting for whichever entry is added next; the l is
+    // spoken for nowhere but Tools > Launch.  An l is barred only on the bar
+    // itself, where it would swallow the quick add that Alt+l is -- a panel is
+    // already open by the time its letters are read, and nothing in a panel
+    // walks by h/j/k/l.
     SubItem { label: "Delete",         description: "Delete whatever the cursor is on",        key: "x",       action: MenuAction::Delete,    children: None },
-    SubItem { label: "Du&plicate",     description: "Make a copy just after this one",         key: "",        action: MenuAction::Duplicate, children: None },
+    SubItem { label: "Dup&licate",     description: "Make a copy just after this one",         key: "",        action: MenuAction::Duplicate, children: None },
     SubItem { label: "Edit",           description: "Edit whatever the cursor is on",          key: "F2",      action: MenuAction::Edit,       children: None },
     SubItem { label: "Choices",        description: "Pick a value or category for this row",  key: "F3",      action: MenuAction::Choices,    children: None },
     SubItem { label: "Note",           description: "Open the note for this item in $EDITOR",  key: "F5",      action: MenuAction::Note,       children: None },
     SubItem { label: "Mark",           description: "Mark a row, or every item in a section",  key: "F7",      action: MenuAction::Noop,       children: None },
-    SubItem { label: "Find...",        description: "Search forward for matching text",        key: "/",       action: MenuAction::Find,       children: None },
-    SubItem { label: "Propert&ies...", description: "View or change properties of this row",   key: "F6",      action: MenuAction::Properties, children: None },
+    SubItem { label: "Find",           description: "Search forward for matching text",        key: "/",       action: MenuAction::Find,       children: None },
+    SubItem { label: "Propert&ies",    description: "View or change properties of this row",   key: "F6",      action: MenuAction::Properties, children: None },
 ];
 
 // Properties used to head this list.  It went to the Edit menu, where the key
@@ -152,7 +169,7 @@ static ITEM_SUB: &[SubItem] = &[
     SubItem { label: "D&one",       description: "Mark the item done, or clear it again",     key: "F4",       action: MenuAction::MarkDone,   children: None },
     SubItem { label: "Discard",     description: "Discard the item from the file entirely",  key: "X",        action: MenuAction::Discard,    children: None },
     SubItem { label: "BrkAssign",   description: "Drop the item from this section, as Edit > Delete does", key: "x", action: MenuAction::BrkAssign, children: None },
-    SubItem { label: "Reposition",  description: "Move the item up or down its section",     key: "",         action: MenuAction::Reposition, children: None },
+    SubItem { label: "Re&position", description: "Move the item up or down its section",     key: "",         action: MenuAction::Reposition, children: None },
     SubItem { label: "Alarm",       description: "Set or edit an alarm for this item",      key: "",         action: MenuAction::Noop, children: None },
 ];
 
@@ -166,23 +183,31 @@ static ITEM_SUB: &[SubItem] = &[
 // implements either, so the wording here is the Manager's, the more general of
 // the two -- and the distinction has to come back when they are written.
 static CATEGORY_SUB: &[SubItem] = &[
-    SubItem { label: "Manager",     description: "Open the Category Manager",               key: "F9",       action: MenuAction::CategoryManager, children: None },
-    SubItem { label: "Properties",  description: "View or change category properties",      key: "",         action: MenuAction::Noop,            children: None },
-    SubItem { label: "Add",         description: "Add a new category",                      key: "",         action: MenuAction::Noop,            children: None },
-    SubItem { label: "Discard",     description: "Discard the current category",            key: "",         action: MenuAction::Noop,            children: None },
-    SubItem { label: "Reposition",  description: "Move the category up or down, or in and out a level", key: "", action: MenuAction::CategoryReposition, children: None },
+    SubItem { label: "Manager",     description: "Open the Category Manager",                           key: "F9", action: MenuAction::CategoryManager, children: None },
+    SubItem { label: "Propert&ies", description: "View or change category properties",                  key: "",   action: MenuAction::Noop,            children: None },
+    SubItem { label: "Add",         description: "Add a new category",                                  key: "",   action: MenuAction::Noop,            children: None },
+    SubItem { label: "Discard",     description: "Discard the current category",                        key: "",   action: MenuAction::Noop,            children: None },
+    SubItem { label: "Re&position", description: "Move the category up or down, or in and out a level", key: "",   action: MenuAction::CategoryReposition, children: None },
 ];
 
+// Properties is picked by the i of Propert&ies, as it is on every other panel
+// that has one.  It had the P here and in Category below, the only two of the
+// five that did; File gave its P to Print and the rest followed, and these two
+// were simply missed.  Nothing in either panel wants an I.
 static COLUMN_SUB: &[SubSubItem] = &[
-    SubSubItem { label: "Properties", description: "Edit the current column's name and width", key: "",         action: MenuAction::ColumnProperties },
-    SubSubItem { label: "Add",        description: "Add a new column to the view",              key: "",         action: MenuAction::ColumnAdd },
-    SubSubItem { label: "Delete",     description: "Delete the current column from the view",   key: "",         action: MenuAction::ColumnDelete },
-    SubSubItem { label: "Reposition", description: "Move the current column left or right",     key: "",         action: MenuAction::ColumnReposition },
+    SubSubItem { label: "Propert&ies", description: "View or change column properties",        key: "F6", action: MenuAction::ColumnProperties },
+    SubSubItem { label: "Add",         description: "Add a new column to the view",            key: "",   action: MenuAction::ColumnAdd },
+    SubSubItem { label: "Remove",      description: "Remove the current column from the view", key: "",   action: MenuAction::ColumnDelete },
+    SubSubItem { label: "Re&position", description: "Move the current column left or right",   key: "",   action: MenuAction::ColumnReposition },
 ];
 
+// Remove keeps its own R in both panels.  Reposition wanted that letter in the
+// Column panel, which is the only one holding both -- so Reposition took the p
+// of Re&position instead, in all three panels that have one, rather than one
+// label answering to two letters depending on which panel it was read in.
 static SECTION_SUB: &[SubSubItem] = &[
-    SubSubItem { label: "Add",    description: "Add a new section to the view",       key: "",         action: MenuAction::SectionAdd },
-    SubSubItem { label: "Remove", description: "Remove the current section from view", key: "x",        action: MenuAction::SectionRemove },
+    SubSubItem { label: "Add",    description: "Add a new section to the view",            key: "",  action: MenuAction::SectionAdd },
+    SubSubItem { label: "Remove", description: "Remove the current section from the view", key: "x", action: MenuAction::SectionRemove },
 ];
 
 static VIEW_SUB: &[SubItem] = &[
@@ -195,10 +220,10 @@ static VIEW_SUB: &[SubItem] = &[
 ];
 
 static UTILITIES_SUB: &[SubItem] = &[
-    SubItem { label: "Customize",   description: "Customize Agenda settings",               key: "",         action: MenuAction::Customize, children: None },
+    SubItem { label: "Customize",   description: "Customize beeswax settings",               key: "",         action: MenuAction::Customize, children: None },
     SubItem { label: "Execute",     description: "Execute a macro",                         key: "",         action: MenuAction::Noop, children: None },
-    SubItem { label: "Show",        description: "Show system or Agenda information",       key: "",         action: MenuAction::Noop, children: None },
-    SubItem { label: "Questions",   description: "Answer Agenda setup questions",           key: "",         action: MenuAction::Noop, children: None },
+    SubItem { label: "Show",        description: "Show system or beeswax information",       key: "",         action: MenuAction::Noop, children: None },
+    SubItem { label: "Questions",   description: "Answer beeswax setup questions",           key: "",         action: MenuAction::Noop, children: None },
     SubItem { label: "Trash",       description: "Empty the trash",                         key: "",         action: MenuAction::Noop, children: None },
     SubItem { label: "Launch",      description: "Launch another program",                  key: "",         action: MenuAction::Noop, children: None },
 ];
@@ -271,6 +296,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every entry named Properties is picked by the i of `Propert&ies`.
+    ///
+    /// Five panels have one -- File, Edit, Category, View and View > Column --
+    /// and two of them held the P until this test was written.  One of those
+    /// two is dim and unimplemented, so no check of behaviour can reach it by
+    /// any key: this is the only thing that holds it to the rule.
+    #[test]
+    fn properties_is_always_picked_by_its_i() {
+        fn holds(whose: &str, label: &str, seen: &mut usize) {
+            if pick_text(label).starts_with("Properties") {
+                *seen += 1;
+                assert_eq!(pick_letter(label), Some('I'),
+                           "{whose} picks {} by {:?} rather than I",
+                           pick_text(label), pick_letter(label));
+            }
+        }
+        let mut seen = 0usize;
+        for top in MENU_BAR {
+            for sub in top.sub {
+                holds(pick_text(top.label).as_str(), sub.label, &mut seen);
+                for child in sub.children.unwrap_or(&[]) {
+                    holds(pick_text(sub.label).as_str(), child.label, &mut seen);
+                }
+            }
+        }
+        // Or the walk could find none and pass having proved nothing.
+        assert_eq!(seen, 5, "the bar should carry five Properties entries");
     }
 
     /// No menu may be opened by `h`, `j`, `k` or `l`.

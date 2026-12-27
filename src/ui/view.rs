@@ -96,27 +96,31 @@ fn status_line(app: &App, width: u16) -> Line<'static> {
 pub fn render(frame: &mut Frame, app: &App) {
     let area = frame.area();
 
+    // The status line sits above the menu bar, the two of them reading as one
+    // header: what file and view this is, then the names of the menus.  It was
+    // at the foot of the screen under the F-key bar, which is now the only
+    // thing down there and is itself on its way out.
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
+            Constraint::Length(1),  // status line
             Constraint::Length(1),  // menu bar
             Constraint::Min(0),     // body
             Constraint::Length(2),  // fkey bar
-            Constraint::Length(1),  // status line
         ])
         .split(area);
 
-    // ── Menu bar and status line ─────────────────────────────────────────
-    menu::render_bar(frame, chunks[0], app);
+    // ── Status line and menu bar ─────────────────────────────────────────
     frame.render_widget(
         Paragraph::new(status_line(app, area.width)).style(app.theme.bar),
-        chunks[3],
+        chunks[0],
     );
+    menu::render_bar(frame, chunks[1], app);
 
     // ── Body ─────────────────────────────────────────────────────────────
     let body_block = Block::default().borders(Borders::NONE);
-    let body_inner = body_block.inner(chunks[1]);
-    frame.render_widget(body_block, chunks[1]);
+    let body_inner = body_block.inner(chunks[2]);
+    frame.render_widget(body_block, chunks[2]);
 
     // Column layout: left columns | main items column | right columns.
     // Each added column occupies col.width + 1 chars (the +1 is the '·' prefix).
@@ -577,22 +581,26 @@ pub fn render(frame: &mut Frame, app: &App) {
     frame.render_widget(Paragraph::new(visible).style(app.theme.view_bg), body_inner);
 
     // ── F-key bar ─────────────────────────────────────────────────────────
-    fkeys::render_fkey_bar(frame, chunks[2], app);
+    fkeys::render_fkey_bar(frame, chunks[3], app);
 
     // ── Column form modal ─────────────────────────────────────────────────
     let show_form = matches!(app.col_mode, ColMode::Form { .. } | ColMode::Choices { .. });
     if show_form {
-        let (is_add, head_cat_idx, width_buf, width_cur, position, active_field) = match &app.col_mode {
-            ColMode::Form { is_add, head_cat_idx, width_buf, width_cur, position, active_field, .. } |
-            ColMode::Choices { is_add, head_cat_idx, width_buf, width_cur, position, active_field, .. } =>
-                (*is_add, *head_cat_idx, width_buf.as_str(), *width_cur, *position, *active_field),
+        let (head_cat_idx, width_buf, width_cur, position, active_field) = match &app.col_mode {
+            ColMode::Form { head_cat_idx, width_buf, width_cur, position, active_field, .. } |
+            ColMode::Choices { head_cat_idx, width_buf, width_cur, position, active_field, .. } =>
+                (*head_cat_idx, width_buf.as_str(), *width_cur, *position, *active_field),
             _ => unreachable!(),
         };
 
         let modal_rect = centered_rect(64, 9, area);
         frame.render_widget(Clear, modal_rect);
 
-        let title = if is_add { " Column Add " } else { " Column Properties " };
+        // One name, and not the one it shared.  This box served the View >
+        // Column > Properties menu entry as well until that entry was pointed
+        // at the properties box F6 opens, which left two dialogs titled
+        // "Column Properties" doing two different jobs.
+        let title = " Column Add ";
         let block = Block::default().borders(Borders::ALL)
             .border_type(BorderType::Double)
             .title(title)
@@ -657,7 +665,7 @@ pub fn render(frame: &mut Frame, app: &App) {
             ColPos::Right => "Right of current column",
             ColPos::Left  => "Left of current column",
         };
-        let position_line = if is_add {
+        let position_line = {
             let pos_active = active_field == ColFormField::Position;
             let label = Span::styled(" Position:     ", if pos_active { dlabel_sel } else { dlabel });
             if pos_active {
@@ -665,8 +673,6 @@ pub fn render(frame: &mut Frame, app: &App) {
             } else {
                 Line::from(vec![label, Span::raw(pos_label)])
             }
-        } else {
-            Line::from(vec![Span::styled(" Position:     ", dlabel), Span::raw(pos_label)])
         };
 
         let form_lines = vec![

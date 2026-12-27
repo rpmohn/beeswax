@@ -64,10 +64,13 @@ pub fn status_bar(
     use ratatui::text::{Line, Span};
 
     let w     = width as usize;
+    // The name reads as part of the version it stands before -- `beeswax
+    // v0.1.0` -- which is what it is for.  On the menu bar, where it used to
+    // be, it stood alone at the far end and looked like a menu.
     let right = if hint.is_empty() {
-        format!("v{} ", env!("CARGO_PKG_VERSION"))
+        format!("beeswax v{} ", env!("CARGO_PKG_VERSION"))
     } else {
-        format!("{}  v{} ", hint, env!("CARGO_PKG_VERSION"))
+        format!("{}  beeswax v{} ", hint, env!("CARGO_PKG_VERSION"))
     };
     let prefix = " File: ";
     // The dirty marker is two characters either side of the path.

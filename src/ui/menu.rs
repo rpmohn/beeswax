@@ -26,8 +26,12 @@ pub fn render_bar(frame: &mut Frame, area: Rect, app: &App) {
         MenuState::Closed => None,
         MenuState::Sub { top, .. } | MenuState::SubSub { top, .. } => Some(top),
     };
+    // The bar is the menu names and nothing else.  `beeswax` used to sit at
+    // its right-hand end, where it read as a seventh menu one space too far
+    // away to be one; it is on the status line above now, next to the version
+    // it belongs with.
     frame.render_widget(
-        Paragraph::new(Line::from(with_name(top_spans(items, open, &app.theme), area.width)))
+        Paragraph::new(Line::from(top_spans(items, open, &app.theme)))
             .style(app.theme.bar),
         area,
     );
@@ -95,6 +99,10 @@ fn subsub_entries(children: &'static [SubSubItem]) -> Vec<Entry> {
     }).collect()
 }
 
+/// Which row the menu bar is drawn on: the header is the status line and then
+/// the bar, so the bar is row 1 and a panel hangs from row 2.
+const BAR_ROW: u16 = 1;
+
 /// The open menu's panel, and the nested one when an entry with children is
 /// open.  Drawn over the body, which is why it clears what is under it.
 pub fn render_panels(frame: &mut Frame, app: &App, area: Rect) {
@@ -106,7 +114,11 @@ pub fn render_panels(frame: &mut Frame, app: &App, area: Rect) {
     };
     let entries = sub_entries(items[top].sub);
     let anchor  = top_label_x(items).get(top).copied().unwrap_or(0);
-    let rect    = panel_rect(area, anchor, area.y + 1, &entries);
+    // The row under the bar -- which is the header's *second* row, the status
+    // line having moved above it.  A panel anchored at `y + 1`, as this was
+    // while the bar was the top row, now comes out over the bar's own names.
+    // `view::render` and `catmgr::render` set that order.
+    let rect    = panel_rect(area, anchor, area.y + BAR_ROW + 1, &entries);
     draw_panel(frame, app, rect, &entries, sub);
 
     if let MenuState::SubSub { cursor, .. } = app.menu {
@@ -197,19 +209,6 @@ fn draw_panel(frame: &mut Frame, app: &App, rect: Rect, entries: &[Entry], curso
     frame.render_widget(Paragraph::new(lines).style(app.theme.dialog), inner);
 }
 
-/// Put `beeswax` at the right-hand end of the row, where the bar has room for
-/// it.  A narrow terminal keeps the menus and drops the name.
-fn with_name(mut row: Vec<Span<'static>>, width: u16) -> Vec<Span<'static>> {
-    let name = "beeswax ";
-    let used: usize = row.iter().map(|s| s.content.chars().count()).sum();
-    let w = width as usize;
-    if used + name.chars().count() + 1 > w {
-        return row;
-    }
-    row.push(Span::raw(" ".repeat(w - used - name.chars().count())));
-    row.push(Span::raw(name));
-    row
-}
 
 /// One name on the bar, with its picking letter marked: that letter is what Alt
 /// reaches it by, and underlining it is how a menu bar has said so since menu

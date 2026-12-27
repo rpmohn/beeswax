@@ -164,6 +164,16 @@ unparseable date keeps you in the field, and that counts as unsaved.
 
 ### Menus
 
+The screen's first two rows are its header. The status line is the top one — the
+file, with a `*` either side of its name while there is unsaved work, the view in
+the middle, and `beeswax v0.1.0` at the right-hand end. The menu bar is the row
+under it. Neither used to be there: the status line sat at the very bottom,
+below the F-key bar, and the name sat at the right-hand end of the menu bar,
+where one space past Help made it read as a seventh menu. Together they make the
+name a label on the version rather than a stray word, and they leave the F-key
+bar as the only thing below the body — which is the point, that bar being on its
+way out now the menus name its keys.
+
 The bar along the top of the screen names the menus, each with its first letter
 underlined, and Alt with that letter opens one straight onto its entries. The
 bar stays where it is with that name highlighted, and the entries hang
@@ -204,8 +214,8 @@ there was one.
 | *letter* | Choose the entry in the open panel whose underlined letter it is |
 | Esc | Shut the nested panel, then the menu |
 
-`Edit` holds the generic editor verbs — Undo, Redo, Delete, Du**p**licate,
-Edit, **C**hoices, Note, Mark, Find... and Propert**i**es.... Nine of the ten
+`Edit` holds the generic editor verbs — Undo, Redo, Delete, Dup**l**icate,
+Edit, **C**hoices, Note, Mark, Find and Propert**i**es. Nine of the ten
 are verbs that already worked, and all but Duplicate name the key that does
 it. They are
 generic on purpose. What each one edits is whatever the cursor is on, which is
@@ -448,10 +458,29 @@ character, so eight fields across seven boxes opened at the end while the ninth
 opened at the start. They open at the start now, the stored scroll going back
 with them so a long value does not open scrolled to an end the caret has left.
 A value meant to go altogether has `Ctrl+K` and, without opening the setting at
-all, `Del`. The Customize screen keeps its caret at the end, alone: it is a grid
-of colour values rather than a box of settings, and a hex colour is replaced
-rather than edited. Tab and `j`/`k` now both walk the settings in every box that has
-settings to walk, Customize excepted, being a grid rather than a list.
+all, `Del`. The Customize screen held out for one commit, on the grounds that it
+is a grid of colour values rather than a box of settings and a hex colour gets
+replaced rather than edited; being the last editor to open at the end turned out
+to be the worse thing to be, so it opens at the start too. Tab and `j`/`k` walk
+the settings in every box that has settings to walk, Customize still excepted
+there, being a grid rather than a list.
+
+**One box called Column Properties, not two.** `View > Column > Properties`
+opened a different dialog from F6 on a column, both titled Column Properties:
+the first a cut-down form whose head could only be picked from the category
+list, the second the box that renames the head category and carries the seven
+date settings. Agenda has one — "Standard/Date/Numeric/Unindexed Column
+Properties/Add Box", serving Add and Properties both — and under *Modify Column
+Properties* it says so outright: "F10 View Column Properties … SHORTCUT
+Highlight the column head and press F6 (PROPS)". beeswax's split had been
+written into `menu.rs` as though it were intended, which is why it outlived
+three phases of this work. The entry opens the box F6 opens now, so
+`ColMode::Form` serves `Column Add` alone, `is_add` goes with the branches that
+read it, and the entry names `F6` as the key that does the same thing — which
+is the whole purpose of that column of the menu. Two things Agenda has that
+this still does not: one box for both commands rather than an Add box beside a
+Properties box, and `Link with other sections`, which has never existed in
+either.
 
 **Space opens the box behind an ellipsis.** Agenda gives an ellipsis setting
 Space the way it gives a list setting F3 — "press the Spacebar to display a
@@ -523,9 +552,35 @@ report. Any key closes it.
 The underlined letter is usually the first one, but it does not have to be:
 File's last entry is E**x**it beeswax with the `x` underlined, as a File menu
 has spelled that since DOS, and `x` is what chooses it. `e` chooses nothing.
-Propert**i**es... answers to its `i` for the same reason: Print... has the P,
-as a File menu always gives it to Print. View's and Edit's Properties take the
-same `i`, so the letter means one thing wherever it appears. Hel**p** is opened
+Propert**i**es answers to its `i` for the same reason: Print has the P,
+as a File menu always gives it to Print. Every other Properties takes that same
+`i`, so the letter means one thing wherever it appears — Edit's, View's, the
+Category menu's and the one under View › Column. The last two held the P until
+someone went looking: File had given its P away and the rest had followed,
+and those two were simply missed.
+
+Nothing carries an ellipsis any more. Four entries had one, and several that
+open a box just as squarely had not — Customize, both Adds, and View's and
+Column's Properties — so the mark said nothing about which entries open a box; they all come off until there is a rule worth applying
+evenly. `View › Column` says Remove rather than Delete now — the word Agenda
+indexes for columns and sections alike, and the one `View › Section` was
+already using. It asks before it removes, which it did not while it was called
+Delete: `x` on the same column head has always asked, and so has
+`View › Section › Remove`, so the entry was the odd one out and the word
+Delete was the only thing excusing it. The entry asks from any row, where `x`
+is held to a section head — on an item row `x` clears that cell instead, and
+one key cannot carry both meanings, while an entry that names the column it
+acts on has nothing to be told apart from. That wanted the `R` which Column had given Reposition, so
+Re**p**osition takes its `p` instead, in Item and Category as well as Column:
+picking only Column's would have left one label answering to `R` in two panels
+and `p` in a third, which is the fault above over again. File's Print keeps its
+own `p`, which is no conflict — a letter has to be unique within a panel, not
+across the bar, and `A`, `C`, `D`, `E`, `M`, `R` and `S` have each named more
+than one thing all along. Edit's Dup**l**icate gave the `p` up anyway: two
+claims on a letter are fine, but a third is a collision waiting for whichever
+entry is added next, and nothing but Tools › Launch wants an `l`. A panel's
+letters may be `h`, `j`, `k` or `l` freely — the bar's may not, that being
+where one would swallow a quick add. Hel**p** is opened
 by its `p`, because `h` adds a column — see below — and because `e` went to the
 Edit menu, which wants it far more; `p` came free when Print moved into File.
 
@@ -538,12 +593,14 @@ does not do, so the bar names more than the app does.
 
 No menu is opened by `h`, `j`, `k` or `l`, which is what keeps the menu chords
 and the quick adds below from colliding: the letter is tried against the menu
-names first, and the quick adds have what is left. Two unit tests in
-`src/menu.rs` hold the tables to that — one that no two entries of a bar or
-panel answer to the same letter, since those letters are how an open panel is
-picked from, and one that no menu is opened by `h`, `j`, `k` or `l`. The second
-exists because the Help menu was briefly named in a way that took `h` from the
-left-column quick add, which nothing on screen said.
+names first, and the quick adds have what is left. Three unit tests in
+`src/menu.rs` hold the tables to all of this — one that no two entries of a bar
+or panel answer to the same letter, since those letters are how an open panel is
+picked from; one that every entry named Properties is picked by its `i`, which
+is the only thing that can hold a *dimmed* entry to the rule, no key reaching
+one to be checked by anything else; and one that no menu is opened by `h`, `j`,
+`k` or `l`. The last exists because the Help menu was briefly named in a way
+that took `h` from the left-column quick add, which nothing on screen said.
 
 F10 opened the menu until the bar moved to the top of the screen. It is unbound
 now — the bar is already there, so a key whose only job was to raise it has

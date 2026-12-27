@@ -284,7 +284,6 @@ pub enum TimeField { Hour, Min, Sec }
 pub enum ColMode {
     Normal,
     Form {
-        is_add:       bool,
         head_cat_idx: Option<usize>,  // None = blank; Some = index into flatten_cats
         width_buf:    String,
         width_cur:    usize,
@@ -298,7 +297,6 @@ pub enum ColMode {
     },
     /// F3 Choices picker overlaid on the form.
     Choices {
-        is_add:        bool,
         head_cat_idx:  Option<usize>,
         width_buf:     String,
         width_cur:     usize,
@@ -3405,9 +3403,13 @@ impl App {
         match action {
             MenuAction::Quit         => { self.trigger_quit(); }
             MenuAction::About        => { self.about_open = true; }
-            MenuAction::ColumnAdd        => self.col_open_form(true,  ColFormField::Head),
-            MenuAction::ColumnProperties => self.col_open_form(false, ColFormField::Head),
-            MenuAction::ColumnDelete     => self.col_delete(),
+            MenuAction::ColumnAdd        => self.col_open_form(ColFormField::Head),
+            // The same box F6 opens on a column, which is how Agenda has it:
+            // "F10 View Column Properties ... SHORTCUT Highlight the column
+            // head and press F6 (PROPS)".  This used to open `ColMode::Form`
+            // with `is_add: false` -- a second, smaller box of the same name.
+            MenuAction::ColumnProperties => self.col_open_props(),
+            MenuAction::ColumnDelete     => self.col_ask_remove(),
             MenuAction::ColumnReposition => self.col_begin_move(),
             MenuAction::SectionAdd       => self.sec_open_add(SectionInsert::Below),
             MenuAction::SectionRemove    => self.sec_open_confirm_remove(),
@@ -4567,30 +4569,21 @@ impl App {
 
     // ── Column management ─────────────────────────────────────────────────────
 
-    pub fn col_open_form(&mut self, is_add: bool, focus: ColFormField) {
-        let flat = flatten_cats(&self.categories);
-        // col_cursor: 0 = items column, 1..n = added columns 0..n-1
-        let cur_idx = if self.col_cursor > 0 && !self.view.columns.is_empty() {
-            Some((self.col_cursor - 1).min(self.view.columns.len() - 1))
-        } else {
-            None
-        };
-        // Add: head starts blank. Properties/Width: pre-fill from current column.
-        let head_cat_idx = if is_add || cur_idx.is_none() {
-            None
-        } else {
-            let col_name = &self.view.columns[cur_idx.unwrap()].name;
-            flat.iter().position(|c| &c.name == col_name)
-        };
-        let width_buf = if is_add || cur_idx.is_none() {
-            crate::model::DEFAULT_COL_WIDTH.to_string()
-        } else {
-            self.view.columns[cur_idx.unwrap()].width.to_string()
-        };
+    /// Open the Column Add box.
+    ///
+    /// This was `col_open_form(is_add, focus)` and served the View > Column >
+    /// Properties menu entry too, with `is_add: false`: a second box, titled
+    /// "Column Properties", that pre-filled from the current column and whose
+    /// head could only be picked from the category list.  Agenda has one
+    /// Column Properties/Add box, and F6 and the menu command both open it, so
+    /// the entry points at `col_open_props` now and nothing reaches the
+    /// pre-filling branches.  A new column starts with a blank head and the
+    /// default width, which is all that is left.
+    pub fn col_open_form(&mut self, focus: ColFormField) {
+        let width_buf = crate::model::DEFAULT_COL_WIDTH.to_string();
         let width_cur = width_buf.chars().count();
         self.col_mode = ColMode::Form {
-            is_add,
-            head_cat_idx,
+            head_cat_idx: None,
             width_cur,
             width_buf,
             position:     ColPos::Right,
@@ -4612,9 +4605,24 @@ impl App {
         self.col_cursor = if new_len == 0 { 0 } else { self.col_cursor.min(new_len) };
     }
 
+    /// The box `x` and Del open from a column head.  The key is only let
+    /// through from a section head: on an item row it clears that cell
+    /// instead, and one key cannot carry both meanings.
     pub fn col_open_confirm_remove(&mut self) {
-        if self.col_cursor == 0 || self.view.columns.is_empty() { return; }
         if !matches!(self.cursor, CursorPos::SectionHead(_)) { return; }
+        self.col_ask_remove();
+    }
+
+    /// The same box from `View > Column > Remove`, which asks from any row: an
+    /// entry that names the column it acts on has no second meaning to be told
+    /// apart from, so there is nothing for a guard on the row to disambiguate.
+    ///
+    /// It used to call `col_delete` and take the column away where it stood,
+    /// while `x` on that same head asked first and `View > Section > Remove`
+    /// asked too.  The entry was labelled Delete then, which went some way to
+    /// excusing the difference; it says Remove now, which does not.
+    pub fn col_ask_remove(&mut self) {
+        if self.col_cursor == 0 || self.view.columns.is_empty() { return; }
         self.col_mode = ColMode::ConfirmRemove { yes: true };
     }
 
@@ -5585,14 +5593,14 @@ impl App {
         self.push_undo();
 
         let old_mode = std::mem::replace(&mut self.col_mode, ColMode::Normal);
-        if let ColMode::Form { is_add, head_cat_idx, width_buf, position, .. } = old_mode {
+        if let ColMode::Form { head_cat_idx, width_buf, position, .. } = old_mode {
             let flat   = flatten_cats(&self.categories);
             let flat_e = head_cat_idx.and_then(|i| flat.get(i));
             let name   = flat_e.map(|c| c.name.clone()).unwrap_or_default();
             let cat_id = flat_e.map(|c| c.id).unwrap_or(0);
             let width  = width_buf.trim().parse::<usize>().unwrap_or(12).max(1);
             let kind = flat_e.map(|c| c.kind).unwrap_or(CategoryKind::Standard);
-            if is_add {
+            {
                 let id = self.alloc_id();
                 let lc = self.view.left_count;
                 let (pos, new_lc) = if self.view.columns.is_empty() {
@@ -5613,17 +5621,6 @@ impl App {
                 let date_fmt = if kind == CategoryKind::Date { Some(DateFmt::default()) } else { None };
                 self.view.columns.insert(pos, Column { id, name, cat_id, width, format: ColFormat::NameOnly, date_fmt });
                 self.col_cursor = pos + 1;  // +1: 0=items column, 1..n=added columns
-            } else if !self.view.columns.is_empty() && self.col_cursor > 0 {
-                let idx = (self.col_cursor - 1).min(self.view.columns.len() - 1);
-                self.view.columns[idx].name   = name;
-                self.view.columns[idx].cat_id = cat_id;
-                self.view.columns[idx].width  = width;
-                // Preserve or update date_fmt based on new kind
-                if kind == CategoryKind::Date && self.view.columns[idx].date_fmt.is_none() {
-                    self.view.columns[idx].date_fmt = Some(DateFmt::default());
-                } else if kind != CategoryKind::Date {
-                    self.view.columns[idx].date_fmt = None;
-                }
             }
         }
     }
@@ -5685,10 +5682,10 @@ impl App {
         if let ColMode::Form { editing, pre_edit, .. } = &mut self.col_mode {
             *editing = false; *pre_edit = None;
         }
-        if let ColMode::Form { active_field, is_add, .. } = &mut self.col_mode {
+        if let ColMode::Form { active_field, .. } = &mut self.col_mode {
             *active_field = match active_field {
                 ColFormField::Head     => ColFormField::Width,
-                ColFormField::Width    => if *is_add { ColFormField::Position } else { ColFormField::Head },
+                ColFormField::Width    => ColFormField::Position,
                 ColFormField::Position => ColFormField::Head,
             };
         }
@@ -5698,9 +5695,9 @@ impl App {
         if let ColMode::Form { editing, pre_edit, .. } = &mut self.col_mode {
             *editing = false; *pre_edit = None;
         }
-        if let ColMode::Form { active_field, is_add, .. } = &mut self.col_mode {
+        if let ColMode::Form { active_field, .. } = &mut self.col_mode {
             *active_field = match active_field {
-                ColFormField::Head     => if *is_add { ColFormField::Position } else { ColFormField::Width },
+                ColFormField::Head     => ColFormField::Position,
                 ColFormField::Width    => ColFormField::Head,
                 ColFormField::Position => ColFormField::Width,
             };
@@ -5715,7 +5712,7 @@ impl App {
         if !matches!(active, ColFormField::Head | ColFormField::Position) { return; }
 
         let old = std::mem::replace(&mut self.col_mode, ColMode::Normal);
-        if let ColMode::Form { is_add, head_cat_idx, width_buf, width_cur, position, active_field, .. } = old {
+        if let ColMode::Form { head_cat_idx, width_buf, width_cur, position, active_field, .. } = old {
             let (kind, picker_cursor) = match active_field {
                 ColFormField::Head => {
                     let flat = flatten_cats(&self.categories);
@@ -5729,7 +5726,7 @@ impl App {
                 ColFormField::Width => unreachable!(),
             };
             self.col_mode = ColMode::Choices {
-                is_add, head_cat_idx, width_buf, width_cur, position, active_field,
+                head_cat_idx, width_buf, width_cur, position, active_field,
                 picker_cursor, picker_scroll: picker_cursor.saturating_sub(11), kind,
                 confirm_delete: false,
             };
@@ -5824,7 +5821,7 @@ impl App {
 
     pub fn col_choices_confirm(&mut self) {
         let old = std::mem::replace(&mut self.col_mode, ColMode::Normal);
-        if let ColMode::Choices { is_add, head_cat_idx, picker_cursor, width_buf, width_cur,
+        if let ColMode::Choices { head_cat_idx, picker_cursor, width_buf, width_cur,
                                   position, active_field, kind, .. } = old {
             let (new_head, new_pos) = match kind {
                 ChoicesKind::Category => (Some(picker_cursor), position),
@@ -5834,7 +5831,7 @@ impl App {
                 }
             };
             self.col_mode = ColMode::Form {
-                is_add, head_cat_idx: new_head, width_buf, width_cur,
+                head_cat_idx: new_head, width_buf, width_cur,
                 position: new_pos, active_field,
                 // Coming back from the list leaves nothing open for text.
                 editing: false, pre_edit: None,
@@ -5844,8 +5841,8 @@ impl App {
 
     pub fn col_choices_cancel(&mut self) {
         let old = std::mem::replace(&mut self.col_mode, ColMode::Normal);
-        if let ColMode::Choices { is_add, head_cat_idx, width_buf, width_cur, position, active_field, .. } = old {
-            self.col_mode = ColMode::Form { is_add, head_cat_idx, width_buf, width_cur, position, active_field,
+        if let ColMode::Choices { head_cat_idx, width_buf, width_cur, position, active_field, .. } = old {
+            self.col_mode = ColMode::Form { head_cat_idx, width_buf, width_cur, position, active_field,
                                             editing: false, pre_edit: None };
         }
     }
@@ -11996,14 +11993,15 @@ impl App {
                 .unwrap_or("")
                 .to_string()
         };
-        let len = existing.chars().count();
         if let Some(ref mut st) = self.customize_state {
-            // The caret stays at the end here, alone among the F2 editors.
-            // Customize is a grid of colour values and not a dialog box of
-            // settings -- README says as much about Tab and j/k -- and a hex
-            // colour is a value you replace outright rather than edit, so
-            // opening past the last character is what makes typing replace it.
-            st.sub_mode = CustomizeSubMode::EditHex { field_idx, buf: existing, char_cur: len };
+            // Caret on the first character; see `col_props_begin_edit`.
+            //
+            // This one was held back when the rest moved, on the grounds that
+            // Customize is a grid of colour values rather than a box of
+            // settings and a hex colour is replaced rather than edited.  It
+            // was the only F2 editor left opening at the end, which is a worse
+            // thing to be than inconsistent with its own nature.
+            st.sub_mode = CustomizeSubMode::EditHex { field_idx, buf: existing, char_cur: 0 };
         }
     }
 

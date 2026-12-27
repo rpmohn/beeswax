@@ -90,27 +90,31 @@ fn status_line(app: &App, width: u16) -> Line<'static> {
 pub fn render(frame: &mut Frame, app: &App) {
     let area = frame.area();
 
+    // The status line sits above the menu bar, the two of them reading as one
+    // header: what file and view this is, then the names of the menus.  It was
+    // at the foot of the screen under the F-key bar, which is now the only
+    // thing down there and is itself on its way out.
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
+            Constraint::Length(1),  // status line
             Constraint::Length(1),  // menu bar
             Constraint::Min(0),     // body
             Constraint::Length(2),  // fkey bar
-            Constraint::Length(1),  // status line
         ])
         .split(area);
 
-    // ── Menu bar and status line ─────────────────────────────────────────────
-    menu::render_bar(frame, chunks[0], app);
+    // ── Status line and menu bar ─────────────────────────────────────────────
     frame.render_widget(
         Paragraph::new(status_line(app, area.width)).style(app.theme.bar),
-        chunks[3],
+        chunks[0],
     );
+    menu::render_bar(frame, chunks[1], app);
 
     // ── Body ─────────────────────────────────────────────────────────────────
     let body_block = Block::default().borders(Borders::NONE);
-    let body_inner = body_block.inner(chunks[1]);
-    frame.render_widget(body_block, chunks[1]);
+    let body_inner = body_block.inner(chunks[2]);
+    frame.render_widget(body_block, chunks[2]);
 
     let flat = flatten_cats(&app.categories);
     let cursor = if flat.is_empty() {
@@ -311,7 +315,7 @@ pub fn render(frame: &mut Frame, app: &App) {
     render_cat_props_modal(frame, app, area);
 
     // ── F-key bar ─────────────────────────────────────────────────────────────
-    fkeys::render_fkey_bar(frame, chunks[2], app);
+    fkeys::render_fkey_bar(frame, chunks[3], app);
 }
 
 /// Render both category overlay modals (protected warning + confirm delete).

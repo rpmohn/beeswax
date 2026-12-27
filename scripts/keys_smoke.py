@@ -717,7 +717,7 @@ def main():
 
     CH, CL, CZ = "\x08", "\x0c", "\x1a"       # Ctrl+h / Ctrl+l / Ctrl+z
     COL_ADD    = [alt("l"), "j", ENTER] + [alt("l"), "j", "j", ENTER]
-    MENU_COL_MOVE = [alt("v"), "c", "r"]      # View > Column > Reposition
+    MENU_COL_MOVE = [alt("v"), "c", "p"]      # View > Column > Re&position
     BASE_COLS  = (0, ["Entry", "When"])
     SWAPPED    = (0, ["When", "Entry"])
 
@@ -746,8 +746,8 @@ def main():
     checks.check("the entry is called Reposition, as the other two are",
                  col_menu_row("eposition"), "Reposition")
     checks.check("the mode takes the status line over while it lasts",
-                 (col_screen(["l", "l"] + MENU_COL_MOVE)[-1],
-                  "View: " in col_screen(["l", "l"] + MENU_COL_MOVE + [ENTER])[-1]),
+                 (col_screen(["l", "l"] + MENU_COL_MOVE)[0],
+                  "View: " in col_screen(["l", "l"] + MENU_COL_MOVE + [ENTER])[0]),
                  (" Moving: h/l or \u2190/\u2192 to place the column,"
                   " Enter to keep it, Esc to put it back.",
                   True))
@@ -1998,8 +1998,8 @@ def main():
     # the mode's keys are bare and BareKey::dispatch swallows chords, so until
     # now the only instruction on screen named four keys that all did nothing.
     checks.check("the mode takes the status line over while it lasts",
-                 (cat_screen(MENU_CAT_MOVE)[-1],
-                  "Category Manager" in cat_screen(MENU_CAT_MOVE + [ENTER])[-1]),
+                 (cat_screen(MENU_CAT_MOVE)[0],
+                  "Category Manager" in cat_screen(MENU_CAT_MOVE + [ENTER])[0]),
                  (" Moving: j/k or \u2191/\u2193 reorder,"
                   " h/l or \u2190/\u2192 change level, Enter keeps, Esc reverts.",
                   True))
@@ -2043,7 +2043,7 @@ def main():
     checks.check("an undo inside a walk closes the walk",
                  (move_mode([C_K] + MENU_CAT_MOVE + ["k", C_Z, ESC]),
                   "Category Manager" in
-                      cat_screen([C_K] + MENU_CAT_MOVE + ["k", C_Z])[-1]),
+                      cat_screen([C_K] + MENU_CAT_MOVE + ["k", C_Z])[0]),
                  (BASE_CATS, True))
     # A save mid-walk commits it, the way it commits a half-typed item, so the
     # Esc that follows cannot put the category back behind what went to disk.
@@ -2247,8 +2247,8 @@ def main():
                  search_bar(list("abc") + [LEFT, "\x7f"]), "/: ac")
 
     # F2 on a colour field opens the hex editor over the existing value with the
-    # cursor at the end, so typing appends and the whole buffer -- '#' included
-    # -- is what the keys act on.
+    # caret on its first character, as F2 does everywhere, so typing goes in at
+    # the front; the whole buffer -- '#' included -- is what the keys act on.
     def hex_field(keys):
         target = path("hex.bwx")
         out = app.run(target, MENU_CUSTOMIZE + ["j", F2] + keys)
@@ -2257,12 +2257,14 @@ def main():
                 return line.split(":")[1].split()[0]
         return ""
 
-    checks.check("typing appends in the hex editor",
-                 hex_field(list("ff0000")), "#282828ff0000")
+    checks.check("typing goes in at the front of the hex editor",
+                 hex_field(list("ff0000")), "ff0000#282828")
     checks.check("Delete works there now",
-                 hex_field(list("ff0000") + [LEFT, DEL]), "#282828ff000")
+                 hex_field(list("ff0000") + [LEFT, DEL]), "ff000#282828")
+    # Non-vacuous against a single step: one LEFT then DEL would take the
+    # character before the caret's six-deep position and leave ff000#282828.
     checks.check("and Ctrl+Left is word motion, not one char",
-                 hex_field(list("ff0000") + [C_LEFT, DEL]), "282828ff0000")
+                 hex_field(list("ff0000") + [C_LEFT, DEL]), "f0000#282828")
 
     # edit_text_field takes the kill ring out of App to hold it alongside a
     # field that borrows App, and puts it back unconditionally. If it ever put
@@ -2286,23 +2288,48 @@ def main():
     checks.section("The menu bar names the menus and Alt opens them")
 
     def bars(keys, cols=100, name="bars.bwx", **kw):
-        """(top row, bottom row) after `keys`."""
+        """(menu bar, status line) after `keys`.
+
+        The status line is row 0 and the bar row 1: the status line moved above
+        the bar, so that the two read as one header and the foot of the screen
+        holds nothing but the F-key bar.
+        """
         target = path(name)
         fixtures.sections(target, 2, 3)
         rows = screen(app.run(target, keys, keep=True, save=False,
                               cols=cols, **kw)).split("\n")
-        return rows[0], rows[-1]
+        return rows[1], rows[0]
 
     TOP = " File  Edit  Item  Category  View  Tools  Help"
 
     top, status = bars([])
     checks.check("the bar names every menu", top.startswith(TOP), True)
-    checks.check("and carries the application name at its right end",
-                 top.endswith("beeswax"), True)
-    checks.check("the status line carries the file, the view and the version",
+    # The name came off the bar, where it sat one space past Help and read as a
+    # seventh menu.  It is on the status line now, in front of the version it
+    # stands for, and the bar is the menu names and nothing else.
+    checks.check("and nothing else -- the application name is off it",
+                 ("beeswax" in top, top.strip().endswith("Help")),
+                 (False, True))
+    checks.check("the status line carries the file, the view and the name",
                  ("File:" in status, "View: Initial View" in status,
-                  status.endswith("v" + VERSION)),
+                  status.endswith("beeswax v" + VERSION)),
                  (True, True, True))
+    # Which row each of them is on, and that the foot of the screen no longer
+    # holds a third bar: the status line is row 0, the menu bar row 1, and the
+    # F-key bar is all that is left under the body.
+    def header_and_foot(cols=100):
+        target = path("hdr.bwx")
+        fixtures.sections(target, 2, 3)
+        rows = screen(app.run(target, [], keep=True, save=False,
+                              cols=cols)).split("\n")
+        return rows[0], rows[1], rows[-1]
+
+    head, bar_row, foot = header_and_foot()
+    checks.check("and sits above the bar, the foot keeping only the F-key bar",
+                 (head.endswith("beeswax v" + VERSION),
+                  bar_row.startswith(TOP),
+                  "File:" in foot),
+                 (True, True, False))
 
     # A path too long for the room is cut at the front: the end of it says which
     # file this is, which is the half worth keeping.
@@ -2339,9 +2366,9 @@ def main():
     # The bar is the panel's anchor, so it stays put and keeps saying what else
     # is there.  It used to hand its row over to the entries instead.
     checks.check("and the bar keeps its names underneath it",
-                 rows[0].startswith(TOP), True)
+                 rows[1].startswith(TOP), True)
     checks.check("the panel hangs under the name that opened it",
-                 panel_x(rows) == rows[0].index("File"), True)
+                 panel_x(rows) == rows[1].index("File"), True)
     checks.check("and the status line says what the cursor is on",
                  bars([alt("f")])[1], " Save current work to disk")
     checks.check("ESC shuts the menu", is_open(panel([alt("f"), ESC])), False)
@@ -2372,7 +2399,7 @@ def main():
     nested = panel([alt("v")] + [DOWN]*3 + [RIGHT])
     checks.check("RIGHT opens a nested panel beside its parent",
                  ("Reposition" in "".join(nested),
-                  panel_x(nested) == nested[0].index("View")),
+                  panel_x(nested) == nested[1].index("View")),
                  (True, True))
     checks.check("and LEFT shuts it again",
                  "Reposition" in "".join(panel([alt("v")] + [DOWN]*3
@@ -2416,12 +2443,12 @@ def main():
     # screen it opens, where its key shuts that screen instead; Reposition
     # reaches a tree only the Category Manager shows.
     checks.check("Category > Manager is live on the View screen, dim on its own",
-                 ("Category Manager" in panel([alt("c"), "m"])[-1],
+                 ("Category Manager" in panel([alt("c"), "m"])[0],
                   "Reposition" in "".join(panel([F9, alt("c"), "m"]))),
                  (True, True))
     checks.check("and Reposition the other way about",
-                 (" Moving:" in panel([F9, alt("c"), "r"])[-1],
-                  " Moving:" in panel([alt("c"), "r"])[-1]),
+                 (" Moving:" in panel([F9, alt("c"), "p"])[0],
+                  " Moving:" in panel([alt("c"), "p"])[0]),
                  (True, False))
     # The whole View menu goes dim on the Category Manager: every entry in it
     # acts on a view that screen is not showing, and not one of the keys beside
@@ -2434,8 +2461,8 @@ def main():
     # cursor is on -- where naming a word to look for would have had to guess
     # at what the dialog behind it says.
     def unchanged_by(keys, letters):
-        before = panel(keys)[-1]
-        return [panel(keys + [ch])[-1] == before for ch in letters]
+        before = panel(keys)[0]
+        return [panel(keys + [ch])[0] == before for ch in letters]
 
     checks.check("the View menu is dim end to end on the Category Manager",
                  unchanged_by([F9, alt("v")], "miacs"), [True] * 5)
@@ -2465,7 +2492,7 @@ def main():
     checks.check("the panel names the key that does the same thing",
                  panel_row(file_panel, "Save"), "Save Ctrl+S")
     checks.check("and leaves the column empty where no key does",
-                 panel_row(file_panel, "Properties"), "Properties...")
+                 panel_row(file_panel, "Properties"), "Properties")
     checks.check("a triangle marks an entry that opens another panel",
                  panel_row(panel([alt("v")]), "Column"), "Column \u25b8")
     checks.check("a nested panel carries keys too",
@@ -2523,17 +2550,60 @@ def main():
     # in the description Manager inherited from it.
     checks.check("View no longer names Browse",
                  (panel_row(panel([alt("v")]), "Browse"),
-                  "Browse" in panel([alt("v")])[-1]),
+                  "Browse" in panel([alt("v")])[0]),
                  ("", True))
-    checks.check("View > Column is Properties, Add, Delete, Reposition",
+    # Properties names F6 now, which it could not while it opened a second box
+    # of its own: `SubItem::key` holds only a key that does the same thing, and
+    # until the entry was pointed at the box F6 opens, F6 did something else.
+    # Width is the half worth keeping: there is no entry for it, the setting
+    # living in the Properties box.  The other half used to be "and not Remove",
+    # which the entry list above now answers either way.
+    checks.check("View > Column is Properties, Add, Remove, Reposition",
                  (nested_entries(column_panel),
-                  ("Remove" in "".join(column_panel),
-                   "Width" in "".join(column_panel))),
-                 (["Properties", "Add", "Delete", "Reposition"], (False, False)))
-    checks.check("which lets Reposition answer to its R",
-                 " Moving: h/l" in panel([alt("l"), ENTER, "l",
-                                          alt("v"), "c", "r"])[-1],
-                 True)
+                  "Width" in "".join(column_panel)),
+                 (["Properties F6", "Add", "Remove", "Reposition"], False))
+    # Delete became Remove, the word Agenda indexes for columns and sections
+    # alike and the one View > Section was already using -- which wanted the R
+    # this panel had given Reposition.  Reposition took the p of Re&position
+    # instead, in all three panels that have one, rather than answer to two
+    # different letters depending on which panel it was read in.
+    # Both open a box now.  Column > Remove used to call `col_delete` and take
+    # the column away where it stood, while `x` on that same head asked first
+    # and Section > Remove asked too; the entry was labelled Delete then, which
+    # went some way to excusing it, and says Remove now, which does not.
+    # Section > Remove is dim anywhere but on a section head, hence the k.
+    SEC_RM = ["k", alt("v"), "s", "r"]
+    COL_RM = [alt("l"), ENTER, "l", alt("v"), "c", "r"]
+    checks.check("which lets Remove answer to its R in both panels",
+                 ("Remove Column"  in "".join(panel(COL_RM)),
+                  "Remove Section" in "".join(panel(SEC_RM))),
+                 (True, True))
+    checks.check("and the box is the one that does the removing",
+                 (layout([alt("v"), "c", "r", ENTER]),
+                  layout([alt("v"), "c", "r", ESC])),
+                 ((0, ["Entry"]), BASE_COLS))
+    # The entry asks from any row; `x` is held to a section head because on an
+    # item row it clears that cell, which is a meaning the entry cannot have.
+    checks.check("and the entry asks from an item row, where x means the cell",
+                 ("Remove Column" in "".join(panel(["j"] + COL_RM)),
+                  "Remove Column" in "".join(panel(["j", alt("l"), ENTER,
+                                                    "l", "x"])),
+                  "Remove Column" in "".join(panel(["k", alt("l"), ENTER,
+                                                    "l", "x"]))),
+                 (True, False, True))
+    checks.check("and Reposition to its p, here and under Item and Category",
+                 (" Moving: h/l" in panel([alt("l"), ENTER, "l",
+                                           alt("v"), "c", "p"])[0],
+                  " Moving:" in panel(["j", alt("i"), "p"])[0],
+                  " Moving:" in panel([F9, alt("c"), "p"])[0]),
+                 (True, True, True))
+    # Non-vacuous: Column's Remove does not still answer to the d it had, and
+    # no Reposition answers to the R that is Remove's now.
+    checks.check("and neither to the letter it used to take",
+                 (layout([alt("v"), "c", "d"]),
+                  " Moving:" in panel(["j", alt("i"), "r"])[0],
+                  " Moving:" in panel([F9, alt("c"), "r"])[0]),
+                 (BASE_COLS, False, False))
 
     # ── A letter that is not the first ──────────────────────────────────────
     # "E&xit beeswax" is drawn without its marker and picked by the x, which is
@@ -2547,8 +2617,8 @@ def main():
                  ("Quit" in bars([])[0], "Quit" in bars([F9])[0]), (False, False))
     # Print and Properties both want a P: Print has it, as a File menu always
     # gives it to Print, and Properties answers to its i instead.
-    checks.check("Print... carries the key that does the same thing",
-                 panel_row(file_panel, "Print..."), "Print... Ctrl+P")
+    checks.check("Print carries the key that does the same thing",
+                 panel_row(file_panel, "Print"), "Print Ctrl+P")
     checks.check("and Properties... is picked by its i, not its P",
                  ("File Properties" in "".join(panel([alt("f"), "i"])),
                   "File Properties" in "".join(panel([alt("f"), "r"]))),
@@ -2570,7 +2640,7 @@ def main():
     checks.check("and nothing opens it from under a dialog, mid-edit or mid-move",
                  ("Line width" in "".join(panel([F6, CTRL_P])),
                   "Line width" in "".join(panel(["j", "i"] + list("ab") + [CTRL_P])),
-                  "Line width" in "".join(panel(["j", alt("i"), "r", CTRL_P]))),
+                  "Line width" in "".join(panel(["j", alt("i"), "p", CTRL_P]))),
                  (False, False, False))
 
     # ── The Edit menu ───────────────────────────────────────────────────────
@@ -2586,10 +2656,10 @@ def main():
     checks.check("Edit names its verbs and the key that does each one",
                  [panel_row(edit_panel, label) for label in
                   ("Undo", "Redo", "Delete", "Duplicate", "Edit", "Choices",
-                   "Note", "Mark", "Find...", "Properties")],
+                   "Note", "Mark", "Find", "Properties")],
                  ["Undo Ctrl+Z", "Redo Ctrl+R", "Delete x", "Duplicate",
-                  "Edit F2", "Choices F3", "Note F5", "Mark F7", "Find... /",
-                  "Properties... F6"])
+                  "Edit F2", "Choices F3", "Note F5", "Mark F7", "Find /",
+                  "Properties F6"])
     # Choices is F3, which is three pickers and picks by the column the cursor
     # is in: the Assignment Profile in the main column, the calendar on a date
     # column, the category picker on any other.  Key and entry go through one
@@ -2625,10 +2695,10 @@ def main():
         return panel(keys, name=name)
 
     def ip_bar(n, base=None, name="ip.bwx"):
-        return " ".join(ip((base or IPROW) + [DOWN] * n, name)[-2].split())
+        return " ".join(ip((base or IPROW) + [DOWN] * n, name)[-1].split())
 
     def ip_hint(n, base=None, name="ip.bwx"):
-        return " ".join(ip((base or IPROW) + [DOWN] * n, name)[-1].split())
+        return " ".join(ip((base or IPROW) + [DOWN] * n, name)[0].split())
 
     # Six rows: the item's text, Note, Note file, Statistics, then one
     # assignment apiece for Entry (a Date category) and the section head.
@@ -2985,7 +3055,7 @@ def main():
     # `apply_snapshot` is undo's restore and marks it dirty, so the flag is put
     # back by hand.
     def ip_bar_file(keys):
-        return panel(keys, name="ipdirty.bwx")[-1]
+        return panel(keys, name="ipdirty.bwx")[0]
 
     checks.check("a cancelled box does not leave the file dirty",
                  ("File: *" in ip_bar_file(DEL_ROW + [ESC]),
@@ -3062,10 +3132,10 @@ def main():
     # and beeswax has not yet decided its own answer for.
     checks.check("Duplicate copies the item straight after it",
                  ("".join(panel([])).count("I01"),
-                  "".join(panel(["j", alt("e"), "p"])).count("I01")),
+                  "".join(panel(["j", alt("e"), "l"])).count("I01")),
                  (2, 4))
     checks.check("and is dimmed where a copy is not defined",
-                 ["Ctrl+Z" in "".join(panel(keys + [alt("e"), "p"]))
+                 ["Ctrl+Z" in "".join(panel(keys + [alt("e"), "l"]))
                   for keys in (["k"], [alt("l"), ENTER, "l"], [F9], ["j"])],
                  [True, True, True, False])
 
@@ -3148,8 +3218,8 @@ def main():
                                       cols=100)).split("\n"))
 
     checks.check("Duplicate copies the view and the cursor follows it",
-                 ("Initial View copy" in views_screen([F8, alt("e"), "p"]),
-                  "Initial View copy" in views_screen([F8, alt("e"), "p", F6])),
+                 ("Initial View copy" in views_screen([F8, alt("e"), "l"]),
+                  "Initial View copy" in views_screen([F8, alt("e"), "l", F6])),
                  (True, True))
     # F4 was a third binding for this screen's delete and the one key that meant
     # two things on two screens -- Done on the View screen.  Delete and x keep
@@ -3236,50 +3306,50 @@ def main():
     MOVED = ["\u2022 I00", "\u2022 I02", "\u2022 I01"] * 2
     checks.check("the fixture starts in file order", item_rows([]), PLAIN)
     checks.check("Reposition walks the item down its section",
-                 item_rows(["j", alt("i"), "r", "j", ENTER]), MOVED)
+                 item_rows(["j", alt("i"), "p", "j", ENTER]), MOVED)
     # Three UPs from the last item, the third with nowhere to go.
     checks.check("and the arrows move it as j and k do",
-                 item_rows(["j", "j", alt("i"), "r", UP, UP, UP, ENTER]),
+                 item_rows(["j", "j", alt("i"), "p", UP, UP, UP, ENTER]),
                  ["\u2022 I02", "\u2022 I00", "\u2022 I01"] * 2)
     checks.check("Esc puts the item back where the walk started",
-                 item_rows(["j", alt("i"), "r", "j", ESC]), PLAIN)
+                 item_rows(["j", alt("i"), "p", "j", ESC]), PLAIN)
     # Up and down again first, so what Esc undoes is a walk and not one swap.
     checks.check("however far it wandered on the way",
-                 item_rows(["j", alt("i"), "r", "j", "k", "k", ESC]), PLAIN)
+                 item_rows(["j", alt("i"), "p", "j", "k", "k", ESC]), PLAIN)
     # While it travels the row says so, and the bottom bar stands down: the keys
     # that matter are on the status line, where Agenda's instructions were too.
     checks.check("the travelling row carries a mark of its own",
-                 ("\u2195 I01" in "".join(panel(["j", alt("i"), "r", "j"])),
-                  "\u2195" in "".join(panel(["j", alt("i"), "r", "j", ENTER]))),
+                 ("\u2195 I01" in "".join(panel(["j", alt("i"), "p", "j"])),
+                  "\u2195" in "".join(panel(["j", alt("i"), "p", "j", ENTER]))),
                  (True, False))
     def fkey_row(keys):
         """The F-key bar's label row; fkeys() below is this with its own file."""
-        return " ".join(panel(keys)[-2].split())
+        return " ".join(panel(keys)[-1].split())
 
     # Only the first half of this pair is left.  The bar it used to come back
     # to is itself blank now, every key on it having been named by a menu, so
     # there is nothing a Reposition can take away and put back.  What the check
     # still says is that the move picks the blank table rather than a dialog's.
     checks.check("the F-key bar is blank while the move is on",
-                 fkey_row(["j", alt("i"), "r"]), "| | | | | | | | |")
+                 fkey_row(["j", alt("i"), "p"]), "| | | | | | | | |")
     checks.check("and the status line names the keys that do work",
-                 bars(["j", alt("i"), "r"])[1],
+                 bars(["j", alt("i"), "p"])[1],
                  " Moving: j/k or \u2191/\u2193 to place the item,"
                  " Enter to keep it, Esc to put it back.")
     # The walk is one edit held open until Enter, so one u takes the item all
     # the way home however many swaps it took to get there -- two here, the
     # third UP having had nowhere to go.
     checks.check("the whole walk is a single undo step",
-                 [item_rows(["j", "j", alt("i"), "r", UP, UP, UP, ENTER]
+                 [item_rows(["j", "j", alt("i"), "p", UP, UP, UP, ENTER]
                             + ["u"] * n) for n in (0, 1)],
                  [["\u2022 I02", "\u2022 I00", "\u2022 I01"] * 2, PLAIN])
     # Both of these need a real edit underneath to be worth anything: the u has
     # to reach past the walk to the nudge, which it could not do if the walk had
     # left a step of its own behind.
     checks.check("a walk that ends where it began is no edit at all",
-                 item_rows([C_J, alt("i"), "r", "j", "k", ENTER, "u"]), PLAIN)
+                 item_rows([C_J, alt("i"), "p", "j", "k", ENTER, "u"]), PLAIN)
     checks.check("nor are the steps that had nowhere to go",
-                 item_rows([C_J, "k", alt("i"), "r", "k", "k", ENTER, "u"]), PLAIN)
+                 item_rows([C_J, "k", alt("i"), "p", "k", "k", ENTER, "u"]), PLAIN)
 
     def lone_panel(keys):
         """Sections holding a single item each, where no move is possible."""
@@ -3290,11 +3360,11 @@ def main():
 
     checks.check("Reposition is dimmed wherever there is nowhere to go",
                  ["Alarm" in s for s in
-                  ("".join(panel(["k", alt("i"), "r"])),
-                   "".join(panel([alt("l"), ENTER, "l", alt("i"), "r"])),
-                   "".join(panel([F8, alt("i"), "r"])),
-                   lone_panel(["j", alt("i"), "r"]),
-                   "".join(panel(["j", alt("i"), "r"])))],
+                  ("".join(panel(["k", alt("i"), "p"])),
+                   "".join(panel([alt("l"), ENTER, "l", alt("i"), "p"])),
+                   "".join(panel([F8, alt("i"), "p"])),
+                   lone_panel(["j", alt("i"), "p"]),
+                   "".join(panel(["j", alt("i"), "p"])))],
                  [True, True, True, True, False])
 
     # ── The nudge: the same move with no mode around it ─────────────────────
@@ -3344,7 +3414,7 @@ def main():
         fixtures.sections(target, 2, 3)
         rows = screen(app.run(target, keys, keep=True, save=False,
                               cols=100)).split("\n")
-        return " ".join(rows[-2].split())
+        return " ".join(rows[-1].split())
 
     view_bar, cat_bar = fkeys([]), fkeys([F9])
     checks.check("the View screen's bar no longer names Edit, Note or Props",
@@ -3431,7 +3501,7 @@ def main():
     def df_bar(keys):
         rows = screen(app.run(path("dfbar.bwx"), DF_HELP + keys, keep=True,
                               save=False, cols=100)).split("\n")
-        return " ".join(rows[-2].split())
+        return " ".join(rows[-1].split())
 
     checks.check("the one dialog where F1 is bound still names it",
                  "Help" in df_bar([]), True)
@@ -3444,7 +3514,7 @@ def main():
                  ("Start / End Date" in df_help, "next friday" in df_help),
                  (True, True))
     checks.check("the popup's own bar says nothing, the box having said it",
-                 " ".join(df_help.split("\n")[-2].split()),
+                 " ".join(df_help.split("\n")[-1].split()),
                  "| | | | | | | | |")
 
     # InclCat was F7 in the Assignment Profile and named nothing at all: the
@@ -3470,7 +3540,7 @@ def main():
         fixtures.sections(target, 2, 3)
         rows = screen(app.run(target, keys, keep=True, save=False,
                               cols=100)).split("\n")
-        return " ".join(rows[-2].split())
+        return " ".join(rows[-1].split())
 
     BLANK_ROW = "| | | | | | | | |"
     ADDCOL  = [alt("l"), "j", ENTER]    # quick-add a column to have one at all
@@ -3497,6 +3567,48 @@ def main():
                  [("Select category for column head" in "".join(panel(props + [k])))
                   for k in (F2, F3, F6)],
                  [False, True, False])
+
+    # ── One box called Column Properties, not two ───────────────────────────
+    # View > Column > Properties opened `ColMode::Form { is_add: false }`: a
+    # second, smaller box of the same title, with a head that could only be
+    # picked and none of the date settings.  Agenda has one box -- "F10 View
+    # Column Properties ... SHORTCUT Highlight the column head and press F6
+    # (PROPS)" -- so the entry opens the one F6 opens, and `ColMode::Form`
+    # serves Column Add alone.
+    CPMENU = [alt("v")] + [DOWN] * 3 + [ENTER, ENTER]
+
+    def colbox(keys, name="cbox.bwx"):
+        """A bordered dialog's own rows: its title and its settings."""
+        return [r.strip() for r in panel(keys, name=name)
+                if "\u2551" in r or "\u2554" in r or "\u255a" in r]
+
+    checks.check("the menu's Properties opens the very box F6 opens",
+                 colbox(ADDCOL + ["l"] + CPMENU) == colbox(props),
+                 True)
+    # Non-vacuous twice over: the box that opens has a setting the form never
+    # had, and lacks the one setting the form has that it does not.
+    checks.check("and it is that box, not the form that shared its name",
+                 ("Date separator" in "".join(panel(ADDCOL + ["l"] + CPMENU)),
+                  "Position:"      in "".join(panel(ADDCOL + ["l"] + CPMENU))),
+                 (True, False))
+    checks.check("and the form answers to the other name alone",
+                 ("Column Add"        in "".join(panel(ADDFORM)),
+                  "Column Properties" in "".join(panel(ADDFORM))),
+                 (True, False))
+    # The entry can name a key now, which is the whole test of whether two
+    # entries do the same thing: `SubItem::key` is documented as holding only
+    # a key that does, and this one was empty because it did not.
+    checks.check("the entry names F6, being the key that does the same thing",
+                 "Properties F6" in " ".join(
+                     " ".join(r.split()) for r in panel([alt("v")] + [DOWN] * 3 + [ENTER],
+                                                        name="csub.bwx")),
+                 True)
+    # On the item column there is no column to open, and `col_open_props`
+    # refuses rather than opening an empty box.  It used to open the form with
+    # a blank head, which `col_form_confirm` then refused on ENTER.
+    checks.check("and on the item column it opens nothing at all",
+                 "Column Properties" in "".join(panel(CPMENU, name="cnone.bwx")),
+                 False)
 
     # And the picker that form opens is really two pickers, which is where the
     # split first went wrong.  F3 on Head opens the category tree, where F2 and
@@ -4033,10 +4145,20 @@ def main():
     checks.check("the Category Manager reaches the same box",
                  "About beeswax" in "".join(panel([F9, alt("p"), ENTER])), True)
     # Properties answers to its i wherever it appears on a bar, which is the
-    # letter File > Properties... had to take and View > Properties now matches.
+    # letter File > Properties had to take and the rest now match.  Two of
+    # the five held the P: View > Column, which is the pair below, and
+    # Category, which is dim and unimplemented and so cannot be reached by any
+    # key at all -- a unit test in src/menu.rs is what holds that one.
     checks.check("View > Properties answers to its i",
                  ("View Properties" in "".join(panel([alt("v"), "i"])),
                   "View Properties" in "".join(panel([alt("v"), "p"]))),
+                 (True, False))
+    # Told by a setting only the properties box has: the quick-added column is
+    # a Date one, and p leaves the panel open over a view that has none.
+    COLI = [alt("l"), "j", ENTER, "l", alt("v"), "c"]
+    checks.check("and so does the Properties under View > Column",
+                 ("Date separator" in "".join(panel(COLI + ["i"])),
+                  "Date separator" in "".join(panel(COLI + ["p"]))),
                  (True, False))
     # Help is opened by its p because Alt+h adds a column, and open_menu_at is
     # tried before the quick adds.  Naming it Help took the chord away and
@@ -4082,7 +4204,7 @@ def main():
     # rather than the screen, because the file is the thing being checked.
     checks.section("Printing writes what the view shows")
 
-    PRINT_MENU = [alt("f"), "p"]   # File > Print...
+    PRINT_MENU = [alt("f"), "p"]   # File > Print
 
     def printed(keys, note=None, name="print.bwx"):
         """Run File > Print... with `keys` in the box; return the file's lines.
