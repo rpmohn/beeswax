@@ -198,6 +198,8 @@ fn handle_print(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     }
     BareKey::dispatch(code, modifiers, app, |app, key| match key.code() {
         KeyCode::Up | KeyCode::BackTab      => app.print_field_prev(),
+        KeyCode::Home                       => app.print_field_home(),
+        KeyCode::End                        => app.print_field_end(),
         KeyCode::Down | KeyCode::Tab        => app.print_field_next(),
         // SPACE steps a choice field, and + and - step the width; each key does
         // whatever the field it lands on has to offer, so the box needs no
@@ -1037,6 +1039,8 @@ fn handle_catmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Char(' ') if app.cat_props_note_field() => app.cat_props_open_editor(),
         KeyCode::Char(' ') => app.cat_props_toggle(),
         KeyCode::Tab if modifiers.contains(KeyModifiers::SHIFT) => app.cat_props_field_prev(),
+        KeyCode::Home => app.cat_props_field_home(),
+        KeyCode::End  => app.cat_props_field_end(),
         // j / k navigate only when no text field is live: a text field runs
         // line_edit above and returns Handled, so the letter never arrives.
         KeyCode::Tab     | KeyCode::Down | KeyCode::Char('j') => app.cat_props_field_next(),
@@ -1136,6 +1140,8 @@ fn handle_col_form(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         // Tab walks the settings, as it does in every other box.
         KeyCode::Tab     | KeyCode::Down | KeyCode::Char('j') => app.col_form_field_next(),
         KeyCode::BackTab | KeyCode::Up   | KeyCode::Char('k') => app.col_form_field_prev(),
+        KeyCode::Home => app.col_form_field_home(),
+        KeyCode::End  => app.col_form_field_end(),
         // F2 (EDIT) or `i` opens the width; the other two settings are lists.
         KeyCode::F(2) | KeyCode::Char('i') => app.col_form_begin_edit(),
         KeyCode::Delete => app.col_form_clear_field(),
@@ -1335,12 +1341,15 @@ fn handle_col_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         // forward-delete, handled above.
         KeyCode::Delete => app.col_props_clear_field(),
         KeyCode::BackTab | KeyCode::Up   | KeyCode::Char('k') => app.col_props_field_prev(),
+        KeyCode::Home => app.col_props_field_home(),
+        KeyCode::End  => app.col_props_field_end(),
         KeyCode::Tab     | KeyCode::Down | KeyCode::Char('j') => app.col_props_field_next(),
         KeyCode::Left  | KeyCode::Char('h') => app.col_props_left(),
-        // Space steps forward, the same as Right.  It can only land on a
-        // fixed-option field: Head consumes it as text and Width, digits
-        // only, rejects it before this match.
-        KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') => app.col_props_right(),
+        KeyCode::Right | KeyCode::Char('l') => app.col_props_right(),
+        // Space opens the picker on the head and steps any other setting to its
+        // next value.  It used to be a third name for Right, back when Head and
+        // Width took letters as the cursor arrived and so swallowed it first.
+        KeyCode::Char(' ') => app.col_props_space(),
         // F8 (DEFAULT): the highlighted setting back to its default.  A no-op
         // on the column head, where the bar does not name it either.
         KeyCode::F(8)  => { app.col_props_default_field(); }
@@ -1736,6 +1745,8 @@ fn handle_sec_form(app: &mut App, key: BareKey) {
         KeyCode::Enter => app.sec_form_confirm(),
         KeyCode::Esc   => app.sec_form_cancel(),
         KeyCode::BackTab | KeyCode::Up   | KeyCode::Char('k') => app.sec_form_field_prev(),
+        KeyCode::Home => app.sec_form_field_home(),
+        KeyCode::End  => app.sec_form_field_end(),
         KeyCode::Tab     | KeyCode::Down | KeyCode::Char('j') => app.sec_form_field_next(),
         KeyCode::Left  | KeyCode::Char('h') => app.sec_form_left(),
         KeyCode::Right | KeyCode::Char('l') => app.sec_form_right(),
@@ -2124,11 +2135,13 @@ fn handle_vmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Tab                                                 => app.vmgr_props_field_next(),
         KeyCode::Down | KeyCode::Char('j')                           => app.vmgr_props_field_next_left(),
         KeyCode::BackTab                                             => app.vmgr_props_field_prev(),
+        KeyCode::Home                                                => app.vmgr_props_field_home(),
+        KeyCode::End                                                 => app.vmgr_props_field_end(),
         KeyCode::Up   | KeyCode::Char('k')                           => app.vmgr_props_field_prev_left(),
-        KeyCode::F(3) if is_sections                                 => app.vmgr_sec_pick_open(),
+        KeyCode::F(3) | KeyCode::Char(' ') if is_sections            => app.vmgr_sec_pick_open(),
         KeyCode::F(3) | KeyCode::Char(' ') if is_item_sorting        => app.vmgr_open_item_sort(),
         KeyCode::F(3) if is_sec_sorting || is_sec_order              => app.vmgr_sec_sort_open_picker(),
-        KeyCode::F(3) if is_filter                                   => app.vmgr_open_filter_picker(),
+        KeyCode::F(3) | KeyCode::Char(' ') if is_filter              => app.vmgr_open_filter_picker(),
         KeyCode::F(3) | KeyCode::Char(' ') if is_view_stats          => app.vmgr_stats_open(),
         KeyCode::Char(' ') if is_sec_sorting                         => app.vmgr_sec_sort_cycle(),
         KeyCode::Char(' ') if is_sec_order                           => app.vmgr_sec_order_cycle(),
@@ -2216,6 +2229,8 @@ fn handle_vmgr_date_filter(app: &mut App, code: KeyCode, modifiers: KeyModifiers
         KeyCode::Esc                => app.vmgr_filter_date_cancel(),
         KeyCode::Tab | KeyCode::Down | KeyCode::Char('j')   => app.vmgr_filter_date_tab(),
         KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => app.vmgr_filter_date_tab_back(),
+        KeyCode::Home => app.vmgr_filter_date_field_home(),
+        KeyCode::End  => app.vmgr_filter_date_field_end(),
         KeyCode::Char(' ')          => app.vmgr_filter_date_toggle(),
         // F2 opens the date for text, F3 opens the calendar: a date setting is
         // typed and listed both, so the two verbs sit side by side.
@@ -2251,6 +2266,8 @@ fn handle_vmgr_sort_dialog(app: &mut App, key: BareKey) {
         KeyCode::Esc    => app.vmgr_sort_cancel(),
         KeyCode::Tab | KeyCode::Down | KeyCode::Char('j')   => app.vmgr_sort_tab(),
         KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => app.vmgr_sort_tab_back(),
+        KeyCode::Home => app.vmgr_sort_field_home(),
+        KeyCode::End  => app.vmgr_sort_field_end(),
         KeyCode::F(3) => app.vmgr_sort_open_picker(),
         KeyCode::Char(' ') => app.vmgr_sort_space(),
         _ => {}
@@ -2358,12 +2375,16 @@ fn handle_sec_props_normal(app: &mut App, code: KeyCode, modifiers: KeyModifiers
         KeyCode::Down | KeyCode::Char('j') if is_filter => app.sec_filter_list_down(),
         KeyCode::Tab     | KeyCode::Down | KeyCode::Char('j') => app.sec_props_tab(),
         KeyCode::BackTab | KeyCode::Up   | KeyCode::Char('k') => app.sec_props_tab_back(),
+        KeyCode::Home => app.sec_props_field_home(),
+        KeyCode::End  => app.sec_props_field_end(),
         KeyCode::F(3) | KeyCode::Char(' ') if is_sorting => app.sec_open_sort_dialog(),
-        KeyCode::F(3) if is_filter => app.sec_open_filter_picker(),
+        // Space opens a secondary box wherever F3 does.  The filter had F3
+        // alone, the one list-shaped gap the phase-3 survey turned up.
+        KeyCode::F(3) | KeyCode::Char(' ') if is_filter => app.sec_open_filter_picker(),
         // F3 (CHOICES) on the head: which category this section heads.  F2
         // still renames the section, as the column's box still renames its
         // category -- two verbs on one setting, which is how Agenda has it.
-        KeyCode::F(3) if is_head => app.sec_props_head_pick_open(),
+        KeyCode::F(3) | KeyCode::Char(' ') if is_head => app.sec_props_head_pick_open(),
         KeyCode::F(2) | KeyCode::Char('i') if is_head => app.sec_props_begin_edit(),
         _ => {}
     }
@@ -2441,6 +2462,8 @@ fn handle_sec_date_filter(app: &mut App, code: KeyCode, modifiers: KeyModifiers)
         KeyCode::Esc                => app.sec_filter_date_cancel(),
         KeyCode::Tab | KeyCode::Down | KeyCode::Char('j')   => app.sec_filter_date_tab(),
         KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => app.sec_filter_date_tab_back(),
+        KeyCode::Home => app.sec_filter_date_field_home(),
+        KeyCode::End  => app.sec_filter_date_field_end(),
         KeyCode::Char(' ')          => app.sec_filter_date_toggle(),
         // F2 opens the date for text, F3 opens the calendar: a date setting is
         // typed and listed both, so the two verbs sit side by side.
@@ -2459,6 +2482,8 @@ fn handle_sec_sort_dialog(app: &mut App, key: BareKey) {
         KeyCode::Esc    => app.sec_sort_cancel(),
         KeyCode::Tab | KeyCode::Down | KeyCode::Char('j')   => app.sec_sort_tab(),
         KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => app.sec_sort_tab_back(),
+        KeyCode::Home => app.sec_sort_field_home(),
+        KeyCode::End  => app.sec_sort_field_end(),
         KeyCode::F(3) => app.sec_sort_open_picker(),
         KeyCode::Char(' ') => app.sec_sort_space(),
         _ => {}
@@ -2629,9 +2654,14 @@ fn handle_file_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Enter => app.file_props_confirm(),
         KeyCode::Tab | KeyCode::Up | KeyCode::Down
             | KeyCode::Char('j') | KeyCode::Char('k') => app.file_props_tab(),
+            KeyCode::Home => app.file_props_field_home(),
+            KeyCode::End  => app.file_props_field_end(),
         KeyCode::BackTab => app.file_props_tab(),
         KeyCode::F(2) if desc_active && !desc_editing => app.file_props_desc_begin_edit(),
-        KeyCode::F(2) | KeyCode::F(3) => {
+        // The password setting draws "..." and opens a secondary box, so Space
+        // is its key.  F3 opened it too, naming Choices over a setting with no
+        // list, the same duplicate the two Note rows carried.
+        KeyCode::F(2) => {
             if !desc_active { app.file_props_open_password(); }
         }
         KeyCode::Char('i') if desc_active && !desc_editing

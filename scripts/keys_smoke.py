@@ -93,6 +93,10 @@ CTRL_P = "\x10"
 # cancelled dialog left no step on either stack.
 CTRL_Z = "\x1a"
 CTRL_Y = "\x19"
+# Shift+Tab, and the two keys that mean "first" and "last" in a dialog.
+BACKTAB = "\x1b[Z"
+HOME = "\x1b[H"
+END = "\x1b[F"
 GG = ["g", "g"]
 
 
@@ -3624,6 +3628,66 @@ def main():
     checks.check("and Choices stays where a list really opens",
                  (cbar(["j", F6]), cbar(["j", F6, DOWN])),
                  ("| Edit | Choices | | | | | | |", EDIT_ONLY))
+
+    # ── SPACE opens whatever F3 opens ───────────────────────────────────────
+    # A head's choices are a whole category tree, and stepping one at a time
+    # through it is no use to anybody, so Space opens the picker rather than
+    # cycling.  That is not a new rule: both Add forms already read Space this
+    # way, `col_form_space` opening the category tree on a Head and cycling
+    # Position otherwise, so the Properties boxes follow the precedent that was
+    # already in the file.
+    COLP6 = [alt("l"), "j", ENTER, "l", F6]      # a column, then its Properties
+    SECP6 = ["k", F6]                            # Section Properties
+    def opens6(keys, text, name="sp6.bwx"):
+        return text in "".join(panel(keys, cols=100, name=name))
+
+    checks.check("SPACE opens a head's picker, the same as F3",
+                 ([opens6(COLP6 + [k], "Select category") for k in (F3, " ")],
+                  [opens6(SECP6 + [k], "Select category") for k in (F3, " ")]),
+                 ([True, True], [True, True]))
+    # The filter had F3 and no Space -- the one list-shaped gap the phase-3
+    # survey turned up, in both boxes that carry the setting.
+    checks.check("and opens the filter picker, which had F3 alone",
+                 [opens6(SECP6 + [DOWN, DOWN, k], "\u2500 Filter \u2500")
+                  for k in (F3, " ")],
+                 [True, True])
+    # The password setting draws "..." and opens a secondary box, so Space is
+    # its key.  F3 opened it too, naming Choices over a setting with no list --
+    # the same duplicate the two Note rows carried.
+    FILEP6 = [alt("f"), "i", DOWN]
+    checks.check("the file password answers SPACE and F2, and F3 no longer",
+                 [opens6(FILEP6 + [k], " Set File Password ") for k in (" ", F2, F3)],
+                 [True, True, False])
+
+    # ── HOME and END: the first and last setting ────────────────────────────
+    # Every picker answered these already; the settings boxes did not.  An open
+    # text field never sees them -- `line_edit` takes Home and End first and
+    # moves the caret -- so they only ever run on a closed setting.
+    #
+    # The bar cannot name which setting the cursor is on (several share a
+    # signature), so prove the ends by their wrap instead: END then TAB has to
+    # land where HOME lands, and HOME then BackTab where END lands.
+    def bar7(keys, name="b7.bwx"):
+        return cbar(keys, name=name)
+
+    for label, base in (("Column Properties",   COLP6),
+                        ("Category Properties", CatP),
+                        ("Section Properties",  SECP6)):
+        first, last = bar7(base), bar7(base + [END])
+        checks.check("HOME and END reach the ends of %s" % label,
+                     (bar7(base + [HOME]), bar7(base + [END, TAB]),
+                      bar7(base + [HOME, BACKTAB])),
+                     (first, first, last))
+
+    # The real test of END is a box that hides settings: a Date category draws
+    # five of its eight, and the three it drops are the ones that own Default.
+    # END landing on a blank bar is END having skipped them rather than walked
+    # onto one, and TAB from there still wraps to the first.
+    DATEP7 = [F9, "k", "k", "k", F6]        # Entry, When and Done are Date
+    checks.check("END skips the settings a Date category does not draw",
+                 ("Default" in bar7(DATEP7 + [END]),
+                  bar7(DATEP7 + [END, TAB]) == bar7(DATEP7)),
+                 (False, True))
 
     # Note file is inert, in both boxes that have one.  Agenda's own Item and
     # Category Properties carry it as a typed setting -- "the source of this

@@ -6971,6 +6971,186 @@ impl App {
     /// Space on a Column Add field: step a fixed-option field to its next
     /// value, or open the picker for a field whose options are the category
     /// tree rather than a short list.
+    // ── HOME and END: the first and last setting of a dialog ────────────────
+    //
+    // Every picker in beeswax answered Home and End already; the settings boxes
+    // did not.  An open text field never reaches this code -- `line_edit` takes
+    // Home and End first and moves the caret -- so these only ever run on a
+    // closed setting, and need no part in the F2 gate.
+    //
+    // Each one walks with its own box's backward step instead of assigning the
+    // field, which is what keeps it honest when a box hides a setting: Category
+    // Properties drops three of its fields for a Date category, View Properties
+    // hides the section sort order while the method is None, and the two sort
+    // dialogs compute their list outright.  `*_field_prev` already skips what
+    // is not drawn, and End is one step back from Home, so both follow the
+    // drawn settings without restating a single rule about which those are.
+    // The two date filters can refuse to leave an invalid date, and a bounded
+    // walk lets them: it simply stays put, which is the answer they mean.
+
+    /// Bound for a field walk -- comfortably past the longest field list.
+    const FIELD_WALK_MAX: usize = 32;
+
+    pub fn col_props_field_home(&mut self) {
+        for _ in 0..Self::FIELD_WALK_MAX {
+            if matches!(self.col_mode, ColMode::Props { active_field: PropsField::Head, .. }) { break; }
+            self.col_props_field_prev();
+        }
+    }
+
+    pub fn col_props_field_end(&mut self) {
+        self.col_props_field_home();
+        self.col_props_field_prev();
+    }
+
+    pub fn col_form_field_home(&mut self) {
+        for _ in 0..Self::FIELD_WALK_MAX {
+            if matches!(self.col_mode, ColMode::Form { active_field: ColFormField::Head, .. }) { break; }
+            self.col_form_field_prev();
+        }
+    }
+
+    pub fn col_form_field_end(&mut self) {
+        self.col_form_field_home();
+        self.col_form_field_prev();
+    }
+
+    pub fn cat_props_field_home(&mut self) {
+        for _ in 0..Self::FIELD_WALK_MAX {
+            if matches!(&self.cat_state.mode, CatMode::Props { active_field: CatPropsField::Name, .. }) { break; }
+            self.cat_props_field_prev();
+        }
+    }
+
+    pub fn cat_props_field_end(&mut self) {
+        self.cat_props_field_home();
+        self.cat_props_field_prev();
+    }
+
+    pub fn sec_props_field_home(&mut self) {
+        for _ in 0..Self::FIELD_WALK_MAX {
+            if matches!(&self.sec_mode, SectionMode::Props { active_field: SecPropsField::Head, .. }) { break; }
+            self.sec_props_tab_back();
+        }
+    }
+
+    pub fn sec_props_field_end(&mut self) {
+        self.sec_props_field_home();
+        self.sec_props_tab_back();
+    }
+
+    pub fn sec_form_field_home(&mut self) {
+        for _ in 0..Self::FIELD_WALK_MAX {
+            if matches!(&self.sec_mode, SectionMode::Add { active_field: SectionFormField::Category, .. }) { break; }
+            self.sec_form_field_prev();
+        }
+    }
+
+    pub fn sec_form_field_end(&mut self) {
+        self.sec_form_field_home();
+        self.sec_form_field_prev();
+    }
+
+    pub fn print_field_home(&mut self) {
+        for _ in 0..Self::FIELD_WALK_MAX {
+            if matches!(self.print_mode, PrintMode::Final { field: PrintField::What, .. }) { break; }
+            self.print_field_prev();
+        }
+    }
+
+    pub fn print_field_end(&mut self) {
+        self.print_field_home();
+        self.print_field_prev();
+    }
+
+    pub fn vmgr_props_field_home(&mut self) {
+        for _ in 0..Self::FIELD_WALK_MAX {
+            if matches!(&self.vmgr_state.mode, ViewMgrMode::Props { active_field: ViewPropsField::Name, .. }) { break; }
+            self.vmgr_props_field_prev();
+        }
+    }
+
+    pub fn vmgr_props_field_end(&mut self) {
+        self.vmgr_props_field_home();
+        self.vmgr_props_field_prev();
+    }
+
+    pub fn file_props_field_home(&mut self) {
+        for _ in 0..Self::FIELD_WALK_MAX {
+            if matches!(&self.save_state, SaveState::FileProps { active_field: FilePropsField::Description, .. }) { break; }
+            self.file_props_tab();
+        }
+    }
+
+    pub fn file_props_field_end(&mut self) {
+        self.file_props_field_home();
+        self.file_props_tab();
+    }
+
+    pub fn vmgr_filter_date_field_home(&mut self) {
+        for _ in 0..Self::FIELD_WALK_MAX {
+            if matches!(&self.vmgr_state.mode, ViewMgrMode::Props { filter_state: FilterState::DateFilter { active_field: DateFilterField::Show, .. }, .. }) { break; }
+            self.vmgr_filter_date_tab_back();
+        }
+    }
+
+    pub fn vmgr_filter_date_field_end(&mut self) {
+        self.vmgr_filter_date_field_home();
+        self.vmgr_filter_date_tab_back();
+    }
+
+    pub fn sec_filter_date_field_home(&mut self) {
+        for _ in 0..Self::FIELD_WALK_MAX {
+            if matches!(&self.sec_mode, SectionMode::Props { filter_state: FilterState::DateFilter { active_field: DateFilterField::Show, .. }, .. }) { break; }
+            self.sec_filter_date_tab_back();
+        }
+    }
+
+    pub fn sec_filter_date_field_end(&mut self) {
+        self.sec_filter_date_field_home();
+        self.sec_filter_date_tab_back();
+    }
+
+    pub fn vmgr_sort_field_home(&mut self) {
+        for _ in 0..Self::FIELD_WALK_MAX {
+            if matches!(&self.vmgr_state.mode, ViewMgrMode::Props { sort_state: SortState::Dialog { active_field: SortField::SortNewItems, .. }, .. }) { break; }
+            self.vmgr_sort_tab_back();
+        }
+    }
+
+    pub fn vmgr_sort_field_end(&mut self) {
+        self.vmgr_sort_field_home();
+        self.vmgr_sort_tab_back();
+    }
+
+    pub fn sec_sort_field_home(&mut self) {
+        for _ in 0..Self::FIELD_WALK_MAX {
+            if matches!(&self.sec_mode, SectionMode::Props { sort_state: SortState::Dialog { active_field: SortField::SortNewItems, .. }, .. }) { break; }
+            self.sec_sort_tab_back();
+        }
+    }
+
+    pub fn sec_sort_field_end(&mut self) {
+        self.sec_sort_field_home();
+        self.sec_sort_tab_back();
+    }
+
+    /// Space on a Column Properties setting: the head opens its picker, and
+    /// anything else steps to its next value.
+    ///
+    /// Both Add forms already read Space this way -- `col_form_space` opens the
+    /// category tree on a Head and cycles Position otherwise -- and a head's
+    /// choices being a whole category tree, stepping one at a time through it
+    /// is no use to anybody.  F3 opens the same picker.
+    pub fn col_props_space(&mut self) {
+        if matches!(self.col_mode,
+                    ColMode::Props { active_field: PropsField::Head, .. }) {
+            self.col_props_head_pick_open();
+        } else {
+            self.col_props_right();
+        }
+    }
+
     pub fn col_form_space(&mut self) {
         let is_head = matches!(&self.col_mode,
             ColMode::Form { active_field: ColFormField::Head, .. });

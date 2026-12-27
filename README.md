@@ -437,6 +437,33 @@ every row but the Note, where it opens the Assignment Profile. Item statistics
 and Section statistics still draw the ellipsis with nothing behind it; the
 second is not even in the tab order, being drawn dim and unreachable.
 
+**Space opens a picker as well as cycling one.** Agenda gives a list setting
+both F3 and Space, and the survey found the gap narrower than the plan assumed:
+the Filter setting, in both boxes that carry it, had F3 and no Space. Both
+Heads had F3 alone too, and View Properties' Sections. All four take Space now,
+and on a head it *opens the picker* rather than stepping — a head's choices are
+a whole category tree, and walking one press at a time through it is no use to
+anybody. That is not a new rule invented for the occasion: both Add forms have
+always read Space that way, `col_form_space` opening the category tree on a
+Head and cycling Position otherwise, so the Properties boxes follow a precedent
+that was already in the file. File Properties' password went the other way and
+lost F3 — it draws an ellipsis and opens a secondary box, which makes Space its
+key and made F3 the same duplicate the two Note rows carried.
+
+**Home and End reach the first and last setting.** Every picker answered them
+already and no settings box did. An open text field never sees them, since
+`line_edit` takes Home and End first and moves the caret, so they only ever run
+on a closed setting and take no part in the F2 gate at all. Each of the twelve
+boxes walks with its own backward step rather than assigning the field, which is
+what keeps it right where a box hides settings: Category Properties drops three
+of its eight for a Date category, View Properties hides the section sort order
+while the method is None, and the two sort dialogs compute their list outright.
+End is one step back from Home, so both follow the drawn settings without
+restating a single rule about which those are. The walk being bounded is what
+lets the two date filters keep their own promise — they can refuse to leave an
+invalid date, and a bounded walk simply stays put, which is the answer they
+mean.
+
 Its `Help` went with the rest, F1 turning out to be bound in the
 Date Filter dialog alone, which keeps the label. So did the Assignment
 Profile's `InclCat`, a word that appeared in that one label and nowhere else in
