@@ -1161,21 +1161,49 @@ def main():
                   hp_secs(SEC_PROPS + list("ZZ") + [ENTER])[0]),
                  ([("Entry", 3)], ("Initial Section", 6)))
 
-    # The bar names F3 only where it does something.  Width is a typed setting
-    # with no list behind it, and DOWN rather than j to reach it: j on the head
-    # is text, not a walk.
-    def hp_bar(keys):
-        rows = hp_screen(keys).split("\n")
-        for i, row in enumerate(rows):
-            if "F1 " in row and i + 1 < len(rows):
-                return rows[i + 1]
+    # A box names the keys it answers to along its own bottom border, so this
+    # is where every check that once read the F-key bar reads now.  The keys
+    # come first there and the way out after a `·`; these checks are about
+    # which keys a field binds, and leave the tail to the border's own section.
+    def box_feet(scr):
+        """Every box's bottom border in a screen, innermost first.
+
+        One bottom-left corner starts one border, and a row can hold two of
+        them: a narrow box drawn over a wide one shares its border row and
+        punches through the middle of it.  Reading a row as a single border is
+        what hid the Column Add form naming the keys of the picker over it --
+        `F2=edit\u2514\u2500\u2500 F2=edit F6=properties \u2500\u2500\u2518cancel` read as one
+        string looks like one odd border rather than two boxes answering.
+        """
+        out = []
+        for r in scr.split("\n"):
+            for seg in re.split(r"[\u2514\u255a]", r)[1:]:
+                seg = re.split(r"[\u2518\u255d]", seg)[0]
+                out.append(" ".join(seg.strip("\u2500\u2550 ").split()))
+        return out
+
+    def feet_keys(scr):
+        """The F-keys named on a border, without the way out beside them.
+
+        Any border, not the first found: only the box in front names keys at
+        all, so there is at most one answer on the screen, and it is not always
+        the outermost box whose border a scrape reaches first.
+        """
+        for f in box_feet(scr):
+            head = f.split(" \u00b7 ")[0]
+            if re.match(r"F\d+=", head):
+                return head
         return ""
 
-    checks.check("the bar names Choices on a head and not on Width",
-                 ("Choices" in hp_bar(COL_PROPS),
-                  "Choices" in hp_bar(COL_PROPS + [DOWN]),
-                  "Choices" in hp_bar(SEC_PROPS)),
-                 (True, False, True))
+    # The border names F3 only where it does something.  Width is a typed
+    # setting with no list behind it, and DOWN rather than j to reach it: j on
+    # the head is text, not a walk.
+    checks.check("the border names Choices on a head and not on Width",
+                 (feet_keys(hp_screen(COL_PROPS)),
+                  feet_keys(hp_screen(COL_PROPS + [DOWN])),
+                  feet_keys(hp_screen(SEC_PROPS))),
+                 ("F2=edit F3=choices", "F2=edit F8=default",
+                  "F2=edit F3=choices"))
 
     # And the menu entry goes where the key goes, as it does for the two boxes
     # that already answered for their own F3.
@@ -2689,15 +2717,15 @@ def main():
 
     IPROW  = ["j", F6]                           # the dialog on item I00
     IPCOL  = [alt("l"), "j", ENTER, "h", "j", F6]   # the same, with a Date column
-    IPBAR  = "| Edit | Choices | | | | | | |"
-    NOEDIT = "| | Choices | | | | | | |"
-    IPNOTE = "| Edit | | | | | | | |"
+    IPBAR  = "F2=edit F3=choices"
+    NOEDIT = "F3=choices"
+    IPNOTE = "F2=edit"
 
     def ip(keys, name="ip.bwx"):
         return panel(keys, name=name)
 
     def ip_bar(n, base=None, name="ip.bwx"):
-        return " ".join(ip((base or IPROW) + [DOWN] * n, name)[-1].split())
+        return feet_keys("\n".join(ip((base or IPROW) + [DOWN] * n, name)))
 
     def ip_hint(n, base=None, name="ip.bwx"):
         return " ".join(ip((base or IPROW) + [DOWN] * n, name)[0].split())
@@ -2710,7 +2738,7 @@ def main():
     # Choices is named on every row but the Note, where it used to open the
     # very editor F2 opens: elsewhere it opens the Assignment Profile, which is
     # a real list.  The Note is an ellipsis setting, and Space opens it.
-    checks.check("the bar names Edit only where F2 has an editor",
+    checks.check("the border names Edit only where F2 has an editor",
                  [ip_bar(n) for n in range(6)],
                  [IPBAR, IPNOTE, NOEDIT, NOEDIT, NOEDIT, NOEDIT])
     # The same row, once Entry is a column: F2 edits a Date assignment by
@@ -2720,8 +2748,8 @@ def main():
                  (ip_bar(4, IPCOL, "ipc.bwx"), ip_bar(5, IPCOL, "ipc.bwx")),
                  (IPBAR, NOEDIT))
     # The hint line asks the same question, so it cannot promise a key the
-    # cell above it has gone blank for.  Three of these said "Press F2".
-    checks.check("the hint line agrees with the bar",
+    # border below it has gone quiet about.  Three of these said "Press F2".
+    checks.check("the hint line agrees with the border",
                  (ip_hint(2), ip_hint(3), ip_hint(4),
                   ip_hint(4, IPCOL, "ipc.bwx")),
                  ("The note file is read-only.",
@@ -2832,20 +2860,15 @@ def main():
     # the handler had to let j and k past the editor.  Nothing is text now
     # until asked, so there is no exception left to make.
     def ts_bar(keys):
-        rows = panel(keys, name="tsnav.bwx")
-        for i, row in enumerate(rows):
-            if "F1 " in row and i + 1 < len(rows):
-                return " ".join(rows[i + 1].split())
-        return ""
+        return feet_keys("\n".join(panel(keys, name="tsnav.bwx")))
 
-    # Column Properties walks Head -> Width -> Format, and the bar follows:
+    # Column Properties walks Head -> Width -> Format, and the border follows:
     # Choices belongs to the head, Default to the two below it.  Tab does the
     # same walk, which that box did not bind at all before.
     checks.check("j and Tab both walk the settings",
                  (ts_bar(TS_COL), ts_bar(TS_COL + ["j"]), ts_bar(TS_COL + [TAB])),
-                 ("| Edit | Choices | | | | | | |",
-                  "| Edit | | | | | | Default | |",
-                  "| Edit | | | | | | Default | |"))
+                 ("F2=edit F3=choices", "F2=edit F8=default",
+                  "F2=edit F8=default"))
     # ── DEL clears a setting without opening it ─────────────────────────────
     # Agenda's own key for it: "Highlight category in Filter, Condition, or
     # Action setting.  Press DEL."  Note the scope -- the settings that can be
@@ -3318,22 +3341,19 @@ def main():
     # Up and down again first, so what Esc undoes is a walk and not one swap.
     checks.check("however far it wandered on the way",
                  item_rows(["j", alt("i"), "p", "j", "k", "k", ESC]), PLAIN)
-    # While it travels the row says so, and the bottom bar stands down: the keys
+    # While it travels the row says so, and no key is named anywhere: the keys
     # that matter are on the status line, where Agenda's instructions were too.
     checks.check("the travelling row carries a mark of its own",
                  ("\u2195 I01" in "".join(panel(["j", alt("i"), "p", "j"])),
                   "\u2195" in "".join(panel(["j", alt("i"), "p", "j", ENTER]))),
                  (True, False))
-    def fkey_row(keys):
-        """The F-key bar's label row; fkeys() below is this with its own file."""
-        return " ".join(panel(keys)[-1].split())
-
-    # Only the first half of this pair is left.  The bar it used to come back
-    # to is itself blank now, every key on it having been named by a menu, so
-    # there is nothing a Reposition can take away and put back.  What the check
-    # still says is that the move picks the blank table rather than a dialog's.
-    checks.check("the F-key bar is blank while the move is on",
-                 fkey_row(["j", alt("i"), "p"]), "| | | | | | | | |")
+    # Only the first half of this pair is left.  What it used to come back to
+    # is blank too -- every key on the View screen having been named by a menu
+    # -- so there is nothing a Reposition can take away and put back.  What the
+    # check still says is that the move picks the empty table rather than a
+    # dialog's, which would name keys over a screen with no box open at all.
+    checks.check("no key is named while the move is on",
+                 feet_keys("\n".join(panel(["j", alt("i"), "p"]))), "")
     checks.check("and the status line names the keys that do work",
                  bars(["j", alt("i"), "p"])[1],
                  " Moving: j/k or \u2191/\u2193 to place the item,"
@@ -3404,52 +3424,68 @@ def main():
                   item_order(["j", alt("l"), ENTER, "l", C_J])),
                  (ORDER, ORDER))
 
-    # ── What the F-key bar stopped naming ───────────────────────────────────
-    # Eight of the ten came off the bottom bar of the screens that carry a menu
-    # bar, each named in words by a menu above instead: F2, F5 and F6 under
-    # Edit, F4 and F7 under Item, F8 under View, F9 under Category, F1 under
-    # Help.  The keys are bound as they were; it is the labels that went, so
-    # each check here is a pair -- the label gone, the key still working.
-    def fkeys(keys, name="fkeys.bwx"):
-        """The F-key bar's label row, squeezed to single spaces."""
+    # ── The F-key bar, and the screen it gave back ──────────────────────────
+    # Two rows at the foot of every screen, ten numbered cells over two, naming
+    # what each F-key did.  It emptied a cell at a time as the menus along the
+    # top learned to name those keys in words, and the dialogs it still spoke
+    # for learned to name their own along their own bottom borders; by the end
+    # it drew ten blanks on the three screens and was two rows of frame around
+    # nothing.  The keys are bound exactly as they were throughout -- the
+    # labels went, and then their last reader went.
+    #
+    # So the test is the two rows coming back: the body now runs to the final
+    # row of the terminal, with no reserved strip under it.
+    def last_rows(keys, rows=14, name="nobar.bwx"):
         target = path(name)
         fixtures.sections(target, 2, 3)
-        rows = screen(app.run(target, keys, keep=True, save=False,
-                              cols=100)).split("\n")
-        return " ".join(rows[-1].split())
+        g = screen(app.run(target, keys, keep=True, save=False, rows=rows,
+                           cols=76), rows=rows, cols=76).split("\n")
+        return g[-2], g[-1]
 
-    view_bar, cat_bar = fkeys([]), fkeys([F9])
-    checks.check("the View screen's bar no longer names Edit, Note or Props",
-                 ("Edit" in view_bar, "Note" in view_bar, "Props" in view_bar),
-                 (False, False, False))
-    # Not one label is left on any of the three.  To View went last: F8 and F9
-    # are toggles -- the key that opens a manager closes it, and Esc does too --
-    # so a cell naming the way out was spelling out what the reader reaches for
-    # anyway.
-    checks.check("and names nothing at all now",
-                 view_bar, "| | | | | | | | |")
-    checks.check("nor does the Category Manager's",
-                 cat_bar, "| | | | | | | | |")
-    # Non-vacuous: all three keys still do their job, which is the half of this
-    # change that is easy to break by reaching for the bindings instead.
+    def footers(keys, name="footer.bwx", fixture=True, cols=100):
+        """`box_feet` for a run of its own, rather than a screen in hand."""
+        target = path(name)
+        if fixture:
+            fixtures.sections(target, 2, 2)
+        return box_feet(screen(app.run(target, keys, keep=True, save=False,
+                                       cols=cols)))
+
+    def footer(keys, **kw):
+        f = footers(keys, **kw)
+        return f[0] if f else ""
+
+    # Six items over two sections in fourteen rows reaches row 10, so the two
+    # rows the bar held are empty body rather than anything drawn -- and the
+    # old bar is what would be there instead, its numbers and pipes.
+    checks.check("nothing is drawn under the body any more",
+                 [c in "".join(last_rows([])) for c in ("|", "F1", "F10")],
+                 [False] * 3)
+    # Non-vacuous, and the measurement that says the rows went to the body
+    # rather than nowhere: a list long enough to fill the screen reaches both
+    # of them.  Twenty items in one section, in fourteen rows: the head takes
+    # two and the section head one, so items run from row 3 to row 13.
+    def tall(rows=14):
+        target = path("tallbar.bwx")
+        fixtures.sections(target, 1, 20)
+        g = screen(app.run(target, [], keep=True, save=False, rows=rows,
+                           cols=76), rows=rows, cols=76).split("\n")
+        return g[-2].strip(), g[-1].strip()
+
+    checks.check("and the body reaches the last row of the terminal",
+                 tall(), ("\u2022 I09", "\u2022 I10"))
+    # All three screens, the dialogs over them, and an open menu: nothing wears
+    # a strip at the foot in any state the bar used to draw in.
+    checks.check("in every state the bar used to draw in",
+                 [c in "".join(last_rows(keys)) for keys in
+                  ([], [F9], [F8], [F6], ["j", F6], [alt("i")]) for c in ("|",)],
+                 [False] * 6)
+    # The keys the menus took over still do their job, which is the half of
+    # this that is easy to break by reaching for the bindings instead.
     checks.check("F2, F5 and F6 are bound exactly as they were",
                  ("xI01" in "".join(panel(["j", F2, "x", ENTER])),
                   "\u266a I00" in noted_by_menu([F5, F6]),
                   "Item Properties" in "".join(panel(["j", F6]))),
                  (True, True, True))
-    checks.check("nor the View Manager's",
-                 fkeys([F8]), "| | | | | | | | |")
-    # Every label that went, checked against all three bars at once.
-    checks.check("not one of the old labels survives anywhere",
-                 [w in view_bar + cat_bar + fkeys([F8]) for w in
-                  ("Help", "Choices", "Done", "Mark", "Vw Mgr", "Cat Mgr",
-                   "To View")],
-                 [False] * 7)
-    # An open menu names its own entries and hangs from a bar that names the
-    # rest, so the bottom row has nothing left to say -- F1 included, which the
-    # dialog tables still carry.
-    checks.check("and the bar blanks entirely while a menu is open",
-                 fkeys([alt("i")]), "| | | | | | | | |")
     checks.check("the menus name those keys instead",
                  [panel_row(panel(keys), label) for keys, label in
                   ((["j", alt("i")], "Done"), ([alt("e")], "Choices"),
@@ -3473,14 +3509,14 @@ def main():
     # Done's own pair -- the entry fires, and is dimmed off an item -- is beside
     # F4's check, where the Done category's id is already established.
 
-    # The dialogs keep theirs.  Alt opens the bar over one now, but what hangs
-    # under it there is dim, so the bottom row is still the only thing naming a
-    # dialog's own keys.  `fkeys([F6])` is Item Properties, the cursor starting
-    # on an item: Edit and Choices, which that dialog binds, and no Props,
-    # which it never did.
-    checks.check("a dialog's own bar still names the keys it binds",
-                 ("Edit" in fkeys([F6]), "Choices" in fkeys([F6]),
-                  "Props" in fkeys([F6])),
+    # The dialogs do keep theirs, on their own borders.  Alt opens the menus
+    # over a dialog, but what hangs under them there is dim, so a border is the
+    # only thing naming a dialog's own keys.  `footer([F6])` is Item
+    # Properties, the cursor starting on an item: F2 and F3, which that dialog
+    # binds, and no F6, which it never did.
+    checks.check("a dialog names on its border the keys it binds",
+                 ("F2=edit" in footer([F6]), "F3=choices" in footer([F6]),
+                  "F6=properties" in footer([F6])),
                  (True, True, False))
 
     # ── Two labels that named nothing ───────────────────────────────────────
@@ -3488,9 +3524,10 @@ def main():
     # program, both times in the Date Filter dialog, so fourteen of those
     # fifteen were a label over a dead key -- and a bottom bar that lies is
     # worse than one that says nothing, because the reader cannot tell which
-    # cells to trust.  The dialogs here are the ones that carried it furthest.
-    checks.check("no dialog's bar offers a help key any more",
-                 [("Help" in fkeys(keys)) for keys in
+    # of them to trust.  The dialogs here are the ones that carried it
+    # furthest.
+    checks.check("no dialog's border offers a help key any more",
+                 [("F1=" in footer(keys)) for keys in
                   ([F6], ["j", F6], ["j", F3], [F8, F6], [F9, F6])],
                  [False] * 5)
     # The Date Filter is the exception, and keeps it: F1 there opens a popup on
@@ -3500,35 +3537,31 @@ def main():
     # When, then down again to the Start date.
     DF_HELP = [F6, DOWN, DOWN, F3, DOWN, DOWN, F3, DOWN]
 
-    def df_bar(keys):
-        rows = screen(app.run(path("dfbar.bwx"), DF_HELP + keys, keep=True,
-                              save=False, cols=100)).split("\n")
-        return " ".join(rows[-1].split())
-
     checks.check("the one dialog where F1 is bound still names it",
-                 "Help" in df_bar([]), True)
+                 "F1=help" in footer(DF_HELP, fixture=False, name="dfbar.bwx"),
+                 True)
     # Non-vacuous, and the half of this that a thinning pass could quietly
-    # break: the key opens the popup it advertises, whose own bar then blanks
-    # because the box names its keys in its body.
+    # break: the key opens the popup it advertises.  That the popup then names
+    # no key of its own -- the box having said it in its body -- is checked
+    # with the rest of the border nesting, under `however deep the boxes go`.
     df_help = screen(app.run(path("dfhelp.bwx"), DF_HELP + [F1], keep=True,
                              save=False, cols=100))
     checks.check("and the key opens what the label promises",
                  ("Start / End Date" in df_help, "next friday" in df_help),
                  (True, True))
-    checks.check("the popup's own bar says nothing, the box having said it",
-                 " ".join(df_help.split("\n")[-1].split()),
-                 "| | | | | | | | |")
 
     # InclCat was F7 in the Assignment Profile and named nothing at all: the
     # string occurred in that one label and nowhere else in the program, while
-    # F7 there is `cat_search_prev`.  With a search open the search bar's own
-    # table wins the chain and says PrevSel, which is true; with none open
-    # there is nothing to step back through.
+    # F7 there is `cat_search_prev`.  With a search open the search table wins
+    # the chain and names F7, which is true; with none open there is nothing to
+    # step back through.
     checks.check("the Assignment Profile no longer offers InclCat",
-                 "InclCat" in fkeys(["j", F3]), False)
-    checks.check("and says PrevSel once there is a search to step through",
-                 fkeys(["j", F3, "/"]),
-                 "| | | | | | PrevSel | NextSel | |")
+                 ("InclCat" in footer(["j", F3]),
+                  "F7=" in footer(["j", F3])),
+                 (False, False))
+    checks.check("and names F7 once there is a search to step through",
+                 feet_keys("\n".join(panel(["j", F3, "/"]))),
+                 "F7=previous F8=next")
 
     # ── One table per column state, and a Props that was never bound ────────
     # COL_FORM_FKEYS served three states that bind three different sets: the
@@ -3540,11 +3573,9 @@ def main():
     def cbar(keys, name="cb.bwx"):
         target = path(name)
         fixtures.sections(target, 2, 3)
-        rows = screen(app.run(target, keys, keep=True, save=False,
-                              cols=100)).split("\n")
-        return " ".join(rows[-1].split())
+        return feet_keys(screen(app.run(target, keys, keep=True, save=False,
+                                        cols=100)))
 
-    BLANK_ROW = "| | | | | | | | |"
     ADDCOL  = [alt("l"), "j", ENTER]    # quick-add a column to have one at all
     ADDFORM = [alt("v")] + [DOWN] * 3 + [ENTER, DOWN, ENTER]   # View > Column > Add
     # Both rows lost their Default when F8 stopped being a table entry: the Add
@@ -3559,9 +3590,7 @@ def main():
     # names Choices alone -- which is the contrast that still holds.
     checks.check("the bar follows the setting, not the box it is in",
                  (cbar(ADDFORM), cbar(props), cbar(props + [DOWN])),
-                 ("| | Choices | | | | | | |",
-                  "| Edit | Choices | | | | | | |",
-                  "| Edit | | | | | | Default | |"))
+                 ("F3=choices", "F2=edit F3=choices", "F2=edit F8=default"))
     # Non-vacuous: of the three keys the old shared table named, F3 is the one
     # Column Properties answers to, and it answers by opening the category
     # list.  F2 and F6 still leave the box exactly as it was.
@@ -3622,7 +3651,7 @@ def main():
     POSPICK = ADDFORM + [DOWN, DOWN, F3]
     checks.check("the Position chooser names nothing where the tree names two",
                  (cbar(POSPICK), cbar(ADDFORM + [F3])),
-                 ("| | | | | | | | |", "| Edit | | | | Props | | | |"))
+                 ("", "F2=edit F6=properties"))
     # Non-vacuous: that route lands on the Position chooser and not on the form
     # it was opened from, so the blank row above is a picker's row.
     checks.check("and the Position chooser is the list it says it is",
@@ -3644,14 +3673,14 @@ def main():
     # the calendar instead, which is why this route takes the first category
     # rather than ADDCOL's second -- Entry, When and Done are all date ones.
     checks.check("and the pickers that do bind F6 still name it",
-                 [("Props" in cbar(keys)) for keys in
+                 [("F6=properties" in cbar(keys)) for keys in
                   ([alt("l")], [alt("l"), ENTER, "l", F3])],
                  [True, True])
     # The Assignment Profile had the same phantom: `handle_assign_profile` is
     # F2, F3, F7 and F8, with no F6 among them, and its InclCat went earlier
     # for the same reason.  F2 is what is left there, and F2 is bound.
     checks.check("nor does the Assignment Profile offer one",
-                 ("Props" in cbar(["j", F3]), "Edit" in cbar(["j", F3])),
+                 ("F6=" in cbar(["j", F3]), "F2=edit" in cbar(["j", F3])),
                  (False, True))
     # Non-vacuous: the labels that stayed are the keys that work.  F2 opens the
     # item's text for editing and F3 its category picker, both from inside the
@@ -3750,7 +3779,7 @@ def main():
     VP   = [F8, F6]                      # View Properties, over the manager
     SFIL = SP + [TAB, TAB, F3]           # ... its Filter field, picker open
     VFIL = VP + [TAB] * 11 + [F3]
-    BLANK = "| | | | | | | | |"
+    BLANK = ""
 
     # A silent key, the first found: handle_sec_filter_picker binds F3 to the
     # date filter and the row was blank, commented "self-describing".  Named
@@ -3759,7 +3788,7 @@ def main():
     # Entry, When and Done are the three date categories under it.
     checks.check("the filter picker names F3 on a date row and nowhere else",
                  (cbar(SFIL), cbar(SFIL + [DOWN]), cbar(SFIL + [DOWN] * 4)),
-                 (BLANK, "| | Choices | | | | | | |", BLANK))
+                 (BLANK, "F3=choices", BLANK))
     # Non-vacuous: the dialog opens from the row that names it and not from
     # the row that does not.
     checks.check("and F3 opens the date filter from exactly that row",
@@ -3771,7 +3800,7 @@ def main():
     # picker that binds none of the three.
     checks.check("the View filter picker answers the same way",
                  (cbar(VFIL), cbar(VFIL + [DOWN])),
-                 (BLANK, "| | Choices | | | | | | |"))
+                 (BLANK, "F3=choices"))
 
     # The statistics popup is the date filter's help popup in every respect --
     # handle_vmgr_props shuts it on any key -- and had no arm either.
@@ -3792,8 +3821,8 @@ def main():
     checks.check("the date filter names its two keys on Start and End alone",
                  (cbar(DF), cbar(DF + [TAB]),
                   cbar(DF + [TAB] * 2), cbar(DF + [TAB] * 3)),
-                 (BLANK, "Help | |Calendar | | | | | | |",
-                  "Help | |Calendar | | | | | | |", BLANK))
+                 (BLANK, "F1=help F3=calendar",
+                  "F1=help F3=calendar", BLANK))
     checks.check("and F1 raises the help popup on Start, not on Show",
                  ("Start / End Date" in "".join(panel(DF + [TAB, F1])),
                   "Start / End Date" in "".join(panel(DF + [F1]))),
@@ -3810,10 +3839,7 @@ def main():
     checks.check("View Properties answers by field, as its twin does",
                  (cbar(VP), cbar(VP + [TAB]), cbar(VP + [TAB] * 5),
                   cbar(VP + [TAB] * 13)),
-                 ("| Edit | | | | | | | |",
-                  "| | Choices | | | | | | |",
-                  "| | | | | | | Default | |",
-                  BLANK_ROW))
+                 ("F2=edit", "F3=choices", "F8=default", ""))
     # Non-vacuous: F2 opens the name for typing on the field that names it,
     # and does nothing on a toggle, where the bar no longer claims it does.
     def vname(keys):
@@ -3834,17 +3860,17 @@ def main():
     CP     = [alt("l"), "j", ENTER, "l", F6]     # Column Properties, date column
     AF     = [alt("v")] + [DOWN] * 3 + [ENTER, DOWN, ENTER]   # Column Add form
     CatP   = [F9, F6]                            # Category Properties
-    EDITED = "| Edit | Choices | | | | | | |"
+    EDITED = "F2=edit F3=choices"
 
     # View Properties: the seven toggles and the section sorting have defaults,
     # the name and the lists do not, and View protection this file never stores.
     checks.check("Default follows the field in View Properties",
                  (cbar(VP), cbar(VP + [TAB]), cbar(VP + [TAB] * 3),
                   cbar(VP + [TAB] * 4), cbar(VP + [TAB] * 13)),
-                 ("| Edit | | | | | | | |",
-                  "| | Choices | | | | | | |",
-                  "| | Choices | | | | | Default | |",
-                  "| | | | | | | Default | |",
+                 ("F2=edit",
+                  "F3=choices",
+                  "F3=choices F8=default",
+                  "F8=default",
                   BLANK))
     # Non-vacuous, both ways: F8 puts a flipped toggle back, and does nothing
     # on the name, where the bar does not offer it.
@@ -3868,8 +3894,8 @@ def main():
     # but it still names no Default, which is what this check is about.
     checks.check("Column Properties offers it on every setting but the head",
                  (cbar(CP), cbar(CP + [DOWN]), cbar(CP + [DOWN] * 4)),
-                 ("| Edit | Choices | | | | | | |",
-                  "| Edit | | | | | | Default | |", "| | | | | | | Default | |"))
+                 ("F2=edit F3=choices",
+                  "F2=edit F8=default", "F8=default"))
     def crow(keys, label):
         for r in panel(keys):
             if label in r: return " ".join(r.split("\u2551")[1].split())
@@ -3887,9 +3913,9 @@ def main():
     # position, so all three of its fields answer differently.
     checks.check("the Add form answers three ways across three fields",
                  (cbar(AF), cbar(AF + [DOWN]), cbar(AF + [DOWN] * 2)),
-                 ("| | Choices | | | | | | |",
-                  "| | | | | | | Default | |",
-                  "| | Choices | | | | | Default | |"))
+                 ("F3=choices",
+                  "F8=default",
+                  "F3=choices F8=default"))
 
     # Category Properties named Edit and Choices on all eight of its fields and
     # binds them on one: cat_props_open_editor is a single `if` on the Note
@@ -3899,7 +3925,7 @@ def main():
     # Edit is now named on the typed settings too, where it opens the text; the
     # Name field is the first of them, and Note file, which takes no text at
     # all, still names neither.
-    EDIT_ONLY = "| Edit | | | | | | | |"
+    EDIT_ONLY = "F2=edit"
     # Choices used to be named on the Note row, where F3 opened the very editor
     # F2 opens -- a key named Choices with nothing to choose.  Nothing in this
     # box offers a list, so the bar names Choices nowhere in it now.
@@ -3909,7 +3935,7 @@ def main():
     checks.check("and offers Default on the three match settings",
                  (cbar(CatP + [TAB] * 5), cbar(CatP + [TAB] * 6),
                   cbar(CatP + [TAB] * 7)),
-                 ("| | | | | | | Default | |",) * 3)
+                 ("F8=default",) * 3)
 
     # The second dialog to answer for its own F2 and F3 from the menu, and the
     # one that proves the mechanism generalised: `edit_field_available` and
@@ -3949,7 +3975,7 @@ def main():
     # the Note, F3 opens the Assignment Profile, which is a real list.
     checks.check("and Choices stays where a list really opens",
                  (cbar(["j", F6]), cbar(["j", F6, DOWN])),
-                 ("| Edit | Choices | | | | | | |", EDIT_ONLY))
+                 ("F2=edit F3=choices", EDIT_ONLY))
 
     # ── SPACE opens whatever F3 opens ───────────────────────────────────────
     # A head's choices are a whole category tree, and stepping one at a time
@@ -4061,7 +4087,7 @@ def main():
     SECSORT = VP + [TAB] * 3 + [F3]
     checks.check("a picker over the dialog does not inherit its Default",
                  (cbar(VP + [TAB] * 3), cbar(SECSORT)),
-                 ("| | Choices | | | | | Default | |", BLANK))
+                 ("F3=choices F8=default", BLANK))
     checks.check("and that picker is really open",
                  len([r for r in panel(SECSORT) if "\u2502" in r]) > 0, True)
 
@@ -4127,7 +4153,7 @@ def main():
     # data, not settings -- so there is nothing for F8 to restore and the label
     # has gone from the one bar that is not a settings box.
     checks.check("Item Properties keeps its two keys and offers no Default",
-                 (cbar(["j", F6]), "Default" in cbar(["j", F6])),
+                 (cbar(["j", F6]), "F8=" in cbar(["j", F6])),
                  (EDITED, False))
 
     # ── Help > About beeswax ────────────────────────────────────────────────
@@ -4212,25 +4238,6 @@ def main():
     # come to disagree -- and when the bar goes, nothing has to be re-derived.
     checks.section("A box names the keys it answers to on its own border")
 
-    def footers(keys, name="footer.bwx", fixture=True, cols=100):
-        """Every box's bottom border, innermost first, corners stripped."""
-        target = path(name)
-        if fixture:
-            fixtures.sections(target, 2, 2)
-        rows = screen(app.run(target, keys, keep=True, save=False,
-                              cols=cols)).split("\n")
-        out = []
-        for r in rows:
-            if "\u2518" in r or "\u255d" in r:
-                b = re.sub(r"^.*?[\u2514\u255a][\u2500\u2550]*", "", r.strip())
-                b = re.sub(r"[\u2500\u2550]*[\u2518\u255d].*$", "", b)
-                out.append(" ".join(b.split()))
-        return out
-
-    def footer(keys, **kw):
-        f = footers(keys, **kw)
-        return f[0] if f else ""
-
     # Field by field, because the keys belong to the field and not to the box:
     # the head answers to F2 and F3 both, and Filter to F3 alone.
     checks.check("Section Properties names F2 and F3, by field",
@@ -4278,6 +4285,37 @@ def main():
                          fixture=False, name="dfnest.bwx"),
                  ["F1=help F3=calendar \u00b7 ENTER to accept, ESC to cancel",
                   "ENTER when done, ESC to cancel"])
+    # Every box that can have another drawn over it, swept at once: with the
+    # guard in place exactly one border names keys in each of these, and the
+    # count is taken per corner rather than per row because the fault this
+    # catches put two borders on one row.  The Column Add form failed it --
+    # `ColMode::Choices` keeps the form drawn underneath, and unguarded it
+    # named the picker's own F2 and F6 along its own bottom edge.
+    def two_boxes_naming(keys, fixture=True, name="nest.bwx"):
+        target = path(name)
+        if fixture:
+            fixtures.sections(target, 2, 3)
+        scr = screen(app.run(target, keys, keep=True, save=False, cols=100))
+        bad = []
+        for r in scr.split("\n"):
+            named = [g for g in re.split(r"[\u2514\u255a]", r)[1:]
+                     if re.search(r"F\d+=", re.split(r"[\u2518\u255d]", g)[0])]
+            if len(named) > 1:
+                bad.append(" ".join(r.split()))
+        return bad
+
+    ADDF = [alt("v")] + [DOWN] * 3 + [ENTER, DOWN, ENTER]
+    CPROPS = [alt("l"), "j", ENTER, "l", F6]
+    checks.check("one box names keys, however they are stacked",
+                 [two_boxes_naming(k, **kw) for k, kw in
+                  ((ADDF + [F3], {}), (ADDF + [DOWN, DOWN, F3], {}),
+                   (CPROPS + [F3], {}), (["j", F6, F3], {}),
+                   (["j", F6, F3, "/"], {}), (["k", F6, DOWN, F3], {}),
+                   ([F8, F6, TAB, TAB, F3], {}),
+                   ([F6, DOWN, DOWN, F3, DOWN, DOWN, F3, DOWN, F3],
+                    {"fixture": False, "name": "nestdf.bwx"}))],
+                 [[]] * 8)
+
     # And one layer deeper: the F1 popup covers the filter, which stops naming
     # F1 and F3 in its turn.  Any F-key, not those two -- this is what stands
     # in for the check on the bar's ten cells being blank here once the bar is

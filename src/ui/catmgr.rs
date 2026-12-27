@@ -9,7 +9,7 @@ use crate::app::{App, CatInsert, CatMode, CatPropsField, FlatCat, cat_note_for_i
 use ratatui::layout::Alignment;
 use ratatui::widgets::BorderType;
 use crate::model::CategoryKind;
-use super::{centered_rect, cursor_split, fkeys, menu, status_bar};
+use super::{centered_rect, cursor_split, menu, status_bar};
 
 /// The mark the category in flight wears in place of its kind indicator, as an
 /// item in flight wears one in place of its bullet.  Both indicators stand down
@@ -92,15 +92,14 @@ pub fn render(frame: &mut Frame, app: &App) {
 
     // The status line sits above the menu bar, the two of them reading as one
     // header: what file and view this is, then the names of the menus.  It was
-    // at the foot of the screen under the F-key bar, which is now the only
-    // thing down there and is itself on its way out.
+    // at the foot of the screen under the F-key bar, and both of those have
+    // gone from down there -- the body now runs to the last row.
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),  // status line
             Constraint::Length(1),  // menu bar
             Constraint::Min(0),     // body
-            Constraint::Length(2),  // fkey bar
         ])
         .split(area);
 
@@ -314,8 +313,6 @@ pub fn render(frame: &mut Frame, app: &App) {
     // ── Category Properties modal ─────────────────────────────────────────────
     render_cat_props_modal(frame, app, area);
 
-    // ── F-key bar ─────────────────────────────────────────────────────────────
-    fkeys::render_fkey_bar(frame, chunks[3], app);
 }
 
 /// Render both category overlay modals (protected warning + confirm delete).

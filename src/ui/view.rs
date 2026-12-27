@@ -30,7 +30,7 @@ const COL_MOVE_MARK:     &str = "\u{2194}";        // left-right arrow ↔ (colu
 use crate::model::{FilterOp, SortNewItems, SortOn, SortOrder, SortSeq};
 use crate::model::ColFormat;
 use crate::model::{CategoryKind, Column, DateDisplay, Clock, DateFmtCode};
-use super::{catmgr, centered_rect, cursor_split, fkeys, menu, pad_or_trunc, status_bar};
+use super::{catmgr, centered_rect, cursor_split, menu, pad_or_trunc, status_bar};
 
 /// The bottom line of the View screen.
 ///
@@ -98,15 +98,14 @@ pub fn render(frame: &mut Frame, app: &App) {
 
     // The status line sits above the menu bar, the two of them reading as one
     // header: what file and view this is, then the names of the menus.  It was
-    // at the foot of the screen under the F-key bar, which is now the only
-    // thing down there and is itself on its way out.
+    // at the foot of the screen under the F-key bar, and both of those have
+    // gone from down there -- the body now runs to the last row.
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),  // status line
             Constraint::Length(1),  // menu bar
             Constraint::Min(0),     // body
-            Constraint::Length(2),  // fkey bar
         ])
         .split(area);
 
@@ -580,8 +579,6 @@ pub fn render(frame: &mut Frame, app: &App) {
     let visible: Vec<Line> = lines.into_iter().skip(off).take(body_h).collect();
     frame.render_widget(Paragraph::new(visible).style(app.theme.view_bg), body_inner);
 
-    // ── F-key bar ─────────────────────────────────────────────────────────
-    fkeys::render_fkey_bar(frame, chunks[3], app);
 
     // ── Column form modal ─────────────────────────────────────────────────
     let show_form = matches!(app.col_mode, ColMode::Form { .. } | ColMode::Choices { .. });
@@ -601,11 +598,18 @@ pub fn render(frame: &mut Frame, app: &App) {
         // at the properties box F6 opens, which left two dialogs titled
         // "Column Properties" doing two different jobs.
         let title = " Column Add ";
+        // The F3 picker draws over this box and stays `ColMode::Choices`, which
+        // `show_form` keeps this form drawn under.  Unguarded, the form named
+        // the picker's own keys: the Head field's tree says F2 and F6, and both
+        // appeared along this border with the picker's box punched through the
+        // middle of them.
+        let form_focused = matches!(app.col_mode, ColMode::Form { .. });
         let block = Block::default().borders(Borders::ALL)
             .border_type(BorderType::Double)
             .title(title)
             .title_bottom(
-                super::box_footer(app, true, "ENTER when done, ESC to cancel", modal_rect.width)
+                super::box_footer(app, form_focused, "ENTER when done, ESC to cancel",
+                                  modal_rect.width)
                     .alignment(Alignment::Center),
             )
             .style(app.theme.dialog_border);

@@ -1,26 +1,36 @@
-use ratatui::{
-    Frame,
-    layout::Rect,
-    text::{Line, Span},
-    widgets::Paragraph,
-};
+//! Which F-keys a state binds, and what each does there.
+//!
+//! These fed the F-key bar along the foot of the screen, two rows of ten
+//! numbered cells standing under every screen and dialog alike.  The bar is
+//! gone: it sat at the far side of the screen from the box it described, had
+//! six characters a cell to say anything in, and read the same whether a box
+//! was open or not.  A dialog names its own keys along its own bottom border
+//! now, out of `labels_for` below -- the answer the bar itself drew, so there
+//! was never a second table to keep in step with this one.
+//!
+//! The labels stayed because a border says what the bar said, and because the
+//! reasoning each carries -- why a key is bound here and nowhere else, why a
+//! state names nothing at all -- is the record of how the keys came to be what
+//! they are.  An empty table is a claim that its handler binds no F-key, and
+//! the comment over it is why.
+
 use crate::app::{App, AppScreen, AssignMode, CatMode, ChoicesKind, ColFormField, ColMode, CustomizeSubMode, DateFilterField, FilterState, MenuState, Mode, SecPropsField, SectionMode, SortState, ViewMgrMode, ViewPropsField};
 
-/// Action labels for F1–F10 (index 0 = F1, index 9 = F10).
+/// One label per F-key, F1 first: what that key does in a given state,
+/// or an empty string where it does nothing.
 ///
-/// F10 is empty everywhere now.  It opened the menu until the menu bar became
-/// a permanent fixture along the top of the screen with Alt+letter opening
-/// each one by name, and a cell labelled Menu under a bar that is already
-/// showing would be pointing at something the user can see.
+/// Index 9 is empty in every table.  F10 opened the menu until the menu
+/// bar became a permanent fixture along the top of the screen with Alt and
+/// a letter opening each one by name, and a cell labelled Menu under a bar
+/// already on show was pointing at something the reader could see.
 ///
-/// There were once shift/ctrl/alt rows here as well, swapped in while a
-/// modifier was held, the way Agenda's bar works. Nothing in beeswax binds a
-/// modified F-key, so all sixty of those cells were empty and holding Ctrl
-/// only blanked the bar. They are gone, along with the modifier tracking that
-/// drove them.
-pub struct FKeyLabels {
-    pub normal: [&'static str; 10],
-}
+/// There were once shift, ctrl and alt tables beside these, swapped in
+/// while a modifier was held, the way Agenda's bar worked.  Nothing in
+/// beeswax binds a modified F-key, so all sixty of those cells were empty
+/// and holding Ctrl did nothing but blank the bar; they went, along with
+/// the modifier tracking that drove them, and the `normal` field that was
+/// all that remained of the distinction went with the bar itself.
+type Keys = [&'static str; 10];
 
 /// Empty, and every key bound as it always was.
 ///
@@ -29,43 +39,37 @@ pub struct FKeyLabels {
 /// F3, Note F5, Properties F6 and Mark F7 under Edit; Done F4 under Item;
 /// Manager F8 under View and Manager F9 under Category; Context F1 under Help.
 /// Two places naming one key is two places to keep in step, and the bottom bar
-/// is the one that cannot explain itself.  Nothing here binds anything -- the
-/// labels went, the keys did not.
+/// was the one that could not explain itself.  Nothing here binds anything --
+/// the labels went, the keys did not.
 ///
-/// So this screen's bar is ten blank cells under their numbers.  It is kept
-/// rather than dropped because the two rows are part of the frame every screen
-/// shares, and because a dialog opened over this one fills them again.
+/// So this screen names nothing, and nothing is drawn for it: with no box open
+/// there is no border to carry a label, and the menus along the top are the
+/// whole of the answer.
 ///
-/// Only the screens that carry a menu bar are thinned this way -- these two
-/// and the View Manager below.  The dialog tables keep their Edit, Choices and
-/// Props, and the bar keeps its two rows for them.
+/// Only the screens that carry a menu bar are empty this way -- these two and
+/// the View Manager below.  The dialog tables keep their Edit, Choices and
+/// Props, which the dialogs' own borders now spell out.
 ///
-/// Alt does open the bar from inside a dialog now, but what hangs under it
+/// Alt does open the menus from inside a dialog, but what hangs under them
 /// there is dim nearly end to end: an entry that acted would be acting on the
-/// view behind the box rather than on the box.  So the bottom bar is still the
-/// only thing naming a dialog's own keys, and will be until each dialog has one
+/// view behind the box rather than on the box.  So a dialog's border is the
+/// only thing naming its own keys, and will be until each dialog has one
 /// entry point per verb for a menu entry to call -- F2, F3 and F6 inside the
 /// dialogs are eighteen methods between them, picked by the field the cursor is
 /// on, which is more than one entry can name.
-pub static VIEW_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "", "", "", "", "", "", "", ""],
-};
+static VIEW_FKEYS: Keys = ["", "", "", "", "", "", "", "", "", ""];
 
 /// Blank too.  To View was the last label standing here: the Return menu names
 /// it, and F9 is a toggle -- the key that opened this screen closes it, and Esc
 /// does as well -- so a cell spelling that out was telling the reader something
 /// they would reach for anyway.
-pub static CATMGR_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "",  "",  "", "", "", "", "", ""],
-};
+static CATMGR_FKEYS: Keys = ["", "", "",  "",  "", "", "", "", "", ""];
 
 /// Move mode ends with ENTER or ESC; F10 confirmed it too until F10 stopped
 /// meaning anything, and two keys for one job is enough.
 /// Either move mode: the keys that matter are on the status line, and none of
 /// the F-keys do anything until the move is finished.
-static MOVE_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "", "", "", "", "", "", "", ""],
-};
+static MOVE_FKEYS: Keys = ["", "", "", "", "", "", "", "", "", ""];
 
 /// The Column Add form.  `handle_col_form` binds one F-key, F3, and only on
 /// Head and Position; Enter, Esc, the arrows and Space are the rest of it, and
@@ -83,30 +87,26 @@ static MOVE_FKEYS: FKeyLabels = FKeyLabels {
 /// F2, F6 and `/` behind `on_cats`, so in the single state that reaches this
 /// table the handler is movement and Enter/Esc and nothing else.
 ///
-/// Hence a blank row.  This table carried Edit, Props and Default when it was
+/// Hence nothing at all.  This table carried Edit, Props and Default when it was
 /// split out of COL_FORM_FKEYS: separating the three column states was right,
 /// but those labels went to the wrong one of the two pickers.  Edit and Props
 /// belong to the category kind, which never arrives here, and Default was
 /// never bound anywhere.
-static COL_CHOICES_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "", "", "", "", "", "", "", ""],
-};
+static COL_CHOICES_FKEYS: Keys = ["", "", "", "", "", "", "", "", "", ""];
 
 /// Column Properties, which binds no F-key whatever: `handle_col_props` is
 /// Enter, Esc, the four arrows with their hjkl twins, and Space.
 ///
-/// So the row is blank but for the Default that every properties dialog still
+/// So this names nothing but the Default that every properties dialog still
 /// carries, and it is the plainest statement of what that label is: one word on
-/// an otherwise empty bar, over a dialog with nothing bound to F8 or to
-/// anything else in the row.
+/// an otherwise empty border, over a dialog with nothing bound to F8 or to any
+/// other F-key.
 ///
 /// View Properties shares it, on the eight of its fifteen fields that bind
-/// neither F2 nor F3.  Two dialogs whose bars say only Default are one row,
-/// not two identical rows under different names.
+/// neither F2 nor F3.  Two dialogs that name only Default are one table, not
+/// two identical tables under different names.
 
-static CALENDAR_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "", "", "", "SetTime", "", "", "", ""],
-};
+static CALENDAR_FKEYS: Keys = ["", "", "", "", "", "SetTime", "", "", "", ""];
 
 /// Date Filter dialog, on its Start and End fields alone.
 ///
@@ -122,93 +122,67 @@ static CALENDAR_FKEYS: FKeyLabels = FKeyLabels {
 /// `F(1)` is bound twice in the whole program, in this dialog and in its
 /// Section-properties twin, which both land here.  The other fourteen tables
 /// carried the label over a key that did nothing.
-static DATE_FILTER_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["Help", "", "Calendar", "", "", "", "", "", "", ""],
-};
+static DATE_FILTER_FKEYS: Keys = ["Help", "", "Calendar", "", "", "", "", "", "", ""];
 
 /// The date-bound calendar has no time component, so no SetTime -- and with
 /// Help gone there is nothing else, F3 having opened this and Esc shutting it.
-static DATE_CAL_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "", "", "", "", "", "", "", ""],
-};
+static DATE_CAL_FKEYS: Keys = ["", "", "", "", "", "", "", "", "", ""];
 
 /// Blank: the two fields and the keys between them are drawn in the dialog,
 /// and SetTime is the key that opened it.
-static SET_TIME_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "", "", "", "", "", "", "", ""],
-};
+static SET_TIME_FKEYS: Keys = ["", "", "", "", "", "", "", "", "", ""];
 
-static SEARCH_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "", "", "", "", "PrevSel", "NextSel", "", ""],
-};
+static SEARCH_FKEYS: Keys = ["", "", "", "", "", "", "PrevSel", "NextSel", "", ""];
 
 /// InclCat sat on F7 here and named nothing.  The string occurred in this one
 /// label and nowhere else in the program, while F7 in this dialog is
 /// `cat_search_prev`: with a search open SEARCH_FKEYS wins the chain below and
 /// says PrevSel, which is true, and with none open there is no selection to
-/// step back through, so the key does nothing and the cell says nothing.
+/// step back through, so the key does nothing and nothing is named.
 /// Props went the way of the InclCat above it, and for the same reason:
 /// `handle_assign_profile` binds F2, F3, F7 and F8, with no F6 among them.  F2
 /// is all that is left, and it is bound.
-static ASSIGN_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "", "", "", "", "", "", "", ""],
-};
+static ASSIGN_FKEYS: Keys = ["", "Edit", "", "", "", "", "", "", "", ""];
 
-static CAT_PICKER_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "", "", "", "Props", "", "", "", ""],
-};
+static CAT_PICKER_FKEYS: Keys = ["", "Edit", "", "", "", "Props", "", "", "", ""];
 
 /// An open menu is self-describing, and the bar it hangs from names every key
-/// the bottom bar once did.  Blank, therefore.
+/// the F-key bar once did.  Nothing, therefore.
 ///
 /// Its own table rather than MENU_FKEYS below, which this state used to share.
 /// The two hold the same ten blanks now that MENU_FKEYS has lost its Help, but
 /// they are blank for different reasons -- this one because the menu overhead
 /// has already said it, that one because the dialog underneath has.
-static OPEN_MENU_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "", "", "", "", "", "", "", ""],
-};
+static OPEN_MENU_FKEYS: Keys = ["", "", "", "", "", "", "", "", "", ""];
 
-/// The dialogs that spell their own keys out, along a border or in the body:
-/// there is nothing for the bar to add beneath one of those.
+/// The dialogs that spell their own keys out in the body, the date-field help
+/// popup above among them: there is nothing left for a border to add.
 ///
 /// It named F1 until F1 turned out to be bound in exactly one dialog, which has
 /// a table of its own.
-static MENU_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "", "", "", "", "", "", "", ""],
-};
+static MENU_FKEYS: Keys = ["", "", "", "", "", "", "", "", "", ""];
 
 /// Used when F3=Choices is available but no other F-keys apply.
-static CHOICES_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "Choices", "", "", "", "", "", "", ""],
-};
+static CHOICES_FKEYS: Keys = ["", "", "Choices", "", "", "", "", "", "", ""];
 
-static SUB_PICK_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "", "", "", "Props", "", "", "", ""],
-};
+static SUB_PICK_FKEYS: Keys = ["", "Edit", "", "", "", "Props", "", "", "", ""];
 
-static EDIT_FKEYS: FKeyLabels = FKeyLabels {
-    // Paste, Copy, Cut, Marker, Mark, and the Compose / MakeCat / Delete /
-    // Split that sat on the alt row were sketched from Agenda in 1caa7e8 and
-    // never written. handle_view_input binds no F-key at all, so every one of
-    // them was a promise the bar could not keep.
-    normal: ["", "", "", "", "", "", "", "", "", ""],
-};
+// Paste, Copy, Cut, Marker, Mark, and the Compose / MakeCat / Delete /
+// Split that sat on the alt row were sketched from Agenda in 1caa7e8 and
+// never written. handle_view_input binds no F-key at all, so every one of
+// them was a promise the bar could not keep.
+static EDIT_FKEYS: Keys = ["", "", "", "", "", "", "", "", "", ""];
 
-pub static CUSTOMIZE_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "Choices", "", "", "", "", "", "", ""],
-};
+static CUSTOMIZE_FKEYS: Keys = ["", "Edit", "Choices", "", "", "", "", "", "", ""];
 
 /// Blank for the same reasons as the two screens above: this popup wears the
-/// View screen's bar, so the Help menu names F1 and the Category menu names
+/// View screen's menus, so the Help menu names F1 and the Category menu names
 /// F9; the Edit menu's entries learned this screen's own verbs rather than
 /// falling through to the View screen's; and F8 is the toggle that opened the
 /// popup, which Esc also shuts.  F4 went further and lost its binding too:
 /// Delete and x open that dialog, as they do for an item, a section and a
 /// category, and F4 means Done on the View screen.
-pub static VIEWMGR_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "", "", "", "", "", "", "", "", ""],
-};
+static VIEWMGR_FKEYS: Keys = ["", "", "", "", "", "", "", "", "", ""];
 
 /// View Properties on its Name field, which is the only one of fifteen where
 /// F2 is bound: `is_name_inactive` gates it on Name with `name_editing` false,
@@ -221,9 +195,7 @@ pub static VIEWMGR_FKEYS: FKeyLabels = FKeyLabels {
 /// inside a properties dialog was the label describing the box the reader
 /// already had open.  It is bound in the two pickers, which say so in tables
 /// of their own.
-static VIEW_PROPS_NAME_FKEYS: FKeyLabels = FKeyLabels {
-    normal: ["", "Edit", "", "", "", "", "", "", "", ""],
-};
+static VIEW_PROPS_NAME_FKEYS: Keys = ["", "Edit", "", "", "", "", "", "", "", ""];
 
 // View Properties' six fields that open something -- Sections, the two
 // sortings, the sort order, Filter and View statistics -- are the F3 arms of
@@ -232,15 +204,20 @@ static VIEW_PROPS_NAME_FKEYS: FKeyLabels = FKeyLabels {
 // all along, and this was its twin catching up.  One table across all fifteen
 // said Edit and Choices together, true on one field and six respectively, and
 // on the seven toggles and View protection it said both while binding neither;
-// Space is what works there, and the bar has no cell for it.
+// Space is what works there, and no F-key label can stand for it.
 
-/// Every label the bar would show for the state the app is in: the table the
-/// chain picks, with the three computed cells laid over it.
+/// Every F-key label for the state the app is in: the table the chain picks,
+/// with the three computed ones laid over it.
 ///
-/// Split out from the drawing so that a box can name its own keys on its own
-/// border from this same answer.  A second table beside this one would be a
-/// second place to keep in step, which is the fault the bar is being retired
-/// for; this way a border cannot say a key the bar would not.
+/// Split out of the bar's drawing so a box could name its own keys on its own
+/// border out of this same answer, and all that is left of the bar now that it
+/// has gone.  A second table beside this one would be a second place to keep in
+/// step, which is the fault the bar was retired for.
+///
+/// The chain tests the deepest state first, so this answers for whichever box
+/// is innermost.  A border under that box must therefore ask whether it is the
+/// one in front before it believes the answer -- `ui::box_footer` takes a
+/// `focused` flag for it -- or it names the keys of the box on top of itself.
 pub fn labels_for(app: &App) -> [&'static str; 10] {
     let def = if app.customize_state.is_some() {
         let sub = app.customize_state.as_ref().map(|s| &s.sub_mode);
@@ -390,54 +367,9 @@ pub fn labels_for(app: &App) -> [&'static str; 10] {
     // and CATPROPS_FKEYS with the `catprops_row` that chose it -- a whole
     // function to pick between one table and a blank one, which is what a
     // computed cell does without a table at all.
-    let mut actions = def.normal;
+    let mut actions = *def;
     if app.default_field_available() { actions[7] = "Default"; }
     if app.edit_field_available()    { actions[1] = "Edit"; }
     if app.choices_field_available() { actions[2] = "Choices"; }
     actions
-}
-
-/// Render the two-row, 10-section F-key bar into `area` (must be 2 rows tall).
-pub fn render_fkey_bar(frame: &mut Frame, area: Rect, app: &App) {
-    let actions = labels_for(app);
-    let actions = &actions;
-
-    // Layout: sec0|sec1|...|sec9  — 9 pipe chars + 10 section widths = area.width
-    let w      = area.width as usize;
-    let avail  = w.saturating_sub(9);
-    let sec_w  = avail / 10;
-    let extra  = avail % 10;  // first `extra` sections get sec_w+1
-
-    let key_names: Vec<String> = (1..=10).map(|n| format!("F{}", n)).collect();
-    let action_strs: Vec<String> = actions.iter().map(|s| s.to_string()).collect();
-
-    let row1 = build_row(&key_names, sec_w, extra);
-    let row2 = build_row(&action_strs, sec_w, extra);
-
-    frame.render_widget(
-        Paragraph::new(vec![row1, row2])
-            .style(app.theme.bar),
-        area,
-    );
-}
-
-fn build_row(labels: &[String], sec_w: usize, extra: usize) -> Line<'static> {
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    for (i, label) in labels.iter().enumerate() {
-        if i > 0 { spans.push(Span::raw("|")); }
-        let w = if i < extra { sec_w + 1 } else { sec_w };
-        spans.push(Span::raw(center_in(label, w)));
-    }
-    Line::from(spans)
-}
-
-fn center_in(s: &str, w: usize) -> String {
-    if w == 0 { return String::new(); }
-    let len = s.chars().count();
-    if len == 0 { return " ".repeat(w); }
-    if len >= w  { return s.chars().take(w).collect(); }
-    let pad = w - len;
-    let l = pad / 2;
-    let r = pad - l;
-    format!("{}{}{}", " ".repeat(l), s, " ".repeat(r))
 }

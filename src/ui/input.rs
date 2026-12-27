@@ -230,7 +230,7 @@ pub fn handle_event(app: &mut App, event: Event) {
     let Event::Key(KeyEvent { code, modifiers, kind, .. }) = event else { return };
 
     // A modifier pressed on its own arrives as a key under the enhanced
-    // protocol. Nothing reads it now that the F-key bar has no modifier rows,
+    // protocol. Nothing reads it now that the F-key bar is gone altogether,
     // but it still has to be dropped here: fall through and Ctrl held by
     // itself would be handled as though it were an ordinary key.
     if matches!(code, KeyCode::Modifier(_)) { return; }

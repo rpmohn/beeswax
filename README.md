@@ -170,9 +170,10 @@ the middle, and `beeswax v0.1.0` at the right-hand end. The menu bar is the row
 under it. Neither used to be there: the status line sat at the very bottom,
 below the F-key bar, and the name sat at the right-hand end of the menu bar,
 where one space past Help made it read as a seventh menu. Together they make the
-name a label on the version rather than a stray word, and they leave the F-key
-bar as the only thing below the body — which is the point, that bar being on its
-way out now the menus name its keys.
+name a label on the version rather than a stray word, and they left the F-key
+bar as the only thing below the body — which was the point, that bar being on
+its way out. Nothing is below the body now: it runs to the last row of the
+terminal.
 
 The bar along the top of the screen names the menus, each with its first letter
 underlined, and Alt with that letter opens one straight onto its entries. The
@@ -284,8 +285,8 @@ outlives one is not a thing the file format has room for. **Alarm** is the one
 still dimmed here: alarms would need something to ring them when beeswax is not
 running.
 
-**Reposition** puts the item in flight. Its row takes an ↕ for a bullet, the
-F-key bar goes blank, and the status line names the keys: `j`/`k` or ↑/↓ walk
+**Reposition** puts the item in flight. Its row takes an ↕ for a bullet and the
+status line names the keys: `j`/`k` or ↑/↓ walk
 the item up and down its own section, Enter keeps it where the walk left it,
 Esc puts it back where it started. There is no left or right — an item has no
 level to change, which is the one way this differs from the Category Manager's
@@ -315,13 +316,18 @@ it will ever have. Two items the sort key *can* tell apart are a different
 matter: the next sort will put those back, which is what sorting is for.
 Reposition is dimmed on anything but an item, and on a section showing only one.
 
-Because the menus name them, the F-key bar at the bottom no longer does. Eight
-of its ten cells are blank on the three screens that carry a menu bar: F2, F3,
-F5, F6 and F7 under `Edit`, F4 under `Item`, F8 under `View`, F9 under
-`Category`, F1 under `Help`. A panel entry has room to say what a key does in
-words, where six characters at the bottom of the screen do not, and two places
-naming one key are two places to keep in step. The keys are bound exactly as
-they were — the labels went, not the bindings — and a dialog's bar keeps its
+Because the menus name them, the F-key bar at the bottom no longer did, and in
+the end there was nothing left for it to say. It was two rows at the foot of
+every screen, ten numbered cells across two, and it emptied a cell at a time as
+the menus learned to name those keys in words: F2, F3, F5, F6 and F7 under
+`Edit`, F4 under `Item`, F8 under `View`, F9 under `Category`, F1 under `Help`.
+A panel entry has room to say what a key does in words, where six characters at
+the bottom of the screen do not, and two places naming one key are two places to
+keep in step. The dialogs it still spoke for name their own keys along their own
+borders now, so the bar drew ten blanks on the three screens and two rows of
+frame around nothing; it is gone, and the body runs to the last row of the
+terminal. The keys are bound exactly as they were — the labels went, then their
+last reader went, and the bindings never moved. A dialog's border keeps its
 Edit and Choices, and Props in the two pickers that bind F6 — not in the
 properties dialogs and not in the Assignment Profile, none of whose handlers
 ever bound it: a Props key inside a properties dialog named the box the reader
@@ -394,11 +400,11 @@ Properties reads `F2=edit  F3=choices  ·  ENTER when done, ESC to cancel` on
 its head and drops the `F2=edit` on Filter, where F2 does nothing; the Print
 box names the `F2=edit` that opens its file name, which was bound from the
 first and advertised nowhere; the calendar says `F6=set time`. The border is
-built from `fkeys::labels_for`, the very answer the F-key bar draws, so the
-two cannot come to disagree — and when that bar goes, nothing has to be
-worked out again. The bar sits at the far side of the screen from the box it
-describes, has six characters a cell to say anything in, and reads the same
-whether a box is open or not; a border has room for a word and is attached to
+built from `fkeys::labels_for`, which is the answer the F-key bar itself drew,
+so there was never a second table to keep in step — and when that bar went,
+nothing here had to be worked out again. The bar sat at the far side of the
+screen from the box it described, had six characters a cell to say anything in,
+and read the same whether a box was open or not; a border has room for a word and is attached to
 the thing it is about.
 
 Only the box in front names anything. `labels_for` answers for whichever box
@@ -663,8 +669,7 @@ on every section-head row the header appears on — ↔ to the item's ↕, becau
 column moves left and right where an item moves up and down. The mark costs the
 first cell of the header name, since a column has no indicator of its own to
 stand down; a column too narrow for both shows the mark and as much of the name
-as will fit. The F-key bar goes blank and the status line names the keys, as in
-the other two modes.
+as will fit. The status line names the keys, as in the other two modes.
 
 The whole walk is one edit, as the other two are: Enter commits it as a single
 undo step however far the column travelled, including across the main section,
@@ -803,7 +808,7 @@ The easiest way to build a custom theme is to open Alt+T → Customize, navigate
 colorscheme = "Custom"
 
 [custom_theme]
-# Menu bar, F-key bar, and status line
+# Menu bar and status line
 bar_fg              = "#839496"
 bar_bg              = "#073642"
 
@@ -909,9 +914,8 @@ used to be reachable by Alt+F10 and to handle only up and down; it is on the
 menu now, and does all four.
 
 While it lasts, the category in flight shows a ✥ where its kind indicator
-goes, as an item in flight shows an ↕ in place of its bullet, the F-key bar
-goes blank, and the status line names the keys. It has to: the permanent bar
-there names Ctrl+←/→/↑/↓, which is right everywhere else on the screen but
+goes, as an item in flight shows an ↕ in place of its bullet, and the status
+line names the keys. It has to: the permanent bar there names Ctrl+←/→/↑/↓, which is right everywhere else on the screen but
 wrong inside the mode, where the keys are bare and a chord is swallowed.
 
 The mark is not the item's ↕, because a category moves in four directions and

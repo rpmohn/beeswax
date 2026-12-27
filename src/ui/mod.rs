@@ -68,11 +68,12 @@ fn border_verb(label: &str) -> &'static str {
 
 /// The keys the open box answers to, named for its own bottom border.
 ///
-/// Read from `fkeys::labels_for`, the same answer the F-key bar draws, so a
-/// border cannot name a key the bar would not or miss one it would.  That is
-/// the point of moving them here: two places naming one key are two places to
-/// keep in step, and the bar is the one that sits at the far side of the
-/// screen from the box it describes.
+/// Read from `fkeys::labels_for`, which is the answer the F-key bar itself drew
+/// before it was taken out -- there was never a second table here to fall out of
+/// step with that one, which is the point of having moved them rather than
+/// written them again.  Two places naming one key are two places to keep in
+/// step, and the bar was the one that sat at the far side of the screen from
+/// the box it described.
 pub fn box_keys(app: &crate::app::App) -> Vec<String> {
     crate::ui::fkeys::labels_for(app)
         .iter()
