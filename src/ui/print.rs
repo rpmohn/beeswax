@@ -15,9 +15,10 @@ use super::view::cell_edit_spans;
 pub fn render_overlay(frame: &mut Frame, app: &App, area: Rect) {
     match &app.print_mode {
         PrintMode::Normal => {}
-        PrintMode::Final { field, what, include, dest, width, width_buf, file_buf, file_cur, .. } =>
+        PrintMode::Final { field, what, include, dest, width, width_buf, file_buf, file_cur,
+                           file_editing, .. } =>
             render_final(frame, app, area, *field, *what, *include, *dest,
-                         *width, width_buf.as_deref(), file_buf, *file_cur),
+                         *width, width_buf.as_deref(), file_buf, *file_cur, *file_editing),
         PrintMode::Done { message } => render_done(frame, app, area, message),
     }
 }
@@ -32,6 +33,7 @@ fn render_final(
     width_buf: Option<&str>,
     file_buf: &str,
     file_cur: usize,
+    file_editing: bool,
 ) {
     let dlg = centered_rect(60, 15, area);
     frame.render_widget(Clear, dlg);
@@ -73,32 +75,47 @@ fn render_final(
     };
 
     let file_active = field == PrintField::File;
+    // Empty means the default, so show what that is rather than nothing.  The
+    // destination decides the extension, so the name shown has to follow the
+    // field above it rather than the default setting.
+    let default_name = || {
+        let def = print::resolve_file(
+            &print::PrintSettings { dest, ..print::PrintSettings::default() },
+            app.file_path.as_deref(),
+        );
+        def.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+    };
     let file_spans: Vec<Span> = {
         let label = Span::styled(
             format!("{:<w$}", "  File:", w = label_w),
             dlabel_style(file_active, dlabel, dsel),
         );
-        if file_active {
+        let fw = field_w.saturating_sub(1);
+        if file_active && file_editing {
             let mut spans = vec![label, Span::raw(" ")];
             spans.extend(cell_edit_spans(
-                file_buf, file_cur, field_w.saturating_sub(1), None,
+                file_buf, file_cur, fw, None,
                 app.theme.view_item, rev,
             ));
             spans
+        } else if file_active {
+            // Selected but not open: the whole value in the selected style, the
+            // way a selected setting looks in every other box.  A caret used to
+            // sit at the end of the name whether or not F2 had opened it, which
+            // read as an edit already under way; and when the name was empty
+            // that caret was all there was, so putting the cursor on the row
+            // hid the very default the row shows when the cursor is elsewhere.
+            let shown = if file_buf.trim().is_empty() { default_name() }
+                        else { file_buf.to_string() };
+            let mut spans = vec![label, Span::raw(" ")];
+            spans.extend(super::setting_value_spans(&shown, 0, 0, fw, false, rev));
+            spans
         } else if file_buf.trim().is_empty() {
-            // Empty means the default, so show what that is rather than nothing.
-            // The destination decides the extension, so the name shown has to
-            // follow the field above it rather than the default setting.
-            let def = print::resolve_file(
-                &print::PrintSettings { dest, ..print::PrintSettings::default() },
-                app.file_path.as_deref(),
-            );
-            let name = def.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             vec![label, Span::raw(" "),
-                 Span::styled(pad_or_trunc(&name, field_w.saturating_sub(1)), dlabel)]
+                 Span::styled(pad_or_trunc(&default_name(), fw), dlabel)]
         } else {
             vec![label, Span::raw(" "),
-                 Span::styled(pad_or_trunc(file_buf, field_w.saturating_sub(1)), app.theme.view_item)]
+                 Span::styled(pad_or_trunc(file_buf, fw), app.theme.view_item)]
         }
     };
 

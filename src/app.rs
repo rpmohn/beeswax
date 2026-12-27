@@ -90,7 +90,11 @@ pub enum CatMode {
         active_field:     CatPropsField,
         /// True once F2 or `i` has opened the active typed setting; see
         /// `ColMode::Props::editing`.  The name, short name and also-match
-        /// settings all went live the moment the cursor reached them.
+        /// settings used to go live the moment the cursor reached them, and
+        /// for a while afterwards the box drew them as though they still did:
+        /// the whole value in the selected style whether or not F2 had opened
+        /// it, so an open field had no caret to show where the next character
+        /// would land.  `render_cat_props_modal` reads this now.
         editing:          bool,
         /// The setting's value as F2 found it, so Esc can put it back.
         pre_edit:         Option<String>,
@@ -650,6 +654,15 @@ pub enum SaveState {
         desc_buf:     String,
         desc_cursor:  usize,
         desc_editing: bool,
+        /// The description as F2 found it, so Esc can put it back; see
+        /// `ColMode::Props::pre_edit`.
+        ///
+        /// Esc had always restored from `self.file_description` instead, which
+        /// was the same thing only while ENTER closed the box on its first
+        /// press: with ENTER completing the setting and the box staying, the
+        /// field can be completed more than once, and `file_description` is
+        /// then the value the box opened with rather than the one F2 found.
+        desc_pre_edit: Option<String>,
         active_field: FilePropsField,
         password_sub: Option<FilePropsPasswordSub>,
     },
@@ -4935,8 +4948,8 @@ impl App {
             if edit_buf.is_some() { return; }
             let text = self.items.get(*gi)
                 .map(|it| it.text.clone()).unwrap_or_default();
-            let len = text.chars().count();
-            *edit_buf = Some((text, len, len.saturating_sub(40))); // cursor at end
+            // Caret on the first character; see `col_props_begin_edit`.
+            *edit_buf = Some((text, 0, 0));
         }
     }
 
@@ -5630,9 +5643,11 @@ impl App {
         let ColMode::Form { active_field: ColFormField::Width, width_buf, .. } = &self.col_mode
             else { return };
         let before = width_buf.clone();
-        if let ColMode::Form { editing, pre_edit, .. } = &mut self.col_mode {
-            *editing  = true;
-            *pre_edit = Some(before);
+        if let ColMode::Form { editing, pre_edit, width_cur, .. } = &mut self.col_mode {
+            // Caret on the first digit; see `col_props_begin_edit`.
+            *width_cur = 0;
+            *editing   = true;
+            *pre_edit  = Some(before);
         }
     }
 
@@ -6054,9 +6069,26 @@ impl App {
             PropsField::Width => width_buf.clone(),
             _ => return,
         };
-        if let ColMode::Props { editing, pre_edit, .. } = &mut self.col_mode {
-            // The caret is left where the box put it, at the end of the value,
-            // so Ctrl+U clears the setting and typing extends it.
+        if let ColMode::Props { active_field, editing, pre_edit, head_cur, head_scroll,
+                                width_cur, width_scroll, .. } = &mut self.col_mode {
+            // The caret opens on the first character, not past the last.
+            //
+            // Every editor that predates these boxes already opened that way
+            // -- an item, a column cell, a category rename in the manager, View
+            // Properties' name -- and the typed settings were the ones out of
+            // step, each box parking the caret wherever its opener had left it,
+            // which was the end of the value.  F2 is `Edit the current
+            // contents`, so it should start at the start of them; a value meant
+            // to go altogether is Ctrl+K away, and Del does it without opening
+            // the setting at all.
+            //
+            // The scroll goes back to nought with it, or a long value would
+            // open scrolled to an end the caret is no longer at.
+            match active_field {
+                PropsField::Head  => { *head_cur  = 0; *head_scroll  = 0; }
+                PropsField::Width => { *width_cur = 0; *width_scroll = 0; }
+                _ => {}
+            }
             *editing  = true;
             *pre_edit = Some(before);
         }
@@ -7477,9 +7509,12 @@ impl App {
         let SectionMode::Props { head_buf, active_field: SecPropsField::Head, .. } = &self.sec_mode
             else { return };
         let before = head_buf.clone();
-        if let SectionMode::Props { editing, pre_edit, .. } = &mut self.sec_mode {
-            *editing  = true;
-            *pre_edit = Some(before);
+        if let SectionMode::Props { editing, pre_edit, head_cur, head_scroll, .. } = &mut self.sec_mode {
+            // Caret on the first character; see `col_props_begin_edit`.
+            *head_cur    = 0;
+            *head_scroll = 0;
+            *editing     = true;
+            *pre_edit    = Some(before);
         }
     }
 
@@ -7898,7 +7933,14 @@ impl App {
             DateFilterField::End   => end_buf.clone(),
             _ => return,
         };
-        if let FilterState::DateFilter { editing, pre_edit, .. } = fs {
+        if let FilterState::DateFilter { active_field, editing, pre_edit,
+                                         start_cur, end_cur, .. } = fs {
+            // Caret on the first character; see `col_props_begin_edit`.
+            match active_field {
+                DateFilterField::Start => *start_cur = 0,
+                DateFilterField::End   => *end_cur   = 0,
+                _ => {}
+            }
             *editing  = true;
             *pre_edit = Some(before);
         }
@@ -9072,7 +9114,15 @@ impl App {
             CatPropsField::AlsoMatch => also_match_buf.clone(),
             _ => return,
         };
-        if let CatMode::Props { editing, pre_edit, .. } = &mut self.cat_state.mode {
+        if let CatMode::Props { active_field, editing, pre_edit, name_cur,
+                                short_name_cur, also_match_cur, .. } = &mut self.cat_state.mode {
+            // Caret on the first character; see `col_props_begin_edit`.
+            match active_field {
+                CatPropsField::Name      => *name_cur       = 0,
+                CatPropsField::ShortName => *short_name_cur = 0,
+                CatPropsField::AlsoMatch => *also_match_cur = 0,
+                _ => {}
+            }
             *editing  = true;
             *pre_edit = Some(before);
         }
@@ -10241,7 +10291,9 @@ impl App {
         let PrintMode::Final { field: PrintField::File, file_buf, .. } = &self.print_mode
             else { return };
         let before = file_buf.clone();
-        if let PrintMode::Final { file_editing, file_pre_edit, .. } = &mut self.print_mode {
+        if let PrintMode::Final { file_editing, file_pre_edit, file_cur, .. } = &mut self.print_mode {
+            // Caret on the first character; see `col_props_begin_edit`.
+            *file_cur      = 0;
             *file_editing  = true;
             *file_pre_edit = Some(before);
         }
@@ -10358,17 +10410,22 @@ impl App {
     pub fn open_file_props(&mut self) {
         let cursor = self.file_description.chars().count();
         self.save_state = SaveState::FileProps {
-            desc_buf:     self.file_description.clone(),
-            desc_cursor:  cursor,
-            desc_editing: false,
-            active_field: FilePropsField::Description,
-            password_sub: None,
+            desc_buf:      self.file_description.clone(),
+            desc_cursor:   cursor,
+            desc_editing:  false,
+            desc_pre_edit: None,
+            active_field:  FilePropsField::Description,
+            password_sub:  None,
         };
     }
 
     pub fn file_props_tab(&mut self) {
-        if let SaveState::FileProps { active_field, desc_editing, password_sub: None, .. } = &mut self.save_state {
-            if *active_field == FilePropsField::Description { *desc_editing = false; }
+        if let SaveState::FileProps { active_field, desc_editing, desc_pre_edit,
+                                      password_sub: None, .. } = &mut self.save_state {
+            if *active_field == FilePropsField::Description {
+                *desc_editing  = false;
+                *desc_pre_edit = None;
+            }
             *active_field = match *active_field {
                 FilePropsField::Description => FilePropsField::Password,
                 FilePropsField::Password    => FilePropsField::Description,
@@ -10377,8 +10434,28 @@ impl App {
     }
 
     pub fn file_props_desc_begin_edit(&mut self) {
-        if let SaveState::FileProps { active_field: FilePropsField::Description, desc_editing, .. } = &mut self.save_state {
-            *desc_editing = true;
+        if let SaveState::FileProps { active_field: FilePropsField::Description,
+                                      desc_editing, desc_cursor, desc_buf,
+                                      desc_pre_edit, .. } = &mut self.save_state {
+            // Caret on the first character; see `col_props_begin_edit`.
+            *desc_cursor   = 0;
+            *desc_pre_edit = Some(desc_buf.clone());
+            *desc_editing  = true;
+        }
+    }
+
+    /// ENTER with the description open: keep what was typed, and leave the box
+    /// open.  A second ENTER reaches the box and writes it.
+    ///
+    /// This box used to write and close on the first press, the one gated field
+    /// in beeswax whose ENTER did not mean "complete the setting".  The value
+    /// is buffered either way -- `file_props_confirm` is what copies `desc_buf`
+    /// into `file_description` -- so completing the text writes nothing and
+    /// costs nothing to undo.
+    pub fn file_props_desc_end_edit(&mut self) {
+        if let SaveState::FileProps { desc_editing, desc_pre_edit, .. } = &mut self.save_state {
+            *desc_editing  = false;
+            *desc_pre_edit = None;
         }
     }
 
@@ -10404,10 +10481,12 @@ impl App {
             return;
         }
         if let SaveState::FileProps { desc_editing: true, .. } = &self.save_state {
-            let orig = self.file_description.clone();
-            if let SaveState::FileProps { desc_buf, desc_cursor, desc_editing, .. } = &mut self.save_state {
-                *desc_cursor = orig.chars().count();
-                *desc_buf = orig;
+            if let SaveState::FileProps { desc_buf, desc_cursor, desc_editing,
+                                         desc_pre_edit, .. } = &mut self.save_state {
+                if let Some(before) = desc_pre_edit.take() {
+                    *desc_cursor = before.chars().count();
+                    *desc_buf    = before;
+                }
                 *desc_editing = false;
             }
             return;
@@ -11919,6 +11998,11 @@ impl App {
         };
         let len = existing.chars().count();
         if let Some(ref mut st) = self.customize_state {
+            // The caret stays at the end here, alone among the F2 editors.
+            // Customize is a grid of colour values and not a dialog box of
+            // settings -- README says as much about Tab and j/k -- and a hex
+            // colour is a value you replace outright rather than edit, so
+            // opening past the last character is what makes typing replace it.
             st.sub_mode = CustomizeSubMode::EditHex { field_idx, buf: existing, char_cur: len };
         }
     }

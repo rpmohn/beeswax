@@ -417,13 +417,40 @@ the editor in a digits-only width; nothing is text until asked now, so both
 came out rather than being extended. Enter completes a setting and Esc puts it
 back, the box staying either way, and a second press reaches the box itself —
 which needs the value `Edit` found, since the buffer *is* the box's copy of the
-setting, so cancelling the text is a restore and not a discard. Del clears a
+setting, so cancelling the text is a restore and not a discard. File Properties
+was the last box whose Enter did not mean that: its description wrote and closed
+on the first press. Its Esc already had both meanings, and restored from the
+saved description — which is the value the box *opened* with, the same thing as
+the value `Edit` found only for as long as a setting could be completed just
+once. It keeps a `pre_edit` like every other gated setting now, so completing
+the description twice and cancelling the second leaves the first. Del clears a
 setting without opening it, bound on the ones that can mean something empty and
 left off the three required names, whose confirms skip an empty value: clearing
 one of those showed a blank setting that came back on Enter. A closed setting
 has to look closed, too, so the caret these fields drew whenever the cursor was
 on them gave way to the reversed value every other selected setting has always
-drawn. Tab and `j`/`k` now both walk the settings in every box that has
+drawn. That went in box by box and reached two of six. Category Properties and
+the Column Add form picked out the whole value in both states, so an open field
+looked exactly like a closed one and nothing said where the next character would
+land; Print's file name and the date filter's two dates kept the parked caret in
+both, so a box nobody had asked to type in looked like one already being typed
+in — and an empty file name showed that caret *instead of* the default name the
+row shows when the cursor is elsewhere. All six draw the one rule now, the whole
+value selected and a caret once `Edit` has opened it, and the suite reads colour
+in a single helper to prove it, a caret being a style and not a character.
+
+Once the caret could be seen it was in the wrong place. `Edit` is "edit the
+current contents", so it opens on the first character of them — which is what
+every editor older than these boxes already did: an item, a column cell, a
+category rename in the manager, View Properties' name. The typed settings each
+left the caret wherever the box's opener had parked it, which was past the last
+character, so eight fields across seven boxes opened at the end while the ninth
+opened at the start. They open at the start now, the stored scroll going back
+with them so a long value does not open scrolled to an end the caret has left.
+A value meant to go altogether has `Ctrl+K` and, without opening the setting at
+all, `Del`. The Customize screen keeps its caret at the end, alone: it is a grid
+of colour values rather than a box of settings, and a hex colour is replaced
+rather than edited. Tab and `j`/`k` now both walk the settings in every box that has
 settings to walk, Customize excepted, being a grid rather than a list.
 
 **Space opens the box behind an ellipsis.** Agenda gives an ellipsis setting

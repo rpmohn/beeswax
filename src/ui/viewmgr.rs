@@ -597,14 +597,14 @@ pub fn render_view_props_overlay(frame: &mut Frame, app: &App, area: Rect) {
     // ── Date Filter dialog (F3 on a Date category in the filter picker) ──────
     if let FilterState::DateFilter {
         cat_id, show, start_buf, start_cur, end_buf, end_cur,
-        range, active_field, cal, err_flash, help, fmt_code, ..
+        range, active_field, cal, err_flash, help, fmt_code, editing, ..
     } = filter_state {
         let cat_name = flatten_cats(&app.categories).iter()
             .find(|c| c.id == *cat_id).map(|c| c.name.clone()).unwrap_or_default();
         render_date_filter_dialog(
             frame, app, area, &cat_name,
             *show, start_buf, *start_cur, end_buf, *end_cur,
-            *range, *active_field, *err_flash,
+            *range, *active_field, *err_flash, *editing,
         );
         // F1 help is the topmost layer.
         if *help {
@@ -748,6 +748,7 @@ pub fn render_date_filter_dialog(
     range:      DateFilterRange,
     active:     DateFilterField,
     err_flash:  Option<std::time::Instant>,
+    editing:    bool,
 ) {
     let rev      = app.theme.item_selected_field;
     let dlabel   = app.theme.dialog_label;
@@ -817,7 +818,13 @@ pub fn render_date_filter_dialog(
         if flashing && active == field {
             spans.push(Span::styled(buf.chars().take(field_w).collect::<String>(), rev));
         } else if active == field {
-            spans.extend(super::text_field_spans(buf, cur, 0, field_w, Style::default(), rev));
+            // The whole date while the cursor is merely on it, a caret once F2
+            // has opened it.  A caret used to sit at the end of the date in
+            // both states, which read as an edit already under way in a box
+            // that had not been asked for one -- and on an empty field it was
+            // the only mark the row had, so a setting with no date in it
+            // looked like one being typed.
+            spans.extend(super::setting_value_spans(buf, cur, 0, field_w, editing, rev));
         } else {
             let shown: String = buf.chars().take(field_w).collect();
             spans.push(Span::raw(shown));

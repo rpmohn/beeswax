@@ -241,6 +241,89 @@ def screen(data, rows=40, cols=140):
     return "\n".join("".join(r).rstrip() for r in grid)
 
 
+def selected(data, needle, rows=40, cols=140):
+    """The text of the cells drawn in the selected style, on the row with
+    `needle` in it.
+
+    `screen` above keeps characters and throws every attribute away, which is
+    enough for nearly everything the suite asks -- but a caret is a style and
+    not a character, so to `screen` an open field and a closed one are the
+    same row.  This replays the same writes keeping each cell's colour state
+    and reports which cells the theme has picked out, so a closed setting
+    (the whole value selected) can be told from an open one (a single cell,
+    wherever the caret is).
+
+    Selection repaints a cell's background, while a *label's* selection
+    repaints only its foreground; so the label's own background is the thing
+    to measure every other cell against.  A theme that selects with the
+    terminal's reverse attribute instead is caught by the second test.
+    """
+    text = data.decode("utf-8", "replace")
+    grid = [[" "] * cols for _ in range(rows)]
+    sgr  = [[""] * cols for _ in range(rows)]
+    row = col = 0
+    cur = ""
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if char == "\x1b":
+            match = ANSI.match(text, i)
+            if match:
+                token = match.group(0)
+                if token.endswith("H"):
+                    parts = token[2:-1].split(";")
+                    row = (int(parts[0]) - 1) if parts[0] else 0
+                    col = (int(parts[1]) - 1) if len(parts) > 1 and parts[1] else 0
+                elif token.endswith("m") and token.startswith("\x1b["):
+                    body = token[2:-1]
+                    cur = "" if body in ("", "0") else body
+                i = match.end()
+                continue
+            i += 1
+            continue
+        if char == "\r":
+            col = 0
+        elif char == "\n":
+            row += 1
+            col = 0
+        else:
+            if 0 <= row < rows and 0 <= col < cols:
+                grid[row][col] = char
+                sgr[row][col]  = cur
+            col += 1
+        i += 1
+
+    hit = None
+    for r in range(rows):
+        if needle in "".join(grid[r]):
+            hit = r
+    if hit is None:
+        return None
+
+    def background(state):
+        parts = state.split(";")
+        for n in range(len(parts)):
+            if parts[n] == "48":
+                return ";".join(parts[n:n + 5])
+        return ""
+
+    def reversed_(state):
+        return "7" in state.split(";")
+
+    start = "".join(grid[hit]).index(needle)
+    label = sgr[hit][start]
+
+    def picked(state):
+        # A cell nothing ever wrote to carries no state at all, and is not
+        # part of the row whatever the comparison would make of it.
+        if not state:
+            return False
+        return (background(state) != background(label)
+                or (reversed_(state) and not reversed_(label)))
+
+    return "".join(grid[hit][c] for c in range(cols) if picked(sgr[hit][c]))
+
+
 def read_save(path):
     raw = open(path, "rb").read()
     if raw[:4] != b"BWX\0":
@@ -1072,7 +1155,7 @@ def main():
     checks.check("typing still renames the head, and does not re-point it",
                  (hp_cols(COL_PROPS + [F2] + list("ZZ") + [ENTER, ENTER]),
                   hp_secs(SEC_PROPS + [F2] + list("ZZ") + [ENTER, ENTER])[0]),
-                 ([("EntryZZ", 3)], ("Initial SectionZZ", 6)))
+                 ([("ZZEntry", 3)], ("ZZInitial Section", 6)))
     checks.check("and bare letters do not reach a closed head",
                  (hp_cols(COL_PROPS + list("ZZ") + [ENTER]),
                   hp_secs(SEC_PROPS + list("ZZ") + [ENTER])[0]),
@@ -1478,7 +1561,7 @@ def main():
                  cats([F9] + GG + ["j", F6] + list("jk") + [ENTER])[1], "  Entry")
     checks.check("and do type once F2 has opened it",
                  cats([F9] + GG + ["j", F6, F2] + list("jk") + [ENTER, ENTER])[1],
-                 "  Entryjk")
+                 "  jkEntry")
 
     # Width takes digits only, so a letter is not text there either and j has
     # to navigate out of it.  The quick add picks a Date category, so the field
@@ -2652,11 +2735,11 @@ def main():
                  (ts_secs(TS_SEC + [F2] + list("ZZ") + [ENTER, ENTER]),
                   ts_cols(TS_COL + [F2] + list("ZZ") + [ENTER, ENTER])[0],
                   ts_cats(TS_CAT + [F2] + list("ZZ") + [ENTER, ENTER])),
-                 ("Initial SectionZZ", "EntryZZ", "Initial SectionZZ"))
+                 ("ZZInitial Section", "ZZEntry", "ZZInitial Section"))
     # `i` is the other way in, as it is in View and File Properties.
     checks.check("and `i` opens it too",
                  ts_secs(TS_SEC + ["i"] + list("ZZ") + [ENTER, ENTER]),
-                 "Initial SectionZZ")
+                 "ZZInitial Section")
 
     # Esc has two meanings, as it does in Item Properties: with the text open it
     # puts the setting back and the box stays; closed, it cancels the box.
@@ -2666,10 +2749,12 @@ def main():
                       panel(TS_SEC + [F2] + list("ZZ") + [ESC], name="tsbox.bwx"))),
                  ("Initial Section", True))
 
-    # The caret opens at the end of the value, so typing extends the setting
-    # rather than replacing it -- a width of 12 and a typed 9 make 129.
-    checks.check("the caret opens at the end of the value",
-                 ts_cols(TS_COL + [DOWN, F2, "9", ENTER, ENTER])[1], 129)
+    # The caret opens on the first character of the value, not past the last,
+    # so a width of 12 and a typed 9 make 912.  Every editor older than these
+    # boxes already opened that way -- an item, a column cell, a category
+    # rename, View Properties' name -- and these were the ones out of step.
+    checks.check("the caret opens on the first character",
+                 ts_cols(TS_COL + [DOWN, F2, "9", ENTER, ENTER])[1], 912)
 
     # And the width's old exception is gone: a letter was never text there, so
     # the handler had to let j and k past the editor.  Nothing is text now
@@ -2720,7 +2805,7 @@ def main():
     checks.check("and a cleared width falls back to the default",
                  (ts_cols(TS_COL + [DOWN, F2, "9", "9", ENTER, ENTER])[1],
                   ts_cols(TS_COL + [DOWN, F2, "9", "9", ENTER, DEL, ENTER])[1]),
-                 (1299, 12))
+                 (9912, 12))
     # The three required names keep their value: DEL is not bound on them.
     checks.check("DEL leaves a required name alone",
                  (ts_cols(TS_COL + [DEL, ENTER])[0],
@@ -2734,7 +2819,7 @@ def main():
     WIDE = TS_COL + [DOWN, F2, "9", "9", ENTER, ENTER, F6, DOWN]
     checks.check("Esc puts a cleared setting back, ENTER keeps it",
                  (ts_cols(WIDE + [DEL, ESC])[1], ts_cols(WIDE + [DEL, ENTER])[1]),
-                 (1299, 12))
+                 (9912, 12))
 
     # Section Properties had no backward step: Tab/Down and BackTab/Up all
     # called the one forward function, so Up moved down.
@@ -2742,6 +2827,125 @@ def main():
                  ("Sort" in "".join(panel(TS_SEC + ["j", UP, " "], name="tsback.bwx")),
                   "Sort" in "".join(panel(TS_SEC + ["j", " "], name="tsback.bwx"))),
                  (False, True))
+
+    # An open setting has to show where the next character will land, and a
+    # closed one has to look like every other selected setting in its box.  The
+    # two halves of that were drawn by six boxes and agreed on by two: Column
+    # and Section Properties did both, Category Properties and the Column Add
+    # form picked out the whole value in either state (so an open field was
+    # indistinguishable from a closed one), and Print and the date filter
+    # parked a caret at the end of the value in either state (so a box nobody
+    # had asked to type in looked like one already being typed in).
+    #
+    # `selected` is the only thing in the suite that reads colour: a caret is
+    # a style, not a character, so `screen` cannot see one at all.
+    def ts_caret(keys, needle, name="tscaret.bwx"):
+        target = ts_seed(name)
+        return selected(app.run(target, keys, keep=True, save=False), needle)
+
+    # Category Properties -- the box that started this.  Short name and Also
+    # match are seeded through F2 so there is a value for the caret to sit in.
+    TS_SN = TS_CAT + [TAB, F2] + list("SN") + [ENTER]
+    TS_AM = TS_CAT + [TAB, TAB, F2] + list("alpha") + [ENTER]
+    checks.check("Category Properties picks out the whole name, then the caret",
+                 (ts_caret(TS_CAT, "Category name:"),
+                  ts_caret(TS_CAT + [F2], "Category name:")),
+                 ("Initial Section", "I"))
+    checks.check("and does the same on its other two typed settings",
+                 (ts_caret(TS_SN, "Short name:"), ts_caret(TS_SN + [F2], "Short name:"),
+                  ts_caret(TS_AM, "Also match:"), ts_caret(TS_AM + [F2], "Also match:")),
+                 ("SN", "S", "alpha", "a"))
+    # Non-vacuous: a caret that cannot move is a highlight by another name.
+    checks.check("and the caret moves through the value",
+                 (ts_caret(TS_SN + [F2, RIGHT], "Short name:"),
+                  ts_caret(TS_SN + [F2, RIGHT, LEFT], "Short name:")),
+                 ("N", "S"))
+
+    # The Column Add form, the other box that drew no caret.  Width is its one
+    # typed setting and `j` reaches it from the head.
+    TS_ADD = [alt("v")] + [DOWN] * 3 + [ENTER, DOWN, ENTER, "j"]
+    checks.check("the Column Add form picks out the width, then the caret",
+                 (ts_caret(TS_ADD, "Width:"), ts_caret(TS_ADD + [F2], "Width:"),
+                  ts_caret(TS_ADD + [F2, RIGHT], "Width:")),
+                 ("12", "1", "2"))
+
+    # Print's File name, which parked a caret at the end whether or not F2 had
+    # opened it -- and, when the name was empty, showed that caret *instead of*
+    # the default name the row shows when the cursor is elsewhere.
+    TS_PRN = [alt("f"), "p"] + [TAB] * 4
+    TS_OUT = TS_PRN + [F2] + list("out.txt") + [ENTER]
+    checks.check("Print picks out the file name, then the caret",
+                 (ts_caret(TS_OUT, "  File:"), ts_caret(TS_OUT + [F2], "  File:")),
+                 ("out.txt", "o"))
+    checks.check("and an empty File still shows the default under the cursor",
+                 (ts_caret([alt("f"), "p"] + [TAB] * 3, "  File:"),
+                  ts_caret(TS_PRN, "  File:")),
+                 ("", "tscaret.prt"))
+
+    # The date filter's Start and End, the same parked caret in the last box
+    # that had one.  Both twins are the one renderer, so the View side proves
+    # the Section side.
+    TS_DF = [F8, F6] + [TAB] * 11 + [F3, DOWN, F3, TAB]
+    TS_D1 = TS_DF + [F2] + list("1/1/26") + [ENTER]
+    checks.check("the date filter picks out the date, then the caret",
+                 (ts_caret(TS_D1, "Start date:"), ts_caret(TS_D1 + [F2], "Start date:"),
+                  ts_caret(TS_D1 + [F2, RIGHT], "Start date:")),
+                 ("1/1/26", "1", "/"))
+
+    # And the whole of it in one place: F2 opens on the first character in every
+    # box that has a typed setting.  The View Manager's name is the control --
+    # it is the one that always did, and the one the report measured the rest
+    # against.  Each value begins with a different letter from the one before
+    # it where the box allows, so a reading cannot be right by accident.
+    checks.check("F2 opens on the first character in every box",
+                 (ts_caret([F8, F6, F2], "View name:"),                       # control
+                  ts_caret([F9, F6, F2], "Category name:"),
+                  ts_caret(TS_COL + [F2], "Column head:"),
+                  ts_caret(TS_COL + [DOWN, F2], "Width:"),
+                  ts_caret(TS_SEC + [F2], "Section head:"),
+                  ts_caret(["j", F6, F2], "Item text:")),
+                 ("I", "I", "E", "1", "I", "I"))
+
+    # File Properties needs two runs: there is no fixture field for the
+    # description, so one run writes and saves it and the next opens F2 over it.
+    def ts_desc(keys):
+        target = ts_seed("tsdesc.bwx")
+        app.run(target, [alt("f"), "i", F2] + list("Ledger") + [ENTER, ENTER], keep=True)
+        return selected(app.run(target, keys, keep=True, save=False), "File description:")
+
+    checks.check("and so does File Properties, over a saved description",
+                 (ts_desc([alt("f"), "i", F2]),
+                  ts_desc([alt("f"), "i", F2, RIGHT])),
+                 ("L", "e"))
+
+    # Which is the two ENTERs above: this box used to write and close on the
+    # first press, the one gated setting in beeswax whose ENTER did not mean
+    # "complete the setting".  Esc always had both meanings here; ENTER did not.
+    def fp_desc(keys):
+        target = ts_seed("fpdesc.bwx")
+        app.run(target, keys, keep=True)
+        return read_save(target).get("file_description", "")
+
+    def fp_open(keys):
+        return "File Properties" in "".join(panel(keys, name="fpopen.bwx"))
+
+    FP_LEDGER = [alt("f"), "i", F2] + list("Ledger")
+    checks.check("ENTER completes the description and the box stays",
+                 (fp_open(FP_LEDGER + [ENTER]), fp_open(FP_LEDGER + [ENTER, ENTER])),
+                 (True, False))
+    checks.check("and the second ENTER is what writes it",
+                 (fp_desc(FP_LEDGER + [ENTER]), fp_desc(FP_LEDGER + [ENTER, ENTER])),
+                 ("", "Ledger"))
+    checks.check("Esc puts the description back, the box standing",
+                 (fp_open(FP_LEDGER + [ESC]), fp_desc(FP_LEDGER + [ESC, ENTER])),
+                 (True, ""))
+    # The decisive one.  Esc used to restore from `file_description`, which is
+    # the value the box opened with -- the same thing only while ENTER closed
+    # the box on its first press.  Complete the setting once, open it again and
+    # cancel: the restore has to be what F2 found, not what the box opened with.
+    checks.check("and it puts back what F2 found, not what the box opened with",
+                 fp_desc(FP_LEDGER + [ENTER, F2, "X", ESC, ENTER]),
+                 "Ledger")
 
     checks.section("Item Properties -- ENTER accepts, ESC cancels")
 
@@ -2752,8 +2956,12 @@ def main():
         target = path("ipescrun.bwx")
         shutil.copyfile(src, target)
         app.run(target, keys, keep=True)
+        # `in`, not `startswith`: F2 opens the text on its first character, so
+        # what the checks below type lands in front of the name rather than
+        # after it.  I00..I02 are the fixture's items, so the name still picks
+        # out exactly one of them wherever the typing went.
         item = [i for i in read_save(target)["items"]
-                if i["text"].startswith("I01")][0]
+                if "I01" in i["text"]][0]
         return (sorted(item["values"].keys()), item["text"])
 
     ASSIGNED = (["3", "6"], "I01")
@@ -2800,7 +3008,7 @@ def main():
     checks.check("text confirmed into the box still answers to ENTER and ESC",
                  (ip_item(IPROW + [F2] + list("ZZ") + [ENTER, ENTER])[1],
                   ip_item(IPROW + [F2] + list("ZZ") + [ENTER, ESC])[1]),
-                 ("I01ZZ", "I01"))
+                 ("ZZI01", "I01"))
 
     # Each entry has to do what its key does, which is the whole of what earns a
     # key that column.  Undo first, non-vacuously: the item is there without it
@@ -3559,7 +3767,7 @@ def main():
                   crow(CP + [DOWN, F2, "3", "0", F8], "Width:"),
                   "24 hr" in "".join(panel(CP + [DOWN] * 4 + [" "])),
                   "24 hr" in "".join(panel(CP + [DOWN] * 4 + [" ", F8]))),
-                 ("Width: 1230", "Width: 12", True, False))
+                 ("Width: 3012", "Width: 12", True, False))
 
     # The Add form: F3 on the head and the position, F8 on the width and the
     # position, so all three of its fields answer differently.

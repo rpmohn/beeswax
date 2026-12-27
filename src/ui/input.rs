@@ -2642,8 +2642,11 @@ fn handle_file_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 
     if desc_editing {
         match edit_text_field(app, code, modifiers, file_props_desc_field) {
-            LineEditResult::Confirm   => { app.file_props_confirm(); return; }
-            LineEditResult::Cancel    => { app.file_props_cancel();  return; }
+            // ENTER completes the description and the box stays, as it does in
+            // every other box with a typed setting; a second press reaches the
+            // box itself.  Esc has always had both meanings here.
+            LineEditResult::Confirm   => { app.file_props_desc_end_edit(); return; }
+            LineEditResult::Cancel    => { app.file_props_cancel();        return; }
             LineEditResult::Handled   => return,
             LineEditResult::Unhandled => {}
         }

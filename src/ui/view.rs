@@ -582,7 +582,7 @@ pub fn render(frame: &mut Frame, app: &App) {
     // ── Column form modal ─────────────────────────────────────────────────
     let show_form = matches!(app.col_mode, ColMode::Form { .. } | ColMode::Choices { .. });
     if show_form {
-        let (is_add, head_cat_idx, width_buf, _width_cur, position, active_field) = match &app.col_mode {
+        let (is_add, head_cat_idx, width_buf, width_cur, position, active_field) = match &app.col_mode {
             ColMode::Form { is_add, head_cat_idx, width_buf, width_cur, position, active_field, .. } |
             ColMode::Choices { is_add, head_cat_idx, width_buf, width_cur, position, active_field, .. } =>
                 (*is_add, *head_cat_idx, width_buf.as_str(), *width_cur, *position, *active_field),
@@ -614,6 +614,11 @@ pub fn render(frame: &mut Frame, app: &App) {
         let dlabel     = app.theme.dialog_label;
         let dlabel_sel = app.theme.dialog_label_sel;
 
+        // Only the form gates its width; the Choices picker overlaid on it has
+        // no such flag, and a field under an open picker is not being typed
+        // into, so false is the right answer for it.
+        let form_editing = matches!(&app.col_mode, ColMode::Form { editing: true, .. });
+
         // Head — fully highlighted when active; show at least one space when blank
         let head_line = {
             let head_active = active_field == ColFormField::Head;
@@ -626,12 +631,22 @@ pub fn render(frame: &mut Frame, app: &App) {
             }
         };
 
-        // Width — fully highlighted when active
+        // Width — the whole value while the cursor is merely on it, a caret
+        // once F2 has opened it, as in every other box with a typed setting.
+        // It used to be the whole value in both states, so there was no way to
+        // see that the digits were open or where the next one would land.
+        //
+        // The field is one column wider than the value because the box pads
+        // nothing: that column is where the caret sits past the end.
         let width_line = {
             let width_active = active_field == ColFormField::Width;
             let label = Span::styled(" Width:        ", if width_active { dlabel_sel } else { dlabel });
             if width_active {
-                Line::from(vec![label, Span::styled(width_buf.to_string(), rev)])
+                let field_w = width_buf.chars().count() + 1;
+                let mut spans = vec![label];
+                spans.extend(super::setting_value_spans(
+                    width_buf, width_cur, 0, field_w, form_editing, rev));
+                Line::from(spans)
             } else {
                 Line::from(vec![label, Span::raw(width_buf.to_string())])
             }
@@ -2388,14 +2403,14 @@ pub fn render_sec_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
 
     // ── Date filter sub-dialog ────────────────────────────────────────────────
     if let FilterState::DateFilter {
-        cat_id, show, start_buf, start_cur, end_buf, end_cur, range, active_field, cal, err_flash, help, fmt_code, ..
+        cat_id, show, start_buf, start_cur, end_buf, end_cur, range, active_field, cal, err_flash, help, fmt_code, editing, ..
     } = filter_state {
         let cat_name = flatten_cats(&app.categories).iter()
             .find(|c| c.id == *cat_id).map(|c| c.name.clone()).unwrap_or_default();
         super::viewmgr::render_date_filter_dialog(
             frame, app, area, &cat_name,
             *show, start_buf, *start_cur, end_buf, *end_cur,
-            *range, *active_field, *err_flash,
+            *range, *active_field, *err_flash, *editing,
         );
         // F1 help is the topmost layer.
         if *help {
@@ -2622,7 +2637,7 @@ pub fn render_sort_dialog(
 // ── File Properties dialog ────────────────────────────────────────────────────
 
 pub fn render_file_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
-    let SaveState::FileProps { desc_buf, desc_cursor, desc_editing, active_field, password_sub } = &app.save_state
+    let SaveState::FileProps { desc_buf, desc_cursor, desc_editing, active_field, password_sub, .. } = &app.save_state
     else { return };
 
     let dlg = centered_rect(62, 9, area);

@@ -397,9 +397,10 @@ pub fn render_cat_confirm_delete_modal(frame: &mut Frame, app: &App, area: Rect)
 /// No-op unless `app.cat_state.mode` is `CatMode::Props`.
 pub fn render_cat_props_modal(frame: &mut Frame, app: &App, area: Rect) {
     if let CatMode::Props {
-        name_buf, short_name_buf, also_match_buf, note_file_buf,
+        name_buf, name_cur, short_name_buf, short_name_cur,
+        also_match_buf, also_match_cur, note_file_buf,
         excl_children, match_cat_name, match_short_name,
-        active_field, parent_name, kind, cat_id, ..
+        active_field, parent_name, kind, cat_id, editing, ..
     } = &app.cat_state.mode {
         let modal_rect = centered_rect(64, 15, area);
         frame.render_widget(Clear, modal_rect);
@@ -427,8 +428,12 @@ pub fn render_cat_props_modal(frame: &mut Frame, app: &App, area: Rect) {
         let dlabel     = app.theme.dialog_label;
         let dlabel_sel = app.theme.dialog_label_sel;
 
-        // Active: whole field content in selected style, padded to field_w.
-        // Inactive: plain text padded to field_w.
+        // A value with no caret of its own: the whole of it in the selected
+        // style when the cursor is on it, plain text when it is not.  Note
+        // file is the only row that wants nothing else -- it takes no text, so
+        // there is nothing for a caret to sit in -- while the three typed
+        // settings come here for their closed state and to `typed` below for
+        // their open one.
         fn text_field(buf: &str, field_w: usize, active: bool, sel: Style) -> Span<'static> {
             let displayed: String = buf.chars().take(field_w).collect();
             let pad = field_w.saturating_sub(displayed.chars().count());
@@ -467,6 +472,24 @@ pub fn render_cat_props_modal(frame: &mut Frame, app: &App, area: Rect) {
         let fw = 20usize;
         let _iw = inner.width as usize;
 
+        // A typed setting draws the way it does in Column and Section
+        // Properties: the whole value in the selected style while the cursor
+        // is merely on it, a caret once F2 has opened it.  These three rows
+        // drew the first of those in both states, so an open field was
+        // indistinguishable from a closed one -- the box took text with
+        // nothing to say where the next character would land.
+        //
+        // Scroll is nought because this box keeps none: `text_field_spans`
+        // clamps the window so the caret stays visible, so a value longer than
+        // the field still follows it.
+        let typed = |buf: &str, cur: usize, active: bool| -> Vec<Span<'static>> {
+            if active {
+                super::setting_value_spans(buf, cur, 0, fw, *editing, sel)
+            } else {
+                vec![text_field(buf, fw, false, sel)]
+            }
+        };
+
         // Read note live so it reflects edits made via F2 or SPACE without
         // reopening Props.  F3 used to be a third way in and is gone: nothing
         // in that box offers a list for Choices to show.
@@ -488,11 +511,12 @@ pub fn render_cat_props_modal(frame: &mut Frame, app: &App, area: Rect) {
         let row0 = Line::from("");
 
         // Row 1: " Category name:  "(17) + field(20) + "    Type: <kind>"
-        let row1 = Line::from(vec![
+        let mut row1_spans = vec![
             Span::styled(" Category name:  ", if name_active { dlabel_sel } else { dlabel }),
-            text_field(name_buf, fw, name_active, sel),
-            Span::raw(format!("    Type: {}", kind_str)),
-        ]);
+        ];
+        row1_spans.extend(typed(name_buf, *name_cur, name_active));
+        row1_spans.push(Span::raw(format!("    Type: {}", kind_str)));
+        let row1 = Line::from(row1_spans);
 
         // Row 2: " Parent is <name...>"(37) + "Match cat name:  " + bool
         let parent_disp: String = parent_name.chars().take(rc.saturating_sub(11)).collect();
@@ -510,8 +534,8 @@ pub fn render_cat_props_modal(frame: &mut Frame, app: &App, area: Rect) {
         // Row 3: " Short name:     "(17) + field(20) + "    Match short name: " + bool
         let mut row3_spans = vec![
             Span::styled(" Short name:     ", if short_active { dlabel_sel } else { dlabel }),
-            text_field(short_name_buf, fw, short_active, sel),
         ];
+        row3_spans.extend(typed(short_name_buf, *short_name_cur, short_active));
         if standard {
             row3_spans.push(Span::styled("    Match short name: ",
                                          if mshort_active { dlabel_sel } else { dlabel }));
@@ -520,10 +544,11 @@ pub fn render_cat_props_modal(frame: &mut Frame, app: &App, area: Rect) {
         let row3 = Line::from(row3_spans);
 
         // Row 4: " Also match:     "(17) + field(20)
-        let row4 = Line::from(vec![
+        let mut row4_spans = vec![
             Span::styled(" Also match:     ", if also_active { dlabel_sel } else { dlabel }),
-            text_field(also_match_buf, fw, also_active, sel),
-        ]);
+        ];
+        row4_spans.extend(typed(also_match_buf, *also_match_cur, also_active));
+        let row4 = Line::from(row4_spans);
 
         // Row 5: " Note:           "(17) + note_field(20) + "Assignment conditions:"
         let row5 = Line::from(vec![
