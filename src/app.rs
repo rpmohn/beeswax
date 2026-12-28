@@ -2341,6 +2341,57 @@ fn parse_date_fields(s: &str, fmt_code: DateFmtCode, default_year: i32) -> Optio
 /// Accepts full ISO (`YYYY-MM-DD HH:MM:SS`), partial dates (`M/D`, `M/D/YY`),
 /// pure times (`HHMM`, `NNpm`, `HH:MM`), and combinations (`4/2 11pm`).
 /// `fmt_code` controls MM/DD vs DD/MM ordering for two-field date inputs.
+/// A token date: an anchor letter and an optional signed offset.
+///
+/// | token | means | `t+1` from Sun 27 Dec 2026 |
+/// |---|---|---|
+/// | `t`  | today, offset in days   | `t+1` 28 Dec, `t-7` 20 Dec |
+/// | `w`  | offset in weeks         | `w+2` 10 Jan, `w-1` 20 Dec |
+/// | `m`  | offset in months        | `m+5` 27 May, `m-3` 27 Sep |
+/// | `y`  | offset in years         | `y+1` 2027, `y-1` 2025 |
+/// | `mb` | 1st of the month        | `mb` 1 Dec, `mb+1` 1 Jan |
+/// | `me` | last day of the month   | `me` 31 Dec, `me-1` 30 Nov |
+///
+/// `t`, `mb` and `me` may stand alone; `w`, `m` and `y` must carry an offset,
+/// there being no reason to write `w` for today when `t` says it, and four
+/// spellings of one date being worse than one.  The sign is required -- `t7`
+/// is not an offset -- which keeps these clear of a bare `7`, still a time.
+///
+/// `mb` and `me` step whole months from the first of this one, so neither
+/// inherits `date_add_months`' day-clamping: `mb+1` from 31 January is 1
+/// February, not the 28th walked back to the 1st.
+///
+/// This has to be read before the separator heuristics in `parse_date_input`,
+/// which would take the digits of `t-7` for a time and answer 07:00 -- the
+/// same silent misreading `+7d` still gets there.
+fn parse_date_token(s: &str) -> Option<(i32, u32, u32)> {
+    if !s.is_ascii() { return None; }
+    let s = s.trim().to_ascii_lowercase();
+    // Longest anchor first, or `mb` matches `m` and leaves `b` for the offset.
+    let (anchor, rest) = ["mb", "me", "t", "w", "m", "y"].iter()
+        .find_map(|a| s.strip_prefix(*a).map(|r| (*a, r)))?;
+    let n: i32 = if rest.is_empty() {
+        if matches!(anchor, "w" | "m" | "y") { return None; }
+        0
+    } else {
+        let sign: i32 = match rest.as_bytes()[0] { b'+' => 1, b'-' => -1, _ => return None };
+        let digits = &rest[1..];
+        if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_digit()) { return None; }
+        sign.checked_mul(digits.parse::<i32>().ok()?)?
+    };
+    let (y, m, d) = today();
+    Some(match anchor {
+        "t"  => date_add_days(y, m, d, n),
+        "w"  => date_add_days(y, m, d, n.checked_mul(7)?),
+        "m"  => date_add_months(y, m, d, n),
+        "y"  => date_add_months(y, m, d, n.checked_mul(12)?),
+        "mb" => { let (yy, mm, _) = date_add_months(y, m, 1, n); (yy, mm, 1) }
+        "me" => { let (yy, mm, _) = date_add_months(y, m, 1, n);
+                  (yy, mm, days_in_month(yy, mm)) }
+        _    => return None,
+    })
+}
+
 pub fn parse_date_input(s: &str, fmt_code: DateFmtCode) -> Option<(i32, u32, u32, u32, u32, u32)> {
     let s = s.trim();
     if s.is_empty() { return None; }
@@ -2348,6 +2399,20 @@ pub fn parse_date_input(s: &str, fmt_code: DateFmtCode) -> Option<(i32, u32, u32
     if let Some(r) = parse_datetime(s) { return Some(r); }
     // Natural-language expressions ("tomorrow", "next friday", "2 weeks", …)
     if let Some(r) = parse_natural_date(s, &ENGLISH_TABLE) { return Some(r); }
+    // Token dates (`t+1`, `w-2`, `mb`, `me-1`), which take a time after them
+    // the way a written date does.  Below the natural-language table so the
+    // words keep their meaning, and above everything else so that the digits
+    // of `t-7` are not read as an hour.
+    {
+        let (dpart, tpart) = match s.find(' ') {
+            Some(p) => (s[..p].trim(), Some(s[p..].trim())),
+            None    => (s, None),
+        };
+        if let Some((y, mo, d)) = parse_date_token(dpart) {
+            let (h, mi, sec) = tpart.and_then(parse_time_str).unwrap_or((0, 0, 0));
+            return Some((y, mo, d, h, mi, sec));
+        }
+    }
     let (today_y, today_m, today_d) = today();
     // Split on first space → potential "date time" pair
     let (date_part, time_part) = match s.find(' ') {
@@ -12508,6 +12573,85 @@ pub fn set_custom_field(ct: &mut crate::config::CustomTheme, idx: usize, value: 
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    /// `parse_date_token` reads today from the clock, so these check the shape
+    /// of the answer against today rather than against a date written down:
+    /// a fixture date would have to be injected through `today()`, which every
+    /// other date path also calls, and the arithmetic being checked here is
+    /// `date_add_days`/`date_add_months`, both already covered elsewhere.
+    fn tok(s: &str) -> Option<chrono::NaiveDate> {
+        let (y, m, d) = parse_date_token(s)?;
+        chrono::NaiveDate::from_ymd_opt(y, m, d)
+    }
+
+    #[test]
+    fn token_dates_step_from_today() {
+        use chrono::Datelike;
+        let (y, m, d) = today();
+        let today_d = chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        assert_eq!(tok("t"), Some(today_d));
+        assert_eq!(tok("t+1"), Some(today_d + chrono::Duration::days(1)));
+        assert_eq!(tok("t-7"), Some(today_d - chrono::Duration::days(7)));
+        assert_eq!(tok("w+2"), Some(today_d + chrono::Duration::days(14)));
+        assert_eq!(tok("w-1"), Some(today_d - chrono::Duration::days(7)));
+        // Months and years clamp the day into the target month, as `a month`
+        // does; it is the same helper underneath.
+        assert_eq!(tok("m+5").map(|x| (x.year(), x.month())),
+                   Some({ let (a, b, _) = date_add_months(y, m, d, 5); (a, b) }));
+        assert_eq!(tok("y+1").map(|x| x.year()), Some(y + 1));
+        assert_eq!(tok("y-1").map(|x| x.year()), Some(y - 1));
+        assert_eq!(tok("T+1"), tok("t+1"), "anchors are case-insensitive");
+    }
+
+    #[test]
+    fn month_bounds_land_on_the_first_and_the_last() {
+        use chrono::Datelike;
+        let (y, m, _) = today();
+        let mb = tok("mb").unwrap();
+        assert_eq!((mb.year(), mb.month(), mb.day()), (y, m, 1));
+        let me = tok("me").unwrap();
+        assert_eq!((me.year(), me.month(), me.day()), (y, m, days_in_month(y, m)));
+        // Stepping is by whole months from the first, so a long month does not
+        // drag a short one back: `mb+1` is the 1st whatever today's day is.
+        assert_eq!(tok("mb+1").unwrap().day(), 1);
+        assert_eq!(tok("mb-1").unwrap().day(), 1);
+        let prev = tok("me-1").unwrap();
+        assert_eq!(prev.day(), days_in_month(prev.year(), prev.month()));
+    }
+
+    #[test]
+    fn a_token_without_a_sign_is_not_a_token() {
+        // `w`, `m` and `y` need an offset; `t`, `mb` and `me` stand alone.
+        for s in ["w", "m", "y", "t7", "t+", "t+x", "t++1", "my", "mb1", ""] {
+            assert_eq!(tok(s), None, "{s:?} should not parse as a token");
+        }
+        for s in ["t", "mb", "me"] {
+            assert!(tok(s).is_some(), "{s:?} should stand alone");
+        }
+    }
+
+    /// The reason the token block sits where it does in `parse_date_input`.
+    /// Each of these parsed before it was added -- into an hour, off today --
+    /// so a regression here is silent and plausible rather than an error.
+    #[test]
+    fn token_dates_beat_the_time_fallback() {
+        use chrono::Datelike;
+        let (y, m, d) = today();
+        for (s, want) in [("t-7", date_add_days(y, m, d, -7)),
+                          ("w+2", date_add_days(y, m, d, 14))] {
+            let got = parse_date_input(s, DateFmtCode::MMDDYY).unwrap();
+            assert_eq!((got.0, got.1, got.2), want, "{s:?} read as a date");
+            assert_eq!((got.3, got.4, got.5), (0, 0, 0), "{s:?} left no time");
+        }
+        // And a time after a token is still a time.
+        let got = parse_date_input("t+1 3pm", DateFmtCode::MMDDYY).unwrap();
+        let (ty, tm, td) = date_add_days(y, m, d, 1);
+        assert_eq!((got.0, got.1, got.2, got.3), (ty, tm, td, 15));
+        // Words still win: `tomorrow` is not `t` with "omorrow" after it.
+        let got = parse_date_input("tomorrow", DateFmtCode::MMDDYY).unwrap();
+        assert_eq!((got.0, got.1, got.2), date_add_days(y, m, d, 1));
+        let _ = chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap().year();
+    }
 
     /// Item > Reposition rests on `section_item_indices_sorted` being stable.
     ///

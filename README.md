@@ -760,6 +760,55 @@ took the box's hint line with it. Ctrl+PgUp/PgDn is not a calendar key either �
 cycles views, and an open calendar swallows it rather than letting the view
 behind the dialog change underneath you.
 
+**A date can be typed as well as picked.** F2 opens a date cell and the text is
+read when Enter closes it, so the calendar is one way in rather than the only
+one. What is accepted, in the order it is tried:
+
+| What you type | Example | Means |
+|---|---|---|
+| ISO date or date-time | `2026-12-25` | exactly that |
+| A word | `today`, `now`, `tomorrow`, `tmrw`, `yesterday`, `yday` | the day it names |
+| A weekday | `friday`, `fri`, `next friday`, `last tues` | the next such day, including today; `next` forces a future one, `last` a past one |
+| A count and a unit | `3 days`, `2 weeks`, `a month`, `2 yrs` | that far from today |
+| A token | `t+1`, `w-2`, `m+5`, `y-1`, `mb`, `me-1` | see below |
+| A written date | `12/25/26`, `12.25.26`, `12-25` | field order follows the column's date format |
+| A time | `3pm`, `1430` | today at that time |
+| A date and a time | `12/25/26 3pm`, `t+1 3pm` | both |
+
+**Tokens** are an anchor letter and a signed offset, for dates reached by
+counting rather than by name:
+
+| Token | Means | Example | From Sunday 27 Dec 2026 |
+|---|---|---|---|
+| `t` | today, stepped in days | `t`, `t+1`, `t-7` | 27 Dec, 28 Dec, 20 Dec |
+| `w` | stepped in weeks | `w+2`, `w-1` | 10 Jan, 20 Dec |
+| `m` | stepped in months | `m+5`, `m-3` | 27 May, 27 Sep |
+| `y` | stepped in years | `y+1`, `y-1` | 27 Dec 2027, 27 Dec 2025 |
+| `mb` | the 1st of the month | `mb`, `mb-1`, `mb+1` | 1 Dec, 1 Nov, 1 Jan |
+| `me` | the last day of the month | `me`, `me-1` | 31 Dec, 30 Nov |
+
+`t` is the same letter the calendar uses for today, so it means the same thing
+whichever way you reach the date. `t`, `mb` and `me` stand alone; `w`, `m` and
+`y` need an offset, there being no reason to write `w` for today when `t` says
+it, and four spellings of one date being worse than one. The sign is required —
+`t7` is not an offset but seven o'clock, and `+7d` is seven o'clock too, that
+spelling belonging to the date filter rather than here. `mb` and `me` step whole
+months from the first of the month, so neither picks up the day-clamping the
+others have: `mb+1` from the 31st is the 1st, not the 28th walked back.
+
+**Nothing typed into a cell stays relative.** Every one of these resolves to a
+fixed date and time the moment Enter closes the cell — `3 days` is a shorthand
+for a date, not a standing relationship, and it will not move tomorrow. Dates
+that keep moving exist only in a date filter's Start and End, which are parsed
+separately and keep `today`, `tomorrow`, a weekday or a `+7d` offset as a
+*bound*, re-resolved every time the filter runs. Anything a bound's parser does
+not recognise falls through to this one and freezes, so `3 days` in a filter is
+a fixed date there as well.
+
+Input the parser cannot read clears the cell rather than being refused. On an
+`Entry` column that reads as a reset instead, since Entry stamps itself with the
+current time whenever its value is absent.
+
 The category pickers — the quick adds, and F3 on the Section Add form —
 manage categories in place: `/` searches (F7 / F8 step through the matches), Insert
 adds, F2 renames, Delete discards, and F6 opens category properties. Esc there

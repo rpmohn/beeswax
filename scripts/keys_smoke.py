@@ -1868,6 +1868,82 @@ def main():
                                         + list("tomorrow") + [ENTER]),
                      (want + datetime.timedelta(days=1)).isoformat())
 
+    # ── Token dates ─────────────────────────────────────────────────────────
+    # An anchor letter and a signed offset, typed into a date column: `t` today
+    # in days, `w`/`m`/`y` in weeks/months/years, `mb`/`me` the first and last
+    # day of a month.  The arithmetic is unit-tested against `today()` in
+    # `app.rs`; what is checked here is the whole path -- the cell opens, takes
+    # the token, stores a resolved date -- and the orderings a parser change
+    # could quietly undo.  `off`, `month` and `year` above are the same
+    # expectations the calendar checks are built from.
+    checks.section("Token dates resolve when typed into a date column")
+
+    def token_cell(text, name, whole=False):
+        """What a When column holds after `text` is typed into item 0's cell.
+
+        Two j's reach When: Entry stamps itself when empty and would show a
+        cleared cell as today.  F2 opens the cell and Ctrl+K clears it, the
+        caret opening at the start.
+        """
+        target = path(name)
+        fixtures.sections(target, 2, 2)
+        app.run(target, [alt("l"), "j", "j", ENTER, "l", F2, C_K]
+                        + list(text) + [ENTER], keep=True, save=True)
+        data = read_save(target)
+        col = data["views"][0]["columns"][-1]
+        got = data["items"][0]["values"].get(str(col["cat_id"]), "(unset)")
+        return got if whole or got == "(unset)" else got[:10]
+
+    def month_edge(n, last):
+        """The 1st or the last day of the month `n` months from this one."""
+        m = today.month - 1 + n
+        y, m = today.year + m // 12, m % 12 + 1
+        return today.replace(year=y, month=m,
+                             day=calmod.monthrange(y, m)[1] if last else 1).isoformat()
+
+    checks.check("t stands for today, and takes days",
+                 (token_cell("t", "tk1.bwx"), token_cell("t+1", "tk2.bwx"),
+                  token_cell("t-7", "tk3.bwx")),
+                 (off(0), off(1), off(-7)))
+    checks.check("w takes weeks",
+                 (token_cell("w+2", "tk4.bwx"), token_cell("w-1", "tk5.bwx")),
+                 (off(14), off(-7)))
+    checks.check("m takes months and y takes years",
+                 (token_cell("m+5", "tk6.bwx"), token_cell("m-3", "tk7.bwx"),
+                  token_cell("y+1", "tk8.bwx"), token_cell("y-1", "tk9.bwx")),
+                 (month(5), month(-3), year(1), year(-1)))
+    # `mb` and `me` step whole months from the first, so they do not inherit
+    # the day-clamping of `month` above: from the 31st, `mb+1` is the 1st.
+    checks.check("mb and me are the ends of a month",
+                 (token_cell("mb", "tka.bwx"), token_cell("mb+1", "tkb.bwx"),
+                  token_cell("mb-1", "tkc.bwx"), token_cell("me", "tkd.bwx"),
+                  token_cell("me-1", "tke.bwx")),
+                 (month_edge(0, False), month_edge(1, False),
+                  month_edge(-1, False), month_edge(0, True),
+                  month_edge(-1, True)))
+    # The orderings the token block rests on, each of which parsed as something
+    # else before it existed and would again if it moved.  `t-7` and `w+2` have
+    # no separator the date parser knows, so their digits used to reach the
+    # time branch and answer 07:00 and 02:00 today -- a wrong date that looks
+    # like a right one.  `tomorrow` has to keep beating `t`, or every word
+    # starting with an anchor letter becomes an offset.  A sign is required,
+    # so `t7` is still a time, as `+7d` still is.
+    checks.check("a token beats the time fallback, a word beats a token",
+                 (token_cell("t-7", "tkf.bwx", whole=True),
+                  token_cell("w+2", "tkg.bwx", whole=True),
+                  token_cell("tomorrow", "tkh.bwx", whole=True),
+                  token_cell("t7", "tki.bwx", whole=True)),
+                 (off(-7) + " 00:00:00", off(14) + " 00:00:00",
+                  off(1) + " 00:00:00", off(0) + " 07:00:00"))
+    checks.check("and a time after a token is still a time",
+                 token_cell("t+1 3pm", "tkj.bwx", whole=True),
+                 off(1) + " 15:00:00")
+    # w, m and y mean nothing alone -- t already says today -- so they fall
+    # through, match nothing, and clear the cell as any junk does.
+    checks.check("w, m and y need an offset to mean anything",
+                 [token_cell(c, "tkk%s.bwx" % c) for c in ("w", "m", "y")],
+                 ["(unset)"] * 3)
+
     checks.section("Quit")
 
     ASK = "Save changes before quitting?"
