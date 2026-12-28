@@ -5211,12 +5211,16 @@ impl App {
     /// Remove the currently focused item from its section and adjust the cursor.
     /// Toggle the "Done" timestamp on the current item.
     pub fn item_mark_done(&mut self) {
-        self.push_undo();
         let CursorPos::Item { section, item } = self.cursor else { return; };
         let Some(gi) = self.global_item_idx(section, item) else { return; };
         let flat = flatten_cats(&self.categories);
         let Some(done) = flat.iter().find(|c| c.name == "Done") else { return; };
         let done_id = done.id;
+        // After the guards.  F4 on a section head returns at the first of them,
+        // and a step that records no change still spends the Ctrl+Z that comes
+        // looking for the last real one -- the key does nothing, visibly, and
+        // quietly costs an undo.
+        self.push_undo();
         if self.items[gi].values.remove(&done_id).is_none() {
             self.items[gi].values.insert(done_id, now_datetime_string());
         }
@@ -9814,7 +9818,6 @@ impl App {
     /// - Selecting the head: clears all descendant assignments, toggles the head.
     /// - Selecting a descendant: clears the head assignment, toggles the descendant.
     pub fn col_sub_pick_toggle(&mut self) {
-        self.push_undo();
         let (col_idx, picker_cursor) = match &self.col_mode {
             ColMode::SubPick { col_idx, picker_cursor, .. } => (*col_idx, *picker_cursor),
             _ => return,
@@ -9828,6 +9831,10 @@ impl App {
             _ => return,
         };
         let Some(gi) = gi else { return };
+        // After the guards, as in `item_mark_done`: the cursor reaches this
+        // picker from a section head as readily as from an item, and returns
+        // at the match above when it does.
+        self.push_undo();
         let item = &mut self.items[gi];
 
         if cat_id == head_id {
@@ -12342,6 +12349,38 @@ impl App {
             .unwrap_or(false)
     }
 
+    /// Whether a screen-level chord must be refused: Ctrl+Z/Y/R, Ctrl+PgDn/PgUp
+    /// and Ctrl+P, each gated on `!is_editing()` in `handle_event`.
+    ///
+    /// The name is narrower than the job.  This is not "a text field is open" --
+    /// several arms below match a whole box with no field open in it -- but "a
+    /// text field is open, *or* a box is open that these chords must not reach
+    /// past".  Undoing under an open dialog restored a snapshot its cursor then
+    /// pointed into, and cycling the view under one did the same; a box refuses
+    /// them all.
+    ///
+    /// **Most of these arms never run.** The gates sit at the end of
+    /// `handle_event`, and a mode dispatched above them has already returned by
+    /// the time they are read, refusing the chord by never offering it a match.
+    /// Only three arms are reachable, and each for its own reason:
+    ///
+    /// - `Mode::Edit` / `Mode::Create` are dispatched *below* the Ctrl+Z block,
+    ///   so without them Ctrl+Y would redo instead of yanking in the item editor.
+    /// - The `CatMode` arms: `AppScreen::CatMgr` is dispatched below both gates,
+    ///   so these are the only thing giving that screen's dialogs the refusal
+    ///   every other screen's dialogs get from dispatch order alone.  This is
+    ///   why `CatMode::Props` matches the whole box rather than an editing flag
+    ///   -- narrowed to the flag, Ctrl+Z would fire inside Category Properties.
+    /// - The `ViewMgrMode` arms, for Ctrl+P alone: that screen is dispatched
+    ///   between the two gates, below Ctrl+P and above Ctrl+Z.
+    ///
+    /// The rest -- ItemProps, both column modes, the Section Properties head,
+    /// Customize, File Properties and the item search -- are all dispatched
+    /// above both gates and are dead as written.  They are kept rather than cut
+    /// because they are what would hold if a dispatch ever moved below a gate,
+    /// and cutting them would leave that behaviour resting on nothing but the
+    /// order of the `if`s.  Dead, not wrong: do not read them as evidence that
+    /// a box without an open field counts as editing.
     pub fn is_editing(&self) -> bool {
         matches!(&self.mode,
             Mode::Edit { .. } | Mode::Create { .. } |

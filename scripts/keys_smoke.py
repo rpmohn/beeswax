@@ -1432,6 +1432,37 @@ def main():
     # a list is not that kind of dialog: undo is one of the verbs it offers, so
     # closing it meant the one key that steps the list backwards also threw away
     # the view of it.  The window is kept and its cursor clamped instead.
+    checks.section("A key that does nothing does not spend an undo")
+
+    # `push_undo` has to come after a handler's guards, not before them.  F4 on
+    # a section head returns at the first guard in `item_mark_done` -- there is
+    # no item to mark -- but the step was already banked, so the Ctrl+Z that
+    # came looking for the last real change spent itself putting back nothing.
+    # The key does nothing, visibly, and quietly costs an undo.
+    #
+    # Three k's to reach the head: `o` opens its new row under the cursor, so
+    # after typing the text the cursor is on that row, two above it is I00, and
+    # the third k reaches `Initial Section`.
+    def undo_texts(extra, name):
+        target = path(name)
+        fixtures.sections(target, 2, 2)
+        app.run(target, ["j", "o"] + list("Zed") + [ENTER] + extra,
+                keep=True, save=True)
+        return [i["text"] for i in read_save(target)["items"]]
+
+    TO_HEAD = ["k"] * 3
+    checks.check("F4 on a section head leaves the undo for the real change",
+                 (undo_texts(TO_HEAD + [F4, CTRL_Z], "u1.bwx"),
+                  undo_texts(TO_HEAD + [CTRL_Z], "u2.bwx")),
+                 (["I00", "I01"], ["I00", "I01"]))
+    # Non-vacuous twice over: the cursor really is on the head and not an item,
+    # and F4 on an item does bank a step, which this must not have taken away.
+    # There the Ctrl+Z puts the Done assignment back and the text stays.
+    checks.check("and on an item it still banks one of its own",
+                 (undo_texts([], "u3.bwx"),
+                  undo_texts([F4, CTRL_Z], "u4.bwx")),
+                 (["I00", "I01", "Zed"], ["I00", "I01", "Zed"]))
+
     checks.section("Undo leaves the window it was asked from open")
 
     checks.check("Select Category stays open",
@@ -1953,7 +1984,10 @@ def main():
     # on, so this pins it from the other side: the same keycode without the
     # modifier still marks the item done, adding category 5, which it could
     # not do if the sequence never arrived. Only the ;3 differs between them.
-    F4 = "\x1b[14~"
+    # (The F4 this uses is the one at the top of the file.  It was rebound here
+    # to the same bytes, which made the name local to this whole function and
+    # so unreadable in every check above -- a NameError waiting for the first
+    # of them to want it.)
 
     def cats_on(keys):
         target = path("rm.bwx")
