@@ -121,19 +121,16 @@ pub fn render(frame: &mut Frame, app: &App) {
     let body_inner = body_block.inner(chunks[2]);
     frame.render_widget(body_block, chunks[2]);
 
-    // Column layout: left columns | main items column | right columns.
-    // Each added column occupies col.width + 1 chars (the +1 is the '·' prefix).
+    // Column layout: left columns | main items column | right columns.  The
+    // widths used to be worked out here, once for the view; they are worked out
+    // per section inside the loop below, because a section shows its own
+    // columns and so has its own main-column width.
     let total_body_w = body_inner.width as usize;
-    let added_w: usize = app.view.columns.iter().map(|c| c.width + 1).sum();
-    let lc = app.view.left_count;
-    let left_cols  = &app.view.columns[..lc];
-    let right_cols = &app.view.columns[lc..];
-    // Reserve 1 extra char for the gap between the main column and right columns.
-    let right_gap = if right_cols.is_empty() { 0 } else { 1 };
-    let main_col_w = total_body_w.saturating_sub(added_w + right_gap);
 
     // Determine which column index (0-based into view.columns) is active.
-    // active_col is Some(i) when col_cursor > 0 and col_cursor-1 == i.
+    // active_col is Some(i) when col_cursor > 0 and col_cursor-1 == i.  It is a
+    // column of the *view*; `col_pos_in` turns it into a position in whichever
+    // section is being drawn, or None where that section does not show it.
     let active_col: Option<usize> = if app.col_cursor > 0 {
         Some(app.col_cursor - 1)
     } else {
@@ -157,6 +154,24 @@ pub fn render(frame: &mut Frame, app: &App) {
         let s_idx = sec.idx;
         let cursor_on_head = matches!(&app.cursor, CursorPos::SectionHead(i) if *i == s_idx);
 
+        // ── This section's columns ───────────────────────────────
+        // A section shows its own columns, in its own order, with its own split
+        // between the ones left of the main column and the ones right of it.
+        // Every section lists every column of the view today, so these come out
+        // the same for all of them and the screen is what it was -- but the
+        // main column's width, and so where item text wraps, is now a property
+        // of the section rather than of the view.
+        let cols: Vec<&Column> = sec.cols.iter().map(|&ci| &app.view.columns[ci]).collect();
+        let lc = sec.left_count.min(cols.len());
+        let (left_cols, right_cols) = cols.split_at(lc);
+        // Each added column occupies col.width + 1 chars (the +1 is the '·' prefix).
+        let added_w: usize = cols.iter().map(|c| c.width + 1).sum();
+        // Reserve 1 extra char for the gap between the main column and right columns.
+        let right_gap  = if right_cols.is_empty() { 0 } else { 1 };
+        let main_col_w = total_body_w.saturating_sub(added_w + right_gap);
+        // The active column as a position in *this* section's list.
+        let sec_active = col_pos_in(&sec.cols, active_col);
+
         // ── Section head row ─────────────────────────────────────────────
         // Note indicator: leading space replaced with ♪/♬ when backing category has a note/file.
         let sec_prefix = if !sec.note_ind.is_empty() { sec.note_ind } else { SECTION_PREFIX };
@@ -169,8 +184,8 @@ pub fn render(frame: &mut Frame, app: &App) {
             app.theme.view_col_head
         };
         let left_head_vals: Vec<String> =
-            left_cols.iter().enumerate().map(|(i, c)| head_name(app, i, c)).collect();
-        let left_active  = if cursor_on_head { active_col.filter(|&i| i < lc) } else { None };
+            left_cols.iter().enumerate().map(|(i, c)| head_name(app, sec.cols[i], c)).collect();
+        let left_active  = if cursor_on_head { sec_active.filter(|&i| i < lc) } else { None };
         let left_head_edit = head_cell_edit(left_active, &app.mode);
         let left_head_spans = col_cells(left_cols, &left_head_vals,
                                         left_active, left_head_edit, None, "", head_col_text_style, app.theme.item_selected_field);
@@ -235,8 +250,8 @@ pub fn render(frame: &mut Frame, app: &App) {
 
         // Right column header cells
         let right_head_vals: Vec<String> =
-            right_cols.iter().enumerate().map(|(i, c)| head_name(app, lc + i, c)).collect();
-        let right_active = if cursor_on_head { active_col.filter(|&i| i >= lc).map(|i| i - lc) } else { None };
+            right_cols.iter().enumerate().map(|(i, c)| head_name(app, sec.cols[lc + i], c)).collect();
+        let right_active = if cursor_on_head { sec_active.filter(|&i| i >= lc).map(|i| i - lc) } else { None };
         let right_head_edit = head_cell_edit(right_active.map(|i| i + lc), &app.mode);
         let right_head_spans = col_cells(right_cols, &right_head_vals,
                                          right_active, right_head_edit, None, "", head_col_text_style, app.theme.item_selected_field);
@@ -266,7 +281,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         if cursor_on_head {
             if let Mode::Create { buffer, cursor } = &app.mode {
                 let used  = ITEM_PREFIX.chars().count() + buffer.chars().count();
-                let empty: Vec<String> = app.view.columns.iter().map(|_| String::new()).collect();
+                let empty: Vec<String> = sec.cols.iter().map(|_| String::new()).collect();
                 let left_empty  = &empty[..lc];
                 let right_empty = &empty[lc..];
                 let mut spans = col_cells(left_cols, left_empty, None, None, None, "\u{00B7}", app.theme.view_col_entry, app.theme.item_selected_field);
@@ -355,8 +370,9 @@ pub fn render(frame: &mut Frame, app: &App) {
                     } else { None }
                 } else { None };
 
-            let left_item_active  = item_active_col.filter(|&i| i < lc);
-            let right_item_active = item_active_col.filter(|&i| i >= lc).map(|i| i - lc);
+            let sec_item_active   = col_pos_in(&sec.cols, item_active_col);
+            let left_item_active  = sec_item_active.filter(|&i| i < lc);
+            let right_item_active = sec_item_active.filter(|&i| i >= lc).map(|i| i - lc);
 
             // Compute the edit cursor position once (doesn't vary by row).
             let edit_cursor_line_col: Option<(usize, usize)> = if editing_text {
@@ -515,7 +531,7 @@ pub fn render(frame: &mut Frame, app: &App) {
                             (cur_line, cur_col)
                         }
                     };
-                    let empty: Vec<String> = app.view.columns.iter().map(|_| String::new()).collect();
+                    let empty: Vec<String> = sec.cols.iter().map(|_| String::new()).collect();
                     let left_empty  = &empty[..lc];
                     let right_empty = &empty[lc..];
                     for (row_i, line) in create_lines.iter().enumerate() {
@@ -1909,8 +1925,24 @@ fn head_name(app: &App, idx: usize, col: &Column) -> String {
     }
 }
 
+/// Where a column of the view sits in a section's own list, if it is shown
+/// there at all.
+///
+/// `col_cursor` counts the columns of the view; a section shows a subset of
+/// them in its own order, and a column it does not show is not active in it.
+/// The two coincide while every section lists every column, so this is a lookup
+/// rather than an assumption: on the day they stop coinciding the renderer is
+/// already asking the right question.
+fn col_pos_in(sec_cols: &[usize], global: Option<usize>) -> Option<usize> {
+    let g = global?;
+    sec_cols.iter().position(|&c| c == g)
+}
+
+/// Takes borrowed columns rather than a slice of them: a section's list is
+/// gathered by reference, and copying a `Column` per section per frame to
+/// satisfy a signature would be the wrong way round.
 fn col_cells(
-    columns: &[Column],
+    columns: &[&Column],
     values: &[String],
     active_col: Option<usize>,
     cell_edit: Option<(&str, usize)>,

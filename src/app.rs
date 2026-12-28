@@ -1135,6 +1135,21 @@ pub fn section_item_indices(items: &[Item], view: &View, sec_idx: usize, cats: &
     indices
 }
 
+/// Point every section in `view` at every column in it, in the view's order.
+///
+/// A free function rather than only a method on `App`, because the inactive
+/// views need it too and they are not reachable through `self.view`.  See
+/// `App::normalize_section_cols` for why this is unconditional and what it
+/// becomes once a section can hold a list of its own.
+pub fn normalize_view_cols(view: &mut View) {
+    let ids: Vec<usize> = view.columns.iter().map(|c| c.id).collect();
+    let lc = view.left_count.min(ids.len());
+    for sec in &mut view.sections {
+        sec.cols       = ids.clone();
+        sec.left_count = lc;
+    }
+}
+
 /// Like `section_item_indices` but respects `view.hide_done_items`.
 /// Use this everywhere cursor positions / render need to agree on which items are visible.
 pub fn visible_item_indices(items: &[Item], view: &View, sec_idx: usize, cats: &[Category]) -> Vec<usize> {
@@ -2923,6 +2938,10 @@ impl App {
             secondary_cat_id: None,           secondary_seq:   SortSeq::CategoryHierarchy,
             filter:           vec![],
             date_filter:      None,
+            // Filled in by `normalize_section_cols`, which runs after the view
+            // is built; a new section never lists its own columns.
+            cols:             vec![],
+            left_count:       0,
         };
         let view = View {
             id:         1,
@@ -2976,7 +2995,7 @@ impl App {
             match_short_name: true,
         };
 
-        App {
+        let mut app = App {
             screen:     AppScreen::View,
             items:      vec![],
             view,
@@ -3025,7 +3044,12 @@ impl App {
             redo_stack:      Vec::new(),
             customize_state: None,
             kill_buffer:     String::new(),
-        }
+        };
+        // A fresh view has no columns, so this only has the empty case to do.
+        // It runs anyway, so that all three paths that produce an App agree
+        // about the invariant rather than two of the three.
+        app.normalize_section_cols();
+        app
     }
 
     /// Build an App from loaded save data, with an optional file path and password.
@@ -3088,6 +3112,10 @@ impl App {
             customize_state: None,
             kill_buffer:     String::new(),
         };
+        // Every view, not just the active one: a section list is per section,
+        // and switching views must not be the thing that fills it in.
+        normalize_view_cols(&mut app.view);
+        for v in &mut app.inactive_views { normalize_view_cols(v); }
         app.restore_cursor_from_view();
         app.sync_dynamic_sections();
         app
@@ -4679,6 +4707,65 @@ impl App {
         self.mode = Mode::Normal;
     }
 
+    // ── Which columns a section shows ────────────────────────────────────────
+    //
+    // Agenda gives every section its own columns.  One added "in all sections"
+    // appears in each of them, and the copies are *linked*: a change to one is
+    // a change to all.  One added "in the current section" appears in a single
+    // section.  Column Properties can unlink an existing column, after which
+    // its width, format and head go their own way.
+    //
+    // beeswax keeps one `Column` per definition in `view.columns` and lists its
+    // id in `Section::cols` once per section that shows it.  Two sections
+    // naming the same id are looking at one column, so linkage needs no
+    // propagation code at all, and unlinking will be a clone plus a repointed
+    // id rather than a rule about keeping copies in step.
+    //
+    // Nothing writes a section list that differs from the view's order yet:
+    // `normalize_section_cols` gives every section every column, so the lists
+    // agree and the screen is exactly what it was.  What has moved is where the
+    // renderer and the printer *ask* -- both now go through the per-section
+    // list -- so that `Insert in` and `Link with other sections` have somewhere
+    // to land.
+
+    /// The columns a section shows, as indices into `view.columns`.
+    ///
+    /// Indices rather than ids because every caller wants the `Column` next,
+    /// and this is rebuilt whenever it is asked for: the id is the stored
+    /// identity, the index the working one.  An id with no column behind it is
+    /// dropped rather than reported, so a list left stale by a removal cannot
+    /// panic a renderer mid-frame.
+    pub fn section_col_idxs(&self, sec: usize) -> Vec<usize> {
+        let Some(section) = self.view.sections.get(sec) else { return Vec::new() };
+        section.cols.iter()
+            .filter_map(|id| self.view.columns.iter().position(|c| c.id == *id))
+            .collect()
+    }
+
+    /// How many of a section's columns are drawn left of the main item column.
+    /// Clamped to the list, so a count left behind by a longer one cannot
+    /// slice past the end of it.
+    pub fn section_left_count(&self, sec: usize) -> usize {
+        let n = self.section_col_idxs(sec).len();
+        self.view.sections.get(sec).map_or(0, |s| s.left_count).min(n)
+    }
+
+    /// Give every section in the current view every column in it, in the view's
+    /// own order and with the view's `left_count`.
+    ///
+    /// Unconditional, not a fill-if-empty: the phase-1 invariant is that a
+    /// section's list always matches the view's, and one assignment is harder
+    /// to get wrong than a condition.  Called after anything that changes the
+    /// shape of `view.columns` -- an add, a remove, a reposition -- and after a
+    /// load, so a file written before sections carried lists opens unchanged.
+    ///
+    /// When `Insert in` and `Link with other sections` arrive this stops being
+    /// unconditional and becomes a repair pass: drop ids with no column left,
+    /// and give a brand-new section the view's full set.
+    pub fn normalize_section_cols(&mut self) {
+        normalize_view_cols(&mut self.view);
+    }
+
     // ── Column management ─────────────────────────────────────────────────────
 
     /// Open the Column Add box.
@@ -4713,6 +4800,8 @@ impl App {
         if idx < self.view.left_count {
             self.view.left_count -= 1;
         }
+        // After `left_count` is corrected, not before: the sections copy it.
+        self.normalize_section_cols();
         let new_len = self.view.columns.len();
         self.col_cursor = if new_len == 0 { 0 } else { self.col_cursor.min(new_len) };
     }
@@ -5640,6 +5729,7 @@ impl App {
         self.view.left_count = new_lc;
         let date_fmt = if kind == CategoryKind::Date { Some(DateFmt::default()) } else { None };
         self.view.columns.insert(pos, Column { id, name, cat_id, width, format: ColFormat::NameOnly, date_fmt });
+        self.normalize_section_cols();
         self.col_cursor = pos + 1;
     }
 
@@ -5736,6 +5826,7 @@ impl App {
                 self.view.left_count = new_lc;
                 let date_fmt = if kind == CategoryKind::Date { Some(DateFmt::default()) } else { None };
                 self.view.columns.insert(pos, Column { id, name, cat_id, width, format: ColFormat::NameOnly, date_fmt });
+                self.normalize_section_cols();
                 self.col_cursor = pos + 1;  // +1: 0=items column, 1..n=added columns
             }
         }
@@ -6036,11 +6127,16 @@ impl App {
         if self.col_cursor == lc + 1 {
             self.col_move_undo();
             self.view.left_count += 1;
+            // Crossing leaves the vector alone and moves only `left_count`, so
+            // it returns before the normalise at the end of the swap path --
+            // which is how the sections were left holding a stale count.
+            self.normalize_section_cols();
             return; // col_cursor unchanged; column is now classified as left
         }
         if self.col_cursor <= 1 { return; }  // already leftmost
         self.col_move_undo();
         self.view.columns.swap(self.col_cursor - 1, self.col_cursor - 2);
+        self.normalize_section_cols();
         self.col_cursor -= 1;
     }
 
@@ -6054,11 +6150,13 @@ impl App {
         if self.col_cursor == lc && lc > 0 {
             self.col_move_undo();
             self.view.left_count -= 1;
+            self.normalize_section_cols();     // as above: no swap to catch it
             return; // col_cursor unchanged; column is now classified as right
         }
         if self.col_cursor >= self.view.columns.len() { return; }  // already rightmost
         self.col_move_undo();
         self.view.columns.swap(self.col_cursor - 1, self.col_cursor);
+        self.normalize_section_cols();
         self.col_cursor += 1;
     }
 
@@ -7037,7 +7135,11 @@ impl App {
             secondary_on:     SortOn::None,   secondary_order: SortOrder::Ascending,  secondary_na: SortNa::Bottom,
             secondary_cat_id: None,           secondary_seq:   SortSeq::CategoryHierarchy,
             filter:           vec![], date_filter: None,
+            cols:             vec![], left_count: 0,
         });
+        // A new section lists no columns of its own, so it would draw none
+        // until this gives it the view's.
+        self.normalize_section_cols();
         self.cursor = CursorPos::SectionHead(insert_idx);
         // With a sort method set, the sort decides where it goes, not insert_idx.
         self.resort_sections();
@@ -10271,9 +10373,15 @@ impl App {
                     secondary_on:     SortOn::None,   secondary_order: SortOrder::Ascending,  secondary_na: SortNa::Bottom,
                     secondary_cat_id: None,           secondary_seq:   SortSeq::CategoryHierarchy,
                     filter:           vec![], date_filter: None,
+                    cols:             vec![], left_count: 0,
                 });
             }
         }
+        // Covers the sections pushed just above, and -- because every toggle of
+        // the View Properties Sections picker ends by calling
+        // `sync_dynamic_sections`, which runs this over every view -- the manual
+        // sections that picker adds as well.
+        normalize_view_cols(view);
     }
 
     /// Called when the user presses Ctrl+Q.
@@ -11466,6 +11574,7 @@ impl App {
                             secondary_on:     SortOn::None,   secondary_order: SortOrder::Ascending,  secondary_na: SortNa::Bottom,
                             secondary_cat_id: None,           secondary_seq:   SortSeq::CategoryHierarchy,
                             filter:           vec![], date_filter: None,
+                            cols:             vec![], left_count: 0,
                         });
                     }
                 }
@@ -12736,6 +12845,47 @@ mod tests {
                 _ => panic!("{s:?} should freeze to an absolute date"),
             }
         }
+    }
+
+    /// Phase 1's invariant and the two guards around it.
+    ///
+    /// Every section lists every column of the view, so nothing on screen has
+    /// moved -- but an id with no column behind it must not be reported, and a
+    /// `left_count` left over from a longer list must not slice past the end
+    /// of a shorter one.  Both of those are what a renderer would hit first if
+    /// a later phase let the lists drift.
+    #[test]
+    fn every_section_lists_every_column() {
+        let mut app = App::new();
+        let col = |id: usize, name: &str| Column {
+            id, name: name.to_string(), cat_id: id, width: 12,
+            format: ColFormat::NameOnly, date_fmt: None,
+        };
+        app.view.columns    = vec![col(7, "A"), col(8, "B"), col(9, "C")];
+        app.view.left_count = 2;
+        app.normalize_section_cols();
+        assert_eq!(app.view.sections[0].cols, vec![7, 8, 9]);
+        assert_eq!(app.section_col_idxs(0),   vec![0, 1, 2]);
+        assert_eq!(app.section_left_count(0), 2);
+
+        // An id with nothing behind it is dropped rather than reported.
+        app.view.sections[0].cols = vec![7, 99, 9];
+        assert_eq!(app.section_col_idxs(0), vec![0, 2]);
+
+        // And a count from a longer list is clamped to what is left.
+        app.view.sections[0].left_count = 7;
+        assert_eq!(app.section_left_count(0), 2);
+
+        // A section that is not there answers empty rather than panicking:
+        // `view_doc` asks per index while the view is being rebuilt.
+        assert!(app.section_col_idxs(99).is_empty());
+        assert_eq!(app.section_left_count(99), 0);
+
+        // A view-wide `left_count` longer than the list is clamped on the way
+        // down, so the sections never inherit an impossible one.
+        app.view.left_count = 9;
+        app.normalize_section_cols();
+        assert_eq!(app.view.sections[0].left_count, 3);
     }
 
     /// Why the token block sits below the keyword and weekday tables rather

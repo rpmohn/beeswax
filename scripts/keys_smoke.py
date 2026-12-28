@@ -2064,6 +2064,59 @@ def main():
                   "pick this date from a calendar" in df_tok),
                  (True, True, True))
 
+    checks.section("Every section lists the view's columns")
+
+    # Phase 1 of per-section columns.  `Section::cols` names the columns a
+    # section shows, by `Column::id`, and `Section::left_count` how many of them
+    # sit left of the item column.  Nothing writes a list that differs from the
+    # view's yet -- `Insert in` and `Link with other sections` are what will --
+    # so the screen is exactly what it was, and what these watch is the
+    # invariant: a section list that drifts from the view's columns is what the
+    # renderer and the printer would fall off first, both of them now asking the
+    # section rather than the view.
+    def sec_lists(keys, name, nsec=3):
+        """(column names, view left_count, every section agrees, section count).
+
+        The ids themselves are not asserted -- they come from the id counter and
+        would pin this to a fixture -- only that each section lists exactly the
+        view's, in the view's order, with the view's count.
+        """
+        target = path(name)
+        fixtures.sections(target, nsec, 1)
+        add = [alt("l"), "j", ENTER] + [alt("l"), "j", "j", ENTER]
+        # keep=True, or `run` deletes the fixture before the app sees it.
+        app.run(target, add + keys, keep=True)
+        v   = read_save(target)["views"][0]
+        ids = [c["id"] for c in v["columns"]]
+        lc  = v["left_count"]
+        return ([c["name"] for c in v["columns"]], lc,
+                all(s["cols"] == ids and s["left_count"] == lc
+                    for s in v["sections"]),
+                len(v["sections"]))
+
+    checks.check("every section lists both added columns",
+                 sec_lists([], "psc1.bwx"), (["Entry", "When"], 0, True, 3))
+    # Crossing a column to the left changes only `left_count`, so it is the half
+    # of the invariant a list-only check would miss.
+    checks.check("and follows a column across to the left",
+                 sec_lists(["h", C_H], "psc2.bwx"), (["Entry", "When"], 1, True, 3))
+    checks.check("and back again",
+                 sec_lists(["h", C_H, C_L], "psc3.bwx"), (["Entry", "When"], 0, True, 3))
+    # Remove takes the id out of every section, not just the view's list.
+    checks.check("and drops a removed column from all of them",
+                 sec_lists([alt("v"), "c", "r", ENTER], "psc4.bwx"),
+                 (["Entry"], 0, True, 3))
+    # A section added after the columns exist starts with no list of its own,
+    # and would draw no columns at all if nothing filled it in.
+    checks.check("a section added afterwards lists them too",
+                 sec_lists([alt("j"), "j", ENTER], "psc5.bwx"),
+                 (["Entry", "When"], 0, True, 4))
+    # Reposition within the view reorders the lists with it, the order being
+    # the section's to keep rather than the view's to impose later.
+    checks.check("and a reposition reorders every list the same way",
+                 sec_lists([alt("v"), "c", "p", "h", ENTER], "psc6.bwx"),
+                 (["When", "Entry"], 0, True, 3))
+
     checks.section("Quit")
 
     ASK = "Save changes before quitting?"

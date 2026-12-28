@@ -950,7 +950,55 @@ Encryption uses Argon2id to derive a 256-bit key from the password and a random 
 
 ### View screen (default)
 
-The main working area. Items are displayed under their section heads. Each view can have additional data columns to the right of the main item text.
+The main working area. Items are displayed under their section heads. Each view can have additional data columns to the left or the right of the main item text.
+
+#### Columns belong to sections
+
+Agenda gives every section its own columns. A column added **in all sections**
+appears in each of them, and the copies are *linked* — "Agenda treats linked
+columns as a unit, so the changes you make to one of them (such as width,
+formatting, column head) are automatically made to all of them." A column added
+**in the current section** appears in one. Column Properties can unlink an
+existing column, after which its width, format and head go their own way; that
+is how Agenda's manual says to change a width in just one section.
+
+beeswax keeps one `Column` per definition in the view, and each section lists
+the ids of the columns it shows, in the order it shows them, with its own count
+of how many sit left of the item column. Two sections naming the same id are
+looking at one column, so a linked edit needs no propagation: editing it edits
+both of them at once.
+
+Where that model and Agenda's part company is **unlinking**, and it is worth
+being plain that this is not settled. Agenda links "columns in other sections
+**with same head**" — linkage is a property each section's column carries, and
+the set it propagates to is worked out from the head category, not from any
+identity. So two columns that were never related are a unit if their heads
+match and both say Yes, and one unlinked column that is later re-linked rejoins
+the unit. Shared ids cannot say that: unlinking has to split the id, and
+re-linking has to merge ids back, which is exactly the bookkeeping the shared
+id was meant to avoid. The alternative is to give each section its own `Column`
+and a `linked` flag, and propagate an edit to the same-headed linked columns —
+Agenda's shape directly, at the cost of the free linked edit above.
+
+That decision belongs to the phase that builds `Link with other sections`, not
+to this one. Nothing below depends on it: which columns a section shows, and in
+what order, is the same question either way.
+
+**What works today is the first half of that.** Every section lists every
+column of the view, so nothing differs between sections yet and the screen is
+what it always was. What has changed is where the question is asked: the
+renderer and the printer both read the section's list rather than the view's,
+and each section works out its own band widths — which means the main column's
+width, and so where item text wraps, is a property of the section now. The
+settings that would make the lists differ, Agenda's `Insert in` on the Add box
+and `Link with other sections` on Column Properties, are not built yet; adding
+a column, removing one, repositioning one and adding a section all keep every
+section's list in step with the view's.
+
+One consequence to expect when they do arrive: sections stop lining up
+vertically. Once two sections can show different columns, or the same column at
+different widths, their item columns start and end in different places. That is
+Agenda's behaviour, and it is the visible cost of the feature.
 
 ### Category Manager (F9)
 

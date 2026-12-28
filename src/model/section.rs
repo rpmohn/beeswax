@@ -186,4 +186,19 @@ pub struct Section {
     #[serde(default)] pub secondary_seq:     SortSeq,
     #[serde(default)] pub filter:            Vec<FilterEntry>,
     #[serde(default)] pub date_filter:      Option<DateFilter>,
+    /// The columns this section shows, by `Column::id`, in the order it shows
+    /// them.  Empty means "not filled in yet" rather than "no columns": a
+    /// section read from an older file, or just created, has none, and
+    /// `App::normalize_section_cols` gives it every column in the view.
+    ///
+    /// Agenda gives each section its own columns and keeps the ones that share
+    /// a head "linked", so a change to one is a change to all of them.  Storing
+    /// ids rather than columns is how that falls out without propagation code:
+    /// two sections naming the same id are looking at one `Column`, so editing
+    /// it edits both, and unlinking is a clone plus a repointed id.
+    #[serde(default)] pub cols:              Vec<usize>,
+    /// How many of `cols` are drawn left of the main item column.  The view's
+    /// own `left_count` is the seed for this and is no longer read once a
+    /// section has been filled in.
+    #[serde(default)] pub left_count:        usize,
 }

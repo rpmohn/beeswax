@@ -146,6 +146,8 @@ fn clone_view(view: &View) -> View {
             secondary_cat_id: s.secondary_cat_id, secondary_seq: s.secondary_seq,
             filter:           s.filter.clone(),
             date_filter:      s.date_filter.clone(),
+            cols:             s.cols.clone(),
+            left_count:       s.left_count,
         }).collect(),
         columns:    view.columns.iter().map(|c| crate::model::Column {
             id:       c.id,
