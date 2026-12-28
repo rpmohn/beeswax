@@ -1474,43 +1474,90 @@ fn handle_col_quick_add(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 /// Calendar navigation keys, shared by the column date picker and the Date
 /// Filter dialog's Start/End calendar. None for keys the calendar ignores.
 fn cal_step_for(code: KeyCode, modifiers: KeyModifiers) -> Option<CalStep> {
-    let ctrl = modifiers.contains(KeyModifiers::CONTROL);
-    // Alt means nothing in the calendar.  Swallowing it here stops a stray
-    // chord reaching the bare-key steps below.
-    if modifiers.contains(KeyModifiers::ALT) { return None; }
-    // The four units in ascending order across the four key pairs: a day, a
-    // week, a month, a year.  Horizontal stays the smaller of each pair, so
-    // "sideways is the shorter step" holds in the Ctrl tier as well as the
-    // bare one.  The arrows are twins of the letters throughout.
+    // Neither Ctrl nor Alt means anything in the calendar.  Returning here
+    // stops a stray chord reaching the steps below, and is why none of the
+    // arms tests for either.
     //
-    // PgUp/PgDn and < / > used to spell month and year a second time; one
-    // spelling each is enough, and dropping them took the box's hint line with
-    // them.  Ctrl+PgUp/PgDn is not here either: it cycles views, and every
-    // calendar is dispatched ahead of that block, so an open calendar swallows
-    // it rather than cycling the view behind it.
+    // Ctrl held the month and the year until this commit, on four chords that
+    // are also four control characters: Ctrl+h is Backspace, Ctrl+j is LF --
+    // which is Enter, on a terminal configured to send it -- Ctrl+k is the
+    // app's own clear-to-end-of-line, and Ctrl+l is the redraw byte.  Two of
+    // those were live faults rather than untidiness: Backspace stepped the
+    // month back, and Enter stepped the year forward instead of accepting the
+    // date.  Ctrl carried five other jobs besides, one of them Ctrl+h/l and
+    // Ctrl+k/j for structural moves, so the calendar was a sixth meaning for
+    // the same four chords.
+    if modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) { return None; }
+
+    // Shift folded into the character before the match rather than tested
+    // beside it.  Under REPORT_ALL_KEYS_AS_ESCAPE_CODES a terminal sends the
+    // base key with a shift flag, so Shift+h arrives as `h` and the bare
+    // previous-day arm would claim it; folding first puts plain `H`, `h`+SHIFT
+    // and `H`+SHIFT on one arm.  It also keeps `t` bare without a guard, `T`
+    // folding away from it rather than onto it.
+    let code = match code {
+        KeyCode::Char(ch) => KeyCode::Char(shift_char(ch, modifiers)),
+        other             => other,
+    };
+    let shift = modifiers.contains(KeyModifiers::SHIFT);
+
+    // Two axes, each with a bare step and a larger one under Shift -- which is
+    // what README.md says Shift is for: "the reverse or the larger version of
+    // the unshifted key".
     //
-    // Home and End are Agenda's, from the scrolling keys its pop-up calendar
-    // documents: the first and last day of the month on show.  `t` is not --
-    // Agenda has no key for the current day inside the box, and the nearest
-    // thing, ALT-C, opens a fresh calendar on today from anywhere, which is
-    // beeswax's Category menu.  All three are bare only, so a chord cannot
-    // move the date by a route nothing names.
+    // Vertical runs down the calendar as drawn, one row of the grid and then
+    // one page of it; horizontal runs along it, one day and then the same date
+    // a year away.  So the four units do not climb in order across the four
+    // pairs, and are not meant to.  This is Agenda's pairing, from the
+    // SCROLLING KEYS table of its pop-up calendar, where PGUP/PGDN are the
+    // month and CTRL-left/right are the year.  beeswax had the two the other
+    // way round -- month on the horizontal chord -- which inverted the one
+    // calendar chord the help file actually names.
+    //
+    // PgUp and PgDn come back beside the letters, being Agenda's own spelling
+    // of the month.  They were dropped once as "second spellings" of keys the
+    // Ctrl tier already had; by the manual they were the first spelling.
+    // Ctrl+PgUp/PgDn is still not here: it cycles views, and every calendar is
+    // dispatched ahead of that block, so an open calendar swallows it rather
+    // than cycling the view behind it.
+    //
+    // Home, End and `t` stay bare.  The first two are Agenda's, the first and
+    // last day of the month on show; `t` is not -- Agenda has no key for the
+    // current day inside the box, and the nearest thing, ALT-C, opens a fresh
+    // calendar on today from anywhere, which is beeswax's Category menu.
+    // Shift+Home and Shift+End were tabled for the first and last day of the
+    // year and abandoned: Agenda has no year jump, and a chord must not move
+    // the date by a route nothing names.  Both are no-ops, as is Shift+PgUp,
+    // which most terminals claim for their own scrollback in any case.
     //
     // Safe in the Date Filter dialogs because this overlay is tested before
     // the Start/End line editor, so a bare letter here is navigation, never
     // input.
     Some(match code {
-        KeyCode::Left  | KeyCode::Char('h') if ctrl => CalStep::PrevMonth,
-        KeyCode::Right | KeyCode::Char('l') if ctrl => CalStep::NextMonth,
-        KeyCode::Left  | KeyCode::Char('h')         => CalStep::PrevDay,
-        KeyCode::Right | KeyCode::Char('l')         => CalStep::NextDay,
-        KeyCode::Up    | KeyCode::Char('k') if ctrl => CalStep::PrevYear,
-        KeyCode::Down  | KeyCode::Char('j') if ctrl => CalStep::NextYear,
-        KeyCode::Up    | KeyCode::Char('k')         => CalStep::PrevWeek,
-        KeyCode::Down  | KeyCode::Char('j')         => CalStep::NextWeek,
-        KeyCode::Home                if !ctrl       => CalStep::MonthStart,
-        KeyCode::End                 if !ctrl       => CalStep::MonthEnd,
-        KeyCode::Char('t')           if !ctrl       => CalStep::Today,
+        // Horizontal: a day, and a year under Shift.
+        KeyCode::Char('h')          => CalStep::PrevDay,
+        KeyCode::Char('l')          => CalStep::NextDay,
+        KeyCode::Char('H')          => CalStep::PrevYear,
+        KeyCode::Char('L')          => CalStep::NextYear,
+        KeyCode::Left  if shift     => CalStep::PrevYear,
+        KeyCode::Right if shift     => CalStep::NextYear,
+        KeyCode::Left               => CalStep::PrevDay,
+        KeyCode::Right              => CalStep::NextDay,
+        // Vertical: a row of the grid, and a page of it under Shift.
+        KeyCode::Char('k')          => CalStep::PrevWeek,
+        KeyCode::Char('j')          => CalStep::NextWeek,
+        KeyCode::Char('K')          => CalStep::PrevMonth,
+        KeyCode::Char('J')          => CalStep::NextMonth,
+        KeyCode::Up   if shift      => CalStep::PrevMonth,
+        KeyCode::Down if shift      => CalStep::NextMonth,
+        KeyCode::Up                 => CalStep::PrevWeek,
+        KeyCode::Down               => CalStep::NextWeek,
+        KeyCode::PageUp   if !shift => CalStep::PrevMonth,
+        KeyCode::PageDown if !shift => CalStep::NextMonth,
+        // The three jumps, bare only.
+        KeyCode::Home if !shift     => CalStep::MonthStart,
+        KeyCode::End  if !shift     => CalStep::MonthEnd,
+        KeyCode::Char('t')          => CalStep::Today,
         _ => return None,
     })
 }
@@ -2079,6 +2126,11 @@ fn handle_vmgr_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     // the Section Properties twin, which has no reorder of its own, stepped
     // all four.  The statistics popup took it the same way, reordering
     // sections behind a popup that any key was supposed to shut.
+    //
+    // The calendar has since moved its month and year to Shift, so that half
+    // of the collision cannot come back however this block is ordered.  The
+    // order still matters for the popup, and for the next sub-layer to want a
+    // Ctrl chord of its own.
     if !name_editing && modifiers.contains(KeyModifiers::CONTROL) {
         match code {
             KeyCode::Char('k') | KeyCode::Up   => { app.vmgr_props_sec_move_up();   return; }

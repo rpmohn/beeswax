@@ -703,7 +703,11 @@ pub fn render_date_help(
         DateFmtCode::YYYYMMDD => "2026/11/9          2026-11-09",
     };
 
-    let dlg_rect = centered_rect(62, 19, area);
+    // Nineteen rows of text, so twenty-one with the borders: the list below
+    // gained a token line on each half, relative and fixed.  centered_rect
+    // clamps to the area, so a short terminal loses the bottom of the box
+    // rather than drawing outside it.
+    let dlg_rect = centered_rect(62, 21, area);
     frame.render_widget(Clear, dlg_rect);
     let block = Block::default()
         .borders(Borders::ALL)
@@ -727,10 +731,12 @@ pub fn render_date_help(
         item("today      yesterday     tomorrow"),
         item("monday .. sunday   (this week, starting Monday)"),
         item("+7d  -3w  +1m  -1y   (sign, number, then d/w/m/y)"),
+        item("t   t+1  w-2  m+5  y-1   (t, then a signed offset)"),
         Line::from(""),
         head(" Fixed — worked out once, when you type them:"),
         item("next friday        last tuesday"),
         item("3 days   -2 weeks   a month   1 yr"),
+        item("mb  me  mb-1  me-1   (first / last of a month)"),
         item(numeric),
         Line::from(""),
         head(" Keys:"),

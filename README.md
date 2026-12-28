@@ -61,7 +61,9 @@ everywhere as well, so nothing requires the vi bindings.
 
 The modifiers divide up as follows. Unprefixed keys are vi verbs and motions
 acting on the item under the cursor. **Shift** gives the reverse or the larger
-version of the unshifted key. **Alt** has two jobs, split by the kind of key:
+version of the unshifted key; the calendar's `H`/`J`/`K`/`L` are the plainest
+case of the larger, a year and a month where the bare letters give a day and a
+week. **Alt** has two jobs, split by the kind of key:
 a letter opens the menu of that name — or re-aims an open menu at it — and a
 direction adds structure around the items — a section or a column. Structural editing follows VimOutliner, which
 leaves it to plain vim: `o`/`O` to make a sibling, `>>`/`<<` to change its
@@ -74,15 +76,16 @@ level.
 | Whole-file commands | `Ctrl+S` save, `Ctrl+Q` quit, `Ctrl+P` print — the File menu's three keys. Save and quit are the only two keys no dialog can refuse; print opens a dialog of its own, so every dialog above it refuses that one |
 | Whole-view commands | `Ctrl+Z` undo, `Ctrl+Y` / `Ctrl+R` redo, `Ctrl+PgUp` / `Ctrl+PgDn` to cycle views |
 | Move the structure, not the cursor | Ctrl plus a direction: a column across the view, a category through the tree, a section or a view up and down the list that holds it (View Properties, the View Manager) |
-| A coarser step than the bare key | `Ctrl+F` / `Ctrl+B` by the screenful, `Ctrl+Home` / `Ctrl+End` to the ends of the view, and in the calendar a month or a year where the bare key gives a day or a week |
+| A coarser step than the bare key | `Ctrl+F` / `Ctrl+B` by the screenful and `Ctrl+Home` / `Ctrl+End` to the ends of the view. The calendar's month and year steps belonged here until they moved to Shift |
 | The text-field editor | `Ctrl+U` / `Ctrl+K` / `Ctrl+Y` / `Ctrl+A` / `Ctrl+E` and `Ctrl+←` / `Ctrl+→`, in every field that takes text |
 
 Two of those beeswax chose: acting on more than the item under the cursor, and
 moving a piece of structure. The rest are conventions a terminal user already
 has in their fingers — vi's paging, the usual `Ctrl+Home`/`Ctrl+End`, emacs'
 line editing — kept because breaking them would cost more than the tidiness is
-worth. The calendar's month and year steps are the one place Ctrl means
-something only beeswax defines.
+worth. The calendar's month and year steps were the one place Ctrl meant
+something only beeswax defined, and they have since moved to Shift, which
+leaves nothing on Ctrl that is beeswax's own invention.
 
 Where a Ctrl chord would collide, the narrower meaning wins: `Ctrl+Y` is a yank
 inside a text field and redo outside one, and `Ctrl+E` is end-of-line in a field
@@ -731,20 +734,27 @@ are digits) have no vi keys.
 ### Calendar
 
 The Calendar is the column date picker and the Start and End fields of either
-Date Filter dialog. One rule covers it: **the four units in ascending order
-across the four key pairs.** Horizontal is the smaller of each pair, so
-sideways is the shorter step in both tiers.
+Date Filter dialog. It has two axes rather than one ladder of four: **vertical
+runs down the calendar as drawn — a row of the grid, then a page of it — and
+horizontal runs along it — a day, then the same date a year away.** So the four
+units do not climb in order across the four pairs, and are not meant to. The
+pairing is Agenda's, from the SCROLLING KEYS table of its pop-up calendar.
 
 | Key | Step |
 |-----|------|
 | `h` / `l`, Left / Right | A day back / forward |
 | `k` / `j`, Up / Down | A week back / forward |
-| `Ctrl+h` / `Ctrl+l`, Ctrl+Left / Ctrl+Right | A month back / forward |
-| `Ctrl+k` / `Ctrl+j`, Ctrl+Up / Ctrl+Down | A year back / forward |
+| `K` / `J`, Shift+Up / Shift+Down, PgUp / PgDn | A month back / forward |
+| `H` / `L`, Shift+Left / Shift+Right | A year back / forward |
 | Home / End | First / last day of the month on show |
 | `t` | Today |
 | F6 | Set the time (column picker only) |
 | Enter / Esc | Accept the date / cancel |
+
+The month and year steps keep the day where it is, clamping it into the month
+they land in: 31 January plus a month is 28 February, and 29 February plus a
+year is 28 February. That is what Agenda means by "current day in the next
+month" and "current day and month in the next year".
 
 The last three are jumps rather than steps. Home and End are Agenda's own,
 from the scrolling keys its pop-up calendar documents, and beeswax had
@@ -752,13 +762,28 @@ neither; they move within the month on show rather than back to today's month.
 `t` is not Agenda's — its calendar has no key for the current day, the nearest
 thing being Alt-C, which opens a fresh calendar on today from anywhere and is
 beeswax's Category menu. All three are bare only, so a chord cannot move the
-date by a route nothing names.
+date by a route nothing names. Shift+Home and Shift+End were tabled for the
+first and last day of the year and abandoned: Agenda has no year jump, and
+Shift here means the larger step of a key rather than a jump of its own.
 
-Otherwise that table is the whole of it. PgUp/PgDn and `<`/`>` used to spell
-month and year a second time; one spelling each is enough, and dropping them
-took the box's hint line with it. Ctrl+PgUp/PgDn is not a calendar key either — it
-cycles views, and an open calendar swallows it rather than letting the view
-behind the dialog change underneath you.
+Otherwise that table is the whole of it. `<` and `>` are not calendar keys,
+and neither is Ctrl in any spelling. The month and the year sat on `Ctrl+h`/`Ctrl+l`
+and `Ctrl+k`/`Ctrl+j` until the Shift tier took them, which settled three
+things at once. Two were faults rather than untidiness: `Ctrl+h` is Backspace
+and `Ctrl+j` is the LF some terminals send for Enter, so Backspace stepped the
+month back and Enter stepped the year forward instead of accepting the date.
+The third is that `Ctrl+h`/`Ctrl+l` and `Ctrl+k`/`Ctrl+j` already move
+structure, so the box was a sixth meaning for chords Ctrl carried five of.
+Ctrl+PgUp/PgDn is not a calendar key either — it cycles views, and an open
+calendar swallows it rather than letting the view behind the dialog change
+underneath you.
+
+PgUp and PgDn came back with the month in the same change. They had been
+dropped as second spellings of what Ctrl already had; by the manual they were
+the first spelling and the chord was the invention. Agenda pages the month on
+PGUP/PGDN and steps the year on CTRL-←/→, the one calendar chord its help file
+names — and beeswax had those two inverted, month on the horizontal chord,
+until this went in.
 
 **A date can be typed as well as picked.** F2 opens a date cell and the text is
 read when Enter closes it, so the calendar is one way in rather than the only
@@ -798,12 +823,34 @@ others have: `mb+1` from the 31st is the 1st, not the 28th walked back.
 
 **Nothing typed into a cell stays relative.** Every one of these resolves to a
 fixed date and time the moment Enter closes the cell — `3 days` is a shorthand
-for a date, not a standing relationship, and it will not move tomorrow. Dates
-that keep moving exist only in a date filter's Start and End, which are parsed
-separately and keep `today`, `tomorrow`, a weekday or a `+7d` offset as a
-*bound*, re-resolved every time the filter runs. Anything a bound's parser does
-not recognise falls through to this one and freezes, so `3 days` in a filter is
-a fixed date there as well.
+for a date, not a standing relationship, and it will not move tomorrow.
+
+Dates that keep moving exist only in a date filter's Start and End, which are
+parsed separately and keep what they recognise as a *bound*, re-resolved every
+time the filter runs:
+
+| Bound | Typed as |
+|---|---|
+| Today, yesterday, tomorrow | `today`, `now`, `yesterday`, `yday`, `tomorrow`, `tmrw` |
+| A weekday | `monday`…`sunday`, `mon`, `tues`, `fri` — that day in the ISO week containing today, so it can be in the past |
+| A signed offset | `+7d`, `-3w`, `+1m`, `-1y` |
+| The same offset, as a token | `t`, `t+1`, `w-2`, `m+5`, `y-1` |
+
+The tokens are the offsets under the spellings the cells already use, so the
+two places share one vocabulary: `t+1` is `+1d`, `w-2` is `-2w`, and `t` alone
+is `today`. Which is also why a bound canonicalises when the dialog reopens —
+type `t+1` and the field reads back `+1d` — the way `now` has always come back
+as `today` and `tues` as `tuesday`.
+
+`mb` and `me` are the exception and stay frozen in a filter. A floating
+month-edge bound would mean two new variants in an enum the save file carries,
+and the four that cost nothing were worth having without it.
+
+Anything a bound's parser does not recognise falls through to the cell parser
+and freezes, so `3 days`, `next friday`, `mb` and a written date are all fixed
+dates in a filter too. The same text can therefore mean two things in the two
+places: in a cell `t+1` is 29 December 2026 for good, and in a bound it is
+tomorrow, whenever you next look. That split is the one `today` has always had.
 
 Input the parser cannot read clears the cell rather than being refused. On an
 `Entry` column that reads as a reset instead, since Entry stamps itself with the

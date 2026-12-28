@@ -1677,37 +1677,72 @@ def main():
         return today.replace(year=y,
                              day=min(today.day, calmod.monthrange(y, today.month)[1])).isoformat()
 
-    # Plain-terminal control bytes: Ctrl+h/j/k/l are 0x08/0x0a/0x0b/0x0c.
+    # Plain-terminal control bytes: Ctrl+h/j/k/l are 0x08/0x0a/0x0b/0x0c.  The
+    # calendar bound all four until the move to Shift, and two of them were
+    # faults rather than bindings -- 0x08 is Backspace, 0x0a the Enter a
+    # terminal may send -- so all four are still sent at the box below, now as
+    # keys that must do nothing.  The names stay because later sections use
+    # them for what the bytes really are: C_K clears a line, C_H deletes back.
     C_H, C_J, C_K, C_L = "\x08", "\x0a", "\x0b", "\x0c"
     C_LEFT, C_RIGHT = "\x1b[1;5D", "\x1b[1;5C"
     C_UP, C_DOWN = "\x1b[1;5A", "\x1b[1;5B"
     C_PGDN = "\x1b[6;5~"
+    # Shift+arrow, and the two bare arrows the letters twin.  Written out here
+    # rather than taken from the module's LEFT/RIGHT: `LEFT` is rebound further
+    # down main(), which makes the name local to the whole function and so
+    # unreadable at this point -- the trap that once cost a run with F4.
+    S_LEFT, S_RIGHT = "\x1b[1;2D", "\x1b[1;2C"
+    S_UP, S_DOWN = "\x1b[1;2A", "\x1b[1;2B"
+    S_HOME, S_END = "\x1b[1;2H", "\x1b[1;2F"
+    S_PGUP = "\x1b[5;2~"
+    A_LEFT, A_RIGHT = "\x1b[D", "\x1b[C"
 
     checks.check("the calendar opens on today", cal_date([]), off(0))
 
-    # The four units ascend across the four key pairs, and horizontal stays
-    # the smaller of each pair: a day under a week, a month under a year.
-    checks.check("h steps back a day",           cal_date(["h"]),     off(-1))
-    checks.check("l steps forward a day",        cal_date(["l"]),     off(1))
-    checks.check("k steps back a week",          cal_date(["k"]),     off(-7))
-    checks.check("j steps forward a week",       cal_date(["j"]),     off(7))
-    checks.check("Ctrl+h steps back a month",    cal_date([C_H]),     month(-1))
-    checks.check("Ctrl+l steps forward a month", cal_date([C_L]),     month(1))
-    checks.check("Ctrl+k steps back a year",     cal_date([C_K]),     year(-1))
-    checks.check("Ctrl+j steps forward a year",  cal_date([C_J]),     year(1))
+    # Two axes rather than one ladder of four.  Vertical runs down the calendar
+    # as drawn -- a row of the grid, then a page of it -- and horizontal runs
+    # along it: a day, then the same date a year away.  So the units do not
+    # climb in order across the four pairs, and are not meant to: this is
+    # Agenda's pairing, from the SCROLLING KEYS table of its pop-up calendar,
+    # where PGUP/PGDN are the month and CTRL-left/right are the year.
+    checks.check("h steps back a day",        cal_date(["h"]), off(-1))
+    checks.check("l steps forward a day",     cal_date(["l"]), off(1))
+    checks.check("k steps back a week",       cal_date(["k"]), off(-7))
+    checks.check("j steps forward a week",    cal_date(["j"]), off(7))
+    checks.check("K steps back a month",      cal_date(["K"]), month(-1))
+    checks.check("J steps forward a month",   cal_date(["J"]), month(1))
+    checks.check("H steps back a year",       cal_date(["H"]), year(-1))
+    checks.check("L steps forward a year",    cal_date(["L"]), year(1))
 
-    # The arrows are twins of the letters throughout.
-    checks.check("Ctrl+Left is Ctrl+h",  cal_date([C_LEFT]),  month(-1))
-    checks.check("Ctrl+Right is Ctrl+l", cal_date([C_RIGHT]), month(1))
-    checks.check("Ctrl+Up is Ctrl+k",    cal_date([C_UP]),    year(-1))
-    checks.check("Ctrl+Down is Ctrl+j",  cal_date([C_DOWN]),  year(1))
+    # The arrows are twins of the letters throughout, Shift tier included.
+    checks.check("Left is h",         cal_date([A_LEFT]),  off(-1))
+    checks.check("Right is l",        cal_date([A_RIGHT]), off(1))
+    checks.check("Shift+Up is K",     cal_date([S_UP]),    month(-1))
+    checks.check("Shift+Down is J",   cal_date([S_DOWN]),  month(1))
+    checks.check("Shift+Left is H",   cal_date([S_LEFT]),  year(-1))
+    checks.check("Shift+Right is L",  cal_date([S_RIGHT]), year(1))
 
-    # That table is the whole of it.  PgUp/PgDn and < / > were second
-    # spellings of month and year and are gone; Ctrl+PgDn never reached the
-    # calendar at all, because the global view-cycling block claims it first.
-    # These are the checks that keep any of the three from being re-added.
-    checks.check("PgUp does nothing",  cal_date([PGUP]),   off(0))
-    checks.check("PgDn does nothing",  cal_date([PGDN]),   off(0))
+    # PgUp and PgDn step the month beside the letters, being Agenda's own
+    # spelling of it.  They were dropped once as "second spellings" of what the
+    # Ctrl tier already had; by the manual they were the first spelling, and
+    # the chord was the invention.
+    checks.check("PgUp steps back a month",    cal_date([PGUP]), month(-1))
+    checks.check("PgDn steps forward a month", cal_date([PGDN]), month(1))
+
+    # That table is the whole of it.  Ctrl is gone from the box altogether:
+    # the four letters are control bytes with other jobs -- Backspace stepped
+    # the month back and the Enter some terminals send stepped the year on --
+    # and the four chords were a sixth meaning for chords Ctrl already carried
+    # five of.  Ctrl+PgDn never reached the calendar even then, the global
+    # view-cycling block claiming it first.
+    checks.check("Ctrl+h does nothing now",     cal_date([C_H]),     off(0))
+    checks.check("Ctrl+j does nothing now",     cal_date([C_J]),     off(0))
+    checks.check("Ctrl+k does nothing now",     cal_date([C_K]),     off(0))
+    checks.check("Ctrl+l does nothing now",     cal_date([C_L]),     off(0))
+    checks.check("Ctrl+Left does nothing now",  cal_date([C_LEFT]),  off(0))
+    checks.check("Ctrl+Right does nothing now", cal_date([C_RIGHT]), off(0))
+    checks.check("Ctrl+Up does nothing now",    cal_date([C_UP]),    off(0))
+    checks.check("Ctrl+Down does nothing now",  cal_date([C_DOWN]),  off(0))
     checks.check("< does nothing",     cal_date(["<"]),    off(0))
     checks.check("> does nothing",     cal_date([">"]),    off(0))
     checks.check("Ctrl+PgDn does not reach the calendar",
@@ -1754,34 +1789,45 @@ def main():
     # Non-vacuous: the jump is to the month on show, not to today's month, so
     # it has to survive a month step first.
     checks.check("and both follow a month step rather than today",
-                 (cal_date([C_L, HOME])[:7], cal_date([C_L, END])[:7]),
+                 (cal_date(["J", HOME])[:7], cal_date(["J", END])[:7]),
                  (month(1)[:7], month(1)[:7]))
     checks.check("End there is that month's own last day",
-                 cal_date([C_L, END]),
+                 cal_date(["J", END]),
                  "%s-%02d" % (month(1)[:7],
                               calmod.monthrange(int(month(1)[:4]),
                                                 int(month(1)[5:7]))[1]))
 
     # t comes back from wherever the walk went, by any route.
     checks.check("t returns to today",
-                 (cal_date(["t"]), cal_date([C_J, "t"]), cal_date([C_L, "j", "l", "t"])),
+                 (cal_date(["t"]), cal_date(["L", "t"]), cal_date(["J", "j", "l", "t"])),
                  (off(0), off(0), off(0)))
-    # Bare only: a chord must not move the date by a route nothing names.
+    # Bare only: a chord must not move the date by a route nothing names.  The
+    # Shift tier is the larger step of a key, so where a key has no larger step
+    # Shift means nothing: Shift+Home and Shift+End were tabled for the first
+    # and last day of the year and abandoned, Agenda having no year jump, and
+    # Shift+PgUp is a month step nothing names -- most terminals keep it for
+    # their own scrollback in any case.
     checks.check("and only bare, not under Ctrl",
                  cal_date(["\x14"]), off(0))
+    checks.check("nor under Shift, which names no jump",
+                 (cal_date([S_HOME]), cal_date([S_END]), cal_date([S_PGUP]), cal_date(["T"])),
+                 (off(0), off(0), off(0), off(0)))
 
     # All three reach the Date Filter calendar as well, that being one table.
     checks.check("the Date Filter calendar takes the jumps too",
-                 (df_start([HOME]), df_start([END]), df_start([C_J, "t"])),
+                 (df_start([HOME]), df_start([END]), df_start(["L", "t"])),
                  ("Start date: %s" % today.replace(day=1).strftime("%m/%d/%y"),
                   "Start date: %s" % today.replace(day=last_day).strftime("%m/%d/%y"),
                   "Start date: %s" % today.strftime("%m/%d/%y")))
 
-    # The View Properties twin of that dialog lost its year step to the section
-    # reorder, which ran ahead of every sub-layer of the dialog: Ctrl+Left and
-    # Ctrl+Right still stepped the month, so three keys of four worked and the
-    # fourth did nothing at all, while the Section Properties twin -- which has
-    # no reorder of its own -- stepped all four.
+    # The View Properties twin of that dialog once lost its year step to the
+    # section reorder, which ran ahead of every sub-layer of the dialog:
+    # Ctrl+Left and Ctrl+Right still stepped the month, so three keys of four
+    # worked and the fourth did nothing at all, while the Section Properties
+    # twin -- which has no reorder of its own -- stepped all four.  The move to
+    # Shift takes the calendar out of the reorder's way for good; these keep
+    # watch on the dialog all the same, since what went wrong was the order of
+    # the layers rather than the choice of chord.
     VDF_CAL = [F8, F6] + [TAB] * 11 + [F3, DOWN, F3, TAB, F3]
 
     def vdf_start(keys):
@@ -1792,13 +1838,17 @@ def main():
                 return " ".join(seg.split())
         return "(none)"
 
-    checks.check("the View Properties calendar steps the year again",
-                 (vdf_start([C_DOWN]), vdf_start([C_UP])),
+    checks.check("the View Properties calendar steps the year",
+                 (vdf_start([S_RIGHT]), vdf_start([S_LEFT])),
                  ("Start date: %s" % datetime.date.fromisoformat(year(1)).strftime("%m/%d/%y"),
                   "Start date: %s" % datetime.date.fromisoformat(year(-1)).strftime("%m/%d/%y")))
     checks.check("and the month, as it always did",
-                 vdf_start([C_LEFT]),
+                 vdf_start([S_UP]),
                  "Start date: %s" % datetime.date.fromisoformat(month(-1)).strftime("%m/%d/%y"))
+    checks.check("and takes the letters and the page keys there too",
+                 (vdf_start(["L"]), vdf_start([PGUP])),
+                 ("Start date: %s" % datetime.date.fromisoformat(year(1)).strftime("%m/%d/%y"),
+                  "Start date: %s" % datetime.date.fromisoformat(month(-1)).strftime("%m/%d/%y")))
 
     # Moving that block down fixes a second thing on the way: the statistics
     # popup took Ctrl too, reordering sections behind a popup any key was meant
@@ -1943,6 +1993,76 @@ def main():
     checks.check("w, m and y need an offset to mean anything",
                  [token_cell(c, "tkk%s.bwx" % c) for c in ("w", "m", "y")],
                  ["(unset)"] * 3)
+
+    checks.section("Token dates float when typed into a filter bound")
+
+    # Start and End keep what they recognise as a DateBound and resolve it
+    # afresh every time the filter runs; anything else falls through to the cell
+    # parser and freezes to one date.  Both kinds look identical on screen, so
+    # these read the bound out of the save file -- which is the point of the
+    # section: `t+1` parsed in a bound before this went in and landed on
+    # Absolute, a field that worked and quietly stopped following the clock.
+    DF_START = [F6, DOWN, DOWN, F3, DOWN, DOWN, F3, DOWN]
+
+    def bound(text, name):
+        """The `start` bound a Date Filter saves after `text` is typed into it.
+
+        Three Enters: one ends the field edit, one accepts the Date Filter, one
+        accepts Section Properties behind it.
+        """
+        target = path(name)
+        app.run(target, DF_START + [F2] + list(text) + [ENTER, ENTER, ENTER])
+        df = read_save(target)["views"][0]["sections"][0].get("date_filter")
+        return json.dumps((df or {}).get("start"), sort_keys=True)
+
+    def kind(k, value=None):
+        return json.dumps({"kind": k} if value is None else
+                          {"kind": k, "value": value}, sort_keys=True)
+
+    def offset(n, unit):
+        return kind("Offset", {"n": n, "unit": unit})
+
+    checks.check("t is today, and t+n a day offset",
+                 (bound("t", "bd1.bwx"), bound("t+1", "bd2.bwx"),
+                  bound("t-7", "bd3.bwx")),
+                 (kind("Today"), offset(1, "Days"), offset(-7, "Days")))
+    checks.check("w, m and y carry their own units",
+                 (bound("w-2", "bd4.bwx"), bound("m+5", "bd5.bwx"),
+                  bound("y-1", "bd6.bwx")),
+                 (offset(-2, "Weeks"), offset(5, "Months"), offset(-1, "Years")))
+    # One vocabulary over the two places rather than two: a token stores the
+    # bound the signed form already stored, which is also why the field reads
+    # back as `+1d` once the dialog is reopened.
+    checks.check("a token stores what the signed spelling stores",
+                 (bound("t+1", "bd7.bwx"), bound("+1d", "bd8.bwx")),
+                 (offset(1, "Days"), offset(1, "Days")))
+    # mb and me are left out on purpose: a floating month edge would be two new
+    # variants in an enum the save file carries.  They still work in a bound,
+    # by the fall-through, as a fixed date.
+    checks.check("mb and me freeze instead of floating",
+                 (bound("mb", "bd9.bwx"), bound("me-1", "bda.bwx")),
+                 (kind("Absolute", month_edge(0, False)),
+                  kind("Absolute", month_edge(-1, True))))
+    # The words still outrank the tokens -- every one of them opens with an
+    # anchor letter -- and a bare unit is no more a bound than it is a date.
+    checks.check("words beat tokens, and a bare unit is nothing",
+                 (bound("today", "bdb.bwx"), bound("tues", "bdc.bwx"),
+                  bound("mon", "bdd.bwx"), bound("w", "bde.bwx")),
+                 (kind("Today"), kind("Weekday", "Tue"),
+                  kind("Weekday", "Mon"), "null"))
+    # And the fall-through is otherwise untouched: a count and a unit freezes
+    # in a filter exactly as it did, which is the thing tokens are not.
+    checks.check("3 days is still a fixed date in a filter",
+                 bound("3 days", "bdg.bwx"),
+                 kind("Absolute", off(3)))
+    # The help popup is the only place the field says what it takes, so it has
+    # to name them; it grew two rows to fit both halves without clipping.
+    df_tok = screen(app.run(path("bdh.bwx"), DF_START + [F1]))
+    checks.check("and the F1 popup names the tokens on both halves",
+                 ("t   t+1  w-2  m+5  y-1" in df_tok,
+                  "mb  me  mb-1  me-1" in df_tok,
+                  "pick this date from a calendar" in df_tok),
+                 (True, True, True))
 
     checks.section("Quit")
 

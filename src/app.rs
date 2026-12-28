@@ -1551,8 +1551,9 @@ fn date_filter_block_exit(fs: &mut FilterState) -> bool {
 }
 
 /// Parse a user-typed date string into a `DateBound`.
-/// Recognizes relative keywords (today, yesterday, tomorrow, weekday names)
-/// and absolute dates in ISO or locale format.
+/// Recognizes relative keywords (today, yesterday, tomorrow, weekday names),
+/// Agenda's token dates (`t`, `t+1`, `w-2`, `m+5`, `y-1`) and absolute dates in
+/// ISO or locale format.
 fn parse_date_bound(s: &str, fmt_code: DateFmtCode) -> Option<DateBound> {
     let lower = s.trim().to_lowercase();
     if lower.is_empty() { return None; }
@@ -1567,6 +1568,11 @@ fn parse_date_bound(s: &str, fmt_code: DateFmtCode) -> Option<DateBound> {
     if let Some(dow) = nat_weekday(&lower, t) {
         return Some(DateBound::Weekday(weekday_from_sunday_index(dow)));
     }
+    // Token dates below the words, so `today` and `tuesday` keep their meaning
+    // rather than being read as `t` with a tail, and above the fall-through, so
+    // that `t+1` floats instead of freezing the way it did when the value
+    // parser was the only thing that knew the spelling.
+    if let Some(b) = parse_token_bound(&lower) { return Some(b); }
     let (y, mo, d, _, _, _) = parse_date_input(s.trim(), fmt_code)?;
     chrono::NaiveDate::from_ymd_opt(y, mo, d).map(DateBound::Absolute)
 }
@@ -1588,6 +1594,47 @@ fn parse_date_offset(s: &str) -> Option<DateBound> {
         _   => return None,
     };
     Some(DateBound::Offset { n: sign * digits.parse::<i32>().ok()?, unit })
+}
+
+/// Agenda's token dates as a filter bound: `t`, `t+1`, `w-2`, `m+5`, `y-1`.
+///
+/// The same spellings `parse_date_token` reads in a date value, mapped onto the
+/// bounds that float rather than onto a date that cannot.  `t` is `today` under
+/// another name and the three offsets are the `+nd`/`+nw`/`+nm`/`+ny` forms the
+/// field already took, so this stores nothing new and writes nothing new to the
+/// file.  That is also why a bound round-trips to the older spelling: type `t+1`
+/// and the field reads `+1d` when the dialog comes back, the way `now` already
+/// reads back as `today` and `tues` as `tuesday`.
+///
+/// As in a value, only `t` names a date on its own.  A bare `w`, `m` or `y` is
+/// not a date, which is what keeps `m` from being read as a careless `monday`.
+///
+/// `mb` and `me` are deliberately absent.  There is no floating bound for them
+/// to map onto -- that would mean two new `DateBound` variants, and the enum is
+/// serialised into the `.bwx` -- so they fall through to the value parser and
+/// freeze to a fixed date, as every other unlisted spelling does.  Neither can
+/// reach the offset branch by accident: `b` and `e` are not signs, so stripping
+/// the anchor `m` leaves a tail that stops the parse.
+///
+/// Takes the already-lowered, already-trimmed string its one caller holds.
+fn parse_token_bound(s: &str) -> Option<DateBound> {
+    if !s.is_ascii() { return None; }
+    let (anchor, rest) = ["t", "w", "m", "y"].iter()
+        .find_map(|a| s.strip_prefix(*a).map(|r| (*a, r)))?;
+    if rest.is_empty() {
+        return (anchor == "t").then_some(DateBound::Today);
+    }
+    let sign: i32 = match rest.as_bytes()[0] { b'+' => 1, b'-' => -1, _ => return None };
+    let digits = &rest[1..];
+    if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_digit()) { return None; }
+    let n = sign.checked_mul(digits.parse::<i32>().ok()?)?;
+    let unit = match anchor {
+        "t" => OffsetUnit::Days,
+        "w" => OffsetUnit::Weeks,
+        "m" => OffsetUnit::Months,
+        _   => OffsetUnit::Years,
+    };
+    Some(DateBound::Offset { n, unit })
 }
 
 /// `NatLangTable::weekdays` is indexed 0 = Sunday … 6 = Saturday.
@@ -12651,6 +12698,63 @@ mod tests {
         let got = parse_date_input("tomorrow", DateFmtCode::MMDDYY).unwrap();
         assert_eq!((got.0, got.1, got.2), date_add_days(y, m, d, 1));
         let _ = chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap().year();
+    }
+
+    /// The point of `parse_token_bound`: the same text the value parser already
+    /// understood, landing on a bound that is re-read every render instead of
+    /// one frozen when it was typed.  `t+1` reached `DateBound::Absolute`
+    /// before this went in, so the regression would again be a working field
+    /// that quietly stops following the clock.
+    #[test]
+    fn token_bounds_float_rather_than_freezing() {
+        use OffsetUnit::*;
+        let b = |s: &str| parse_date_bound(s, DateFmtCode::MMDDYY);
+        assert!(matches!(b("t"),   Some(DateBound::Today)));
+        assert!(matches!(b("t+1"), Some(DateBound::Offset { n:  1, unit: Days })));
+        assert!(matches!(b("t-7"), Some(DateBound::Offset { n: -7, unit: Days })));
+        assert!(matches!(b("w-2"), Some(DateBound::Offset { n: -2, unit: Weeks })));
+        assert!(matches!(b("m+5"), Some(DateBound::Offset { n:  5, unit: Months })));
+        assert!(matches!(b("y-1"), Some(DateBound::Offset { n: -1, unit: Years })));
+        // The caller lowers and trims, so neither reaches the parser raw.
+        assert!(matches!(b("  T+1 "), Some(DateBound::Offset { n: 1, unit: Days })));
+    }
+
+    #[test]
+    fn a_bare_unit_is_no_bound_and_the_month_edges_still_freeze() {
+        let b = |s: &str| parse_date_bound(s, DateFmtCode::MMDDYY);
+        for s in ["w", "m", "y", "t+", "t+x", "my"] {
+            assert!(b(s).is_none(), "{s:?} should not be a bound");
+        }
+        // `mb` and `me` have no floating bound to map onto -- that would be two
+        // new variants in an enum the save file carries -- so they go on to the
+        // value parser and freeze.  Still a usable bound, just a fixed one.
+        for s in ["mb", "me", "mb-1", "me-1"] {
+            let (ty, tm, td) = parse_date_token(s).unwrap();
+            let want = chrono::NaiveDate::from_ymd_opt(ty, tm, td).unwrap();
+            match b(s) {
+                Some(DateBound::Absolute(got)) => assert_eq!(got, want, "{s:?}"),
+                _ => panic!("{s:?} should freeze to an absolute date"),
+            }
+        }
+    }
+
+    /// Why the token block sits below the keyword and weekday tables rather
+    /// than above them: every one of these starts with an anchor letter.
+    #[test]
+    fn the_words_outrank_the_tokens_in_a_bound() {
+        use OffsetUnit::*;
+        let b = |s: &str| parse_date_bound(s, DateFmtCode::MMDDYY);
+        assert!(matches!(b("today"),     Some(DateBound::Today)));
+        assert!(matches!(b("tomorrow"),  Some(DateBound::Tomorrow)));
+        assert!(matches!(b("yesterday"), Some(DateBound::Yesterday)));
+        assert!(matches!(b("tues"),      Some(DateBound::Weekday(chrono::Weekday::Tue))));
+        assert!(matches!(b("mon"),       Some(DateBound::Weekday(chrono::Weekday::Mon))));
+        assert!(matches!(b("wed"),       Some(DateBound::Weekday(chrono::Weekday::Wed))));
+        // The signed spelling the field already took is untouched, and is the
+        // one a token round-trips to when the dialog is reopened.
+        assert!(matches!(b("+7d"), Some(DateBound::Offset { n: 7, unit: Days })));
+        assert_eq!(format_date_bound(&b("t+1").unwrap()), "+1d");
+        assert_eq!(format_date_bound(&b("t").unwrap()),   "today");
     }
 
     /// Item > Reposition rests on `section_item_indices_sorted` being stable.
