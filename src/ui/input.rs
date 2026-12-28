@@ -1147,6 +1147,7 @@ fn handle_col_form(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Delete => app.col_form_clear_field(),
         KeyCode::F(3) if matches!(&app.col_mode,
             ColMode::Form { active_field: ColFormField::Head, .. } |
+            ColMode::Form { active_field: ColFormField::InsertIn, .. } |
             ColMode::Form { active_field: ColFormField::Position, .. }) => app.col_open_choices(),
         // Space steps a fixed-option field to its next value, and opens the
         // picker where the options are the category tree.  Width takes digits

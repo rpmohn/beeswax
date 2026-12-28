@@ -1522,10 +1522,12 @@ def main():
 
     checks.check("Position starts at Right",
                  col_add([]), "Position: Right of current column")
+    # Three Downs, not two: `Insert in` sits between Width and Position now,
+    # where Agenda's box puts it.
     checks.check("Space on Position cycles it",
-                 col_add([DOWN, DOWN, SP]), "Position: Left of current column")
+                 col_add([DOWN, DOWN, DOWN, SP]), "Position: Left of current column")
     checks.check("and cycles back",
-                 col_add([DOWN, DOWN, SP, SP]), "Position: Right of current column")
+                 col_add([DOWN, DOWN, DOWN, SP, SP]), "Position: Right of current column")
     # The head field's options are the category tree, not a short list, so
     # Space opens the picker rather than stepping anything.
     checks.check("Space on the head field opens its picker",
@@ -2138,6 +2140,102 @@ def main():
 
     checks.check("and the view's own column list is left empty",
                  legacy("psc7.bwx"), ([], 0))
+
+    checks.section("Insert in: which sections a new column lands in")
+
+    # Agenda's `Insert in`, "(Only for Column Add)": Current section "only in
+    # the highlighted section", All sections "in all sections of current view".
+    # It was a fixed line at the foot of the box reading "All sections" and is
+    # a setting now, sitting where the manual puts it -- below Width and above
+    # Position.  This is the first thing in beeswax that makes two sections
+    # show different columns, so it is also where sections stop lining up
+    # vertically: a section with fewer columns gets a wider item column.
+    ADD  = [alt("v"), "c", "a"]       # View > Column > Add
+    PICK = [F3, "j", ENTER]           # Head: take the first category
+    TO_INS = [DOWN, DOWN]             # Head -> Width -> Insert in
+
+    def add_box(keys):
+        """The Add box's setting rows, label and value, in order."""
+        target = path("ins_box.bwx")
+        fixtures.sections(target, 3, 1)
+        text = screen(app.run(target, ADD + keys, keep=True, rows=28), rows=28)
+        rows = []
+        for line in text.split("\n"):
+            body = line.strip().strip("\u2551").strip()
+            for label in ("Column head:", "Width:", "Insert in:", "Position:", "Format:"):
+                if body.startswith(label):
+                    rows.append((label, body[len(label):].strip()))
+        return rows
+
+    checks.check("the box lists Insert in between Width and Position",
+                 [r[0] for r in add_box([])],
+                 ["Column head:", "Width:", "Insert in:", "Position:", "Format:"])
+    checks.check("and it starts on Agenda's default",
+                 dict(add_box([]))["Insert in:"], "All sections")
+    # Space toggles a two-value setting in every other box; it does here too.
+    checks.check("Space turns it over, and back",
+                 (dict(add_box(PICK + TO_INS + [" "]))["Insert in:"],
+                  dict(add_box(PICK + TO_INS + [" ", " "]))["Insert in:"]),
+                 ("Current section", "All sections"))
+    # F8 is DEFAULT, and the default is the value the box opens on.
+    checks.check("and F8 puts the default back",
+                 dict(add_box(PICK + TO_INS + [" ", F8]))["Insert in:"],
+                 "All sections")
+    # F3 opens the same Choices overlay the Position setting uses.  Scraped
+    # locally rather than with `panel`, which is defined further down this
+    # function and so is unreadable from here -- an assignment anywhere in a
+    # function makes the name local to the whole of it.
+    def choices_rows(keys):
+        target = path("ins_ch.bwx")
+        fixtures.sections(target, 3, 1)
+        text = screen(app.run(target, ADD + keys, keep=True, rows=28), rows=28)
+        # The picker is drawn over the form, so each of its rows carries the
+        # form's own border too: take what lies between the picker's verticals.
+        out, inside = [], False
+        for line in text.split("\n"):
+            if "Choices" in line and "\u250c" in line:
+                inside = True
+                continue
+            if inside:
+                if "\u2514" in line:
+                    break
+                parts = line.split("\u2502")
+                if len(parts) >= 3 and parts[1].strip():
+                    out.append(parts[1].strip())
+        return out
+
+    checks.check("F3 lists both choices, in the manual's order",
+                 choices_rows(PICK + TO_INS + [F3]),
+                 ["Current section", "All sections"])
+    checks.check("and picking from the list sets it",
+                 dict(add_box(PICK + TO_INS + [F3, "j", ENTER]))["Insert in:"],
+                 "All sections")
+
+    def added(keys, cursor_to=1, nsec=3, name="ins.bwx"):
+        """Which sections hold a column, and whether each copy is linked."""
+        target = path(name)
+        fixtures.sections(target, nsec, 1)
+        app.run(target, ["j"] * (cursor_to * 2) + ADD + PICK + keys + [ENTER],
+                keep=True)
+        v = read_save(target)["views"][0]
+        return [[(c["name"], c["linked"]) for c in sec["columns"]]
+                for sec in v["sections"]]
+
+    checks.check("All sections puts the column in every one of them",
+                 added([]), [[("Entry", True)]] * 3)
+    checks.check("Current section puts it in the highlighted one alone",
+                 added(TO_INS + [" "]),
+                 [[], [("Entry", True)], []])
+    # The highlighted one, not the first one: the setting follows the cursor.
+    checks.check("and follows the cursor to whichever section that is",
+                 added(TO_INS + [" "], cursor_to=2),
+                 [[], [], [("Entry", True)]])
+    # The copy is linked even though it is alone, because the two settings are
+    # not alternatives: `Insert in` is where it appears, `linked` is whether
+    # later edits travel.  A single linked column is a group of one, which is
+    # what lets a column added to another section later join it.
+    checks.check("and the lone column is still linked, not unlinked",
+                 added(TO_INS + [" "])[1], [("Entry", True)])
 
     checks.section("Quit")
 
@@ -3953,7 +4051,7 @@ def main():
     # before it reaches Insert, Delete, F2, F6 or `/` -- so COL_CHOICES_FKEYS,
     # which only that list ever reaches, says nothing at all.  One key, one
     # dialog, two rows.
-    POSPICK = ADDFORM + [DOWN, DOWN, F3]
+    POSPICK = ADDFORM + [DOWN, DOWN, DOWN, F3]   # past Width and Insert in
     checks.check("the Position chooser names nothing where the tree names two",
                  (cbar(POSPICK), cbar(ADDFORM + [F3])),
                  ("", "F2=edit F6=properties"))

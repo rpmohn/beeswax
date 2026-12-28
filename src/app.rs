@@ -264,7 +264,7 @@ pub struct ViewMgrState {
 // ── Column state ──────────────────────────────────────────────────────────────
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum ColFormField { Head, Width, Position }
+pub enum ColFormField { Head, Width, InsertIn, Position }
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum PropsField {
@@ -275,8 +275,31 @@ pub enum PropsField {
 #[derive(Clone, Copy, PartialEq)]
 pub enum ColPos { Right, Left }
 
+/// Agenda's `Insert in` on the Column Add box: how many sections a new column
+/// appears in.
+///
+/// Orthogonal to `Column::linked`, which is easy to conflate with it.  This
+/// says where the column appears *now*; `linked` says whether later edits
+/// travel between same-headed columns.  A column added to the current section
+/// alone is still linked, so adding the same head to another section later
+/// makes the two a unit -- which is Agenda's behaviour, and falls out of the
+/// group being derived from the head rather than stored.
 #[derive(Clone, Copy, PartialEq)]
-pub enum ChoicesKind { Category, Position }
+pub enum ColScope { CurrentSection, AllSections }
+
+impl ColScope {
+    /// In the manual's own order, which is also the Choices list's.
+    pub const ALL: [ColScope; 2] = [ColScope::CurrentSection, ColScope::AllSections];
+    pub fn label(self) -> &'static str {
+        match self {
+            ColScope::CurrentSection => "Current section",
+            ColScope::AllSections    => "All sections",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum ChoicesKind { Category, Position, InsertIn }
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum TimeField { Hour, Min, Sec }
@@ -288,6 +311,7 @@ pub enum ColMode {
         width_buf:    String,
         width_cur:    usize,
         position:     ColPos,
+        insert_in:    ColScope,
         active_field: ColFormField,
         /// True once F2 or `i` has opened the width for digits; see
         /// `ColMode::Props::editing`.
@@ -301,6 +325,7 @@ pub enum ColMode {
         width_buf:     String,
         width_cur:     usize,
         position:      ColPos,
+        insert_in:     ColScope,
         active_field:  ColFormField,
         picker_cursor: usize,
         picker_scroll: usize,
@@ -4860,6 +4885,17 @@ impl App {
     /// Taken from the first section that has any, since the linked set is the
     /// same wherever it is read from, and filtered to the linked ones: an
     /// unlinked column belongs to its own section and does not spread.
+    /// Put `col` in the cursor's section alone: Agenda's `Insert in: Current
+    /// section`, "only in the highlighted section".
+    fn insert_col_current_section(&mut self, pos: usize, new_lc: usize, col: Column) {
+        let sec = self.cur_sec();
+        if let Some(section) = self.view.sections.get_mut(sec) {
+            let at = pos.min(section.columns.len());
+            section.columns.insert(at, col);
+            section.left_count = new_lc.min(section.columns.len());
+        }
+    }
+
     /// Swap two column positions in every section that has both.
     fn swap_cols_everywhere(&mut self, a: usize, b: usize) {
         for section in &mut self.view.sections {
@@ -4898,6 +4934,8 @@ impl App {
             width_cur,
             width_buf,
             position:     ColPos::Right,
+            // Agenda's default, and what the box used to say as a fixed line.
+            insert_in:    ColScope::AllSections,
             active_field: focus,
             editing:      false,
             pre_edit:     None,
@@ -5927,7 +5965,7 @@ impl App {
         self.push_undo();
 
         let old_mode = std::mem::replace(&mut self.col_mode, ColMode::Normal);
-        if let ColMode::Form { head_cat_idx, width_buf, position, .. } = old_mode {
+        if let ColMode::Form { head_cat_idx, width_buf, position, insert_in, .. } = old_mode {
             let flat   = flatten_cats(&self.categories);
             let flat_e = head_cat_idx.and_then(|i| flat.get(i));
             let name   = flat_e.map(|c| c.name.clone()).unwrap_or_default();
@@ -5954,8 +5992,17 @@ impl App {
                     (p, if in_left { lc + 1 } else { lc })
                 };
                 let date_fmt = if kind == CategoryKind::Date { Some(DateFmt::default()) } else { None };
-                self.insert_col_all_sections(pos, new_lc,
-                    Column { id, name, cat_id, width, format: ColFormat::NameOnly, date_fmt, linked: true });
+                // `linked: true` whichever scope this is.  The two settings are
+                // not alternatives: `Insert in` says where the column appears
+                // now, `linked` whether later edits travel.  A column added to
+                // one section is still linked, so adding the same head to
+                // another section later makes the two a unit.
+                let col = Column { id, name, cat_id, width,
+                                   format: ColFormat::NameOnly, date_fmt, linked: true };
+                match insert_in {
+                    ColScope::AllSections    => self.insert_col_all_sections(pos, new_lc, col),
+                    ColScope::CurrentSection => self.insert_col_current_section(pos, new_lc, col),
+                }
                 self.col_cursor = pos + 1;  // +1: 0=items column, 1..n=added columns
             }
         }
@@ -6021,7 +6068,8 @@ impl App {
         if let ColMode::Form { active_field, .. } = &mut self.col_mode {
             *active_field = match active_field {
                 ColFormField::Head     => ColFormField::Width,
-                ColFormField::Width    => ColFormField::Position,
+                ColFormField::Width    => ColFormField::InsertIn,
+                ColFormField::InsertIn => ColFormField::Position,
                 ColFormField::Position => ColFormField::Head,
             };
         }
@@ -6035,7 +6083,8 @@ impl App {
             *active_field = match active_field {
                 ColFormField::Head     => ColFormField::Position,
                 ColFormField::Width    => ColFormField::Head,
-                ColFormField::Position => ColFormField::Width,
+                ColFormField::InsertIn => ColFormField::Width,
+                ColFormField::Position => ColFormField::InsertIn,
             };
         }
     }
@@ -6045,10 +6094,12 @@ impl App {
             ColMode::Form { active_field, .. } => *active_field,
             _ => return,
         };
-        if !matches!(active, ColFormField::Head | ColFormField::Position) { return; }
+        if !matches!(active, ColFormField::Head | ColFormField::Position
+                             | ColFormField::InsertIn) { return; }
 
         let old = std::mem::replace(&mut self.col_mode, ColMode::Normal);
-        if let ColMode::Form { head_cat_idx, width_buf, width_cur, position, active_field, .. } = old {
+        if let ColMode::Form { head_cat_idx, width_buf, width_cur, position, insert_in,
+                               active_field, .. } = old {
             let (kind, picker_cursor) = match active_field {
                 ColFormField::Head => {
                     let flat = flatten_cats(&self.categories);
@@ -6059,10 +6110,14 @@ impl App {
                     let cur = match position { ColPos::Right => 0, ColPos::Left => 1 };
                     (ChoicesKind::Position, cur)
                 }
+                ColFormField::InsertIn => {
+                    let cur = ColScope::ALL.iter().position(|s| *s == insert_in).unwrap_or(1);
+                    (ChoicesKind::InsertIn, cur)
+                }
                 ColFormField::Width => unreachable!(),
             };
             self.col_mode = ColMode::Choices {
-                head_cat_idx, width_buf, width_cur, position, active_field,
+                head_cat_idx, width_buf, width_cur, position, insert_in, active_field,
                 picker_cursor, picker_scroll: picker_cursor.saturating_sub(11), kind,
                 confirm_delete: false,
             };
@@ -6075,6 +6130,7 @@ impl App {
         match &self.col_mode {
             ColMode::Choices { kind: ChoicesKind::Category, .. } => flatten_cats(&self.categories).len(),
             ColMode::Choices { kind: ChoicesKind::Position, .. } => 2,
+            ColMode::Choices { kind: ChoicesKind::InsertIn, .. } => ColScope::ALL.len(),
             _ => 0,
         }
     }
@@ -6158,17 +6214,22 @@ impl App {
     pub fn col_choices_confirm(&mut self) {
         let old = std::mem::replace(&mut self.col_mode, ColMode::Normal);
         if let ColMode::Choices { head_cat_idx, picker_cursor, width_buf, width_cur,
-                                  position, active_field, kind, .. } = old {
-            let (new_head, new_pos) = match kind {
-                ChoicesKind::Category => (Some(picker_cursor), position),
+                                  position, insert_in, active_field, kind, .. } = old {
+            let (new_head, new_pos, new_scope) = match kind {
+                ChoicesKind::Category => (Some(picker_cursor), position, insert_in),
                 ChoicesKind::Position => {
                     let p = if picker_cursor == 0 { ColPos::Right } else { ColPos::Left };
-                    (head_cat_idx, p)
+                    (head_cat_idx, p, insert_in)
+                }
+                ChoicesKind::InsertIn => {
+                    let sc = ColScope::ALL.get(picker_cursor).copied()
+                                          .unwrap_or(ColScope::AllSections);
+                    (head_cat_idx, position, sc)
                 }
             };
             self.col_mode = ColMode::Form {
                 head_cat_idx: new_head, width_buf, width_cur,
-                position: new_pos, active_field,
+                position: new_pos, insert_in: new_scope, active_field,
                 // Coming back from the list leaves nothing open for text.
                 editing: false, pre_edit: None,
             };
@@ -6177,9 +6238,10 @@ impl App {
 
     pub fn col_choices_cancel(&mut self) {
         let old = std::mem::replace(&mut self.col_mode, ColMode::Normal);
-        if let ColMode::Choices { head_cat_idx, width_buf, width_cur, position, active_field, .. } = old {
-            self.col_mode = ColMode::Form { head_cat_idx, width_buf, width_cur, position, active_field,
-                                            editing: false, pre_edit: None };
+        if let ColMode::Choices { head_cat_idx, width_buf, width_cur, position, insert_in,
+                                  active_field, .. } = old {
+            self.col_mode = ColMode::Form { head_cat_idx, width_buf, width_cur, position, insert_in,
+                                            active_field, editing: false, pre_edit: None };
         }
     }
 
@@ -7542,6 +7604,12 @@ impl App {
         if is_head { self.col_open_choices(); return; }
         if let ColMode::Form { active_field: ColFormField::Position, position, .. } = &mut self.col_mode {
             *position = match position { ColPos::Right => ColPos::Left, ColPos::Left => ColPos::Right };
+        }
+        if let ColMode::Form { active_field: ColFormField::InsertIn, insert_in, .. } = &mut self.col_mode {
+            *insert_in = match insert_in {
+                ColScope::AllSections    => ColScope::CurrentSection,
+                ColScope::CurrentSection => ColScope::AllSections,
+            };
         }
     }
 
@@ -12502,7 +12570,7 @@ impl App {
     /// The Column Add form: Width and Position have defaults, the head is the
     /// category being added and does not.
     pub fn col_form_default_field(&mut self) -> bool {
-        let ColMode::Form { active_field, width_buf, width_cur, position, .. }
+        let ColMode::Form { active_field, width_buf, width_cur, position, insert_in, .. }
             = &mut self.col_mode else { return false };
         match active_field {
             ColFormField::Head => return false,
@@ -12510,6 +12578,7 @@ impl App {
                 *width_buf = crate::model::DEFAULT_COL_WIDTH.to_string();
                 *width_cur = width_buf.chars().count();
             }
+            ColFormField::InsertIn => *insert_in = ColScope::AllSections,
             ColFormField::Position => *position = ColPos::Right,
         }
         self.dirty = true;

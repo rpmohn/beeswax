@@ -286,8 +286,9 @@ pub fn labels_for(app: &App) -> [&'static str; 10] {
     } else if matches!(app.col_mode, ColMode::Choices { .. }) {
         &COL_CHOICES_FKEYS   // the category kind went to CAT_PICKER_FKEYS above
     } else if matches!(app.col_mode, ColMode::Form {
-        active_field: ColFormField::Head | ColFormField::Position, .. }) {
-        &CHOICES_FKEYS   // F3 is bound on these two; Width takes digits alone
+        active_field: ColFormField::Head | ColFormField::Position
+                      | ColFormField::InsertIn, .. }) {
+        &CHOICES_FKEYS   // F3 is bound on these three; Width takes digits alone
     } else if matches!(app.col_mode, ColMode::Form { .. }) {
         &MENU_FKEYS
     } else if matches!(app.col_mode, ColMode::SubPick { .. }) {

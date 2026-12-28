@@ -977,24 +977,43 @@ unable to join at all. Owning the columns inverts the cost: unlinking is a
 flag, and it is the linked edit that has to be carried out to the group, by
 `propagate_linked`.
 
-**What works today is the storage, not the settings.** Every section holds the
-same fully linked set, so nothing differs between sections and the screen is
-what it always was. A file written before the change keeps its one list in
-`View::columns`; it is moved down into the sections on load, every copy linked,
-and the view's list emptied — which is what that list always meant. What has
-changed is where the question is asked: the renderer and the printer both read
-the section, and each section works out its own band widths, so the main
-column's width, and with it where item text wraps, is a property of the section
-now. An add, a remove, a reposition and a crossing all apply to every section,
-and a new section picks up the view's linked columns, so the sets stay equal
-until something is allowed to unlink. The settings that will let them
-diverge — Agenda's `Insert in` on the Add box and `Link with other sections` on
-Column Properties — are not built.
+A file written before any of this keeps its one list in `View::columns`; it is
+moved down into the sections on load, every copy linked, and the view's list
+emptied — which is what that list always meant.
 
-One consequence to expect when they do arrive: sections stop lining up
-vertically. Once two sections can show different columns, or the same column at
-different widths, their item columns start and end in different places. That is
-Agenda's behaviour, and it is the visible cost of the feature.
+#### Insert in
+
+The Column Add box carries Agenda's `Insert in`, below Width and above
+Position, as the manual orders it:
+
+| Setting | Effect |
+|---|---|
+| `All sections` | In every section of the view. The default. |
+| `Current section` | Only in the highlighted one. |
+
+Space turns it over, F3 opens the same two-entry Choices list that Position
+uses, and F8 restores the default. It follows the cursor, so "current" means
+whichever section the cursor is in when the box is confirmed, head row or item
+row alike.
+
+A column added to one section is still **linked**. The two settings are not
+alternatives, which is easy to miss: `Insert in` says where the column appears
+now, `linked` says whether later edits travel. A lone linked column is a group
+of one, and that is what lets a column added to another section later join it —
+the group being derived from the head rather than stored is the whole reason
+this works without bookkeeping.
+
+**Sections stop lining up.** This is the first setting that lets two sections
+show different columns, so it is also where a view stops being a grid: a
+section with fewer columns gets a wider item column, its text wraps in
+different places, and its column heads start somewhere else across the screen.
+That is Agenda's behaviour and the visible cost of the feature.
+
+What is still missing is `Link with other sections` on Column Properties, which
+is the setting that would let a column's width, format and head go their own
+way in one section. Until it exists nothing can be unlinked, so every group is
+whole, and Remove's Agenda exception — "if the column in a section is unlinked,
+it won't be removed either" — never fires.
 
 ### Category Manager (F9)
 

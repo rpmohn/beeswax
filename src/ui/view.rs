@@ -5,7 +5,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph},
 };
-use crate::app::{App, AskChoice, AssignMode, CatInsert, CatMode, ChoicesKind, ColFormField, ColMode, ColPos,
+use crate::app::{App, AskChoice, AssignMode, CatInsert, CatMode, ChoicesKind, ColFormField, ColMode, ColPos, ColScope,
                  CursorPos, FilePropsField, FilePropsPasswordSub, FilterState, Mode,
                  PropsField, SUB_PICK_ROWS, SaveState, SecPropsField, SectionFormField, SectionInsert,
                  SectionMode, SortField, SortState, TimeField, cat_is_date,
@@ -600,14 +600,16 @@ pub fn render(frame: &mut Frame, app: &App) {
     // ── Column form modal ─────────────────────────────────────────────────
     let show_form = matches!(app.col_mode, ColMode::Form { .. } | ColMode::Choices { .. });
     if show_form {
-        let (head_cat_idx, width_buf, width_cur, position, active_field) = match &app.col_mode {
-            ColMode::Form { head_cat_idx, width_buf, width_cur, position, active_field, .. } |
-            ColMode::Choices { head_cat_idx, width_buf, width_cur, position, active_field, .. } =>
-                (*head_cat_idx, width_buf.as_str(), *width_cur, *position, *active_field),
+        let (head_cat_idx, width_buf, width_cur, position, insert_in, active_field) = match &app.col_mode {
+            ColMode::Form { head_cat_idx, width_buf, width_cur, position, insert_in, active_field, .. } |
+            ColMode::Choices { head_cat_idx, width_buf, width_cur, position, insert_in, active_field, .. } =>
+                (*head_cat_idx, width_buf.as_str(), *width_cur, *position, *insert_in, *active_field),
             _ => unreachable!(),
         };
 
-        let modal_rect = centered_rect(64, 9, area);
+        // One row taller than it was: `Insert in` has come off the fixed line
+        // at the foot and become a setting of its own.
+        let modal_rect = centered_rect(64, 10, area);
         frame.render_widget(Clear, modal_rect);
 
         // One name, and not the one it shared.  This box served the View >
@@ -681,6 +683,18 @@ pub fn render(frame: &mut Frame, app: &App) {
             }
         };
 
+        // Insert in — Agenda puts it above Position, and it is the setting
+        // that decides whether the other sections get this column at all.
+        let insert_line = {
+            let ins_active = active_field == ColFormField::InsertIn;
+            let label = Span::styled(" Insert in:    ", if ins_active { dlabel_sel } else { dlabel });
+            if ins_active {
+                Line::from(vec![label, Span::styled(insert_in.label(), rev)])
+            } else {
+                Line::from(vec![label, Span::raw(insert_in.label())])
+            }
+        };
+
         // Position — only shown (and focusable) when adding
         let pos_label = match position {
             ColPos::Right => "Right of current column",
@@ -700,24 +714,31 @@ pub fn render(frame: &mut Frame, app: &App) {
             Line::from(""),
             head_line,
             width_line,
+            insert_line,
             position_line,
             Line::from(vec![Span::styled(" Format:       ", dlabel), Span::raw("Name only")]),
             Line::from(""),
-            Line::from(" Category type: Standard    Insert in: All sections"),
+            Line::from(" Category type: Standard"),
         ];
 
         frame.render_widget(Paragraph::new(form_lines).style(app.theme.dialog), inner);
     }
 
     // ── Choices picker overlay ────────────────────────────────────────────
-    // Position chooser: a fixed two-line list, so no header, search or create row.
+    // The two-value settings: a fixed short list, so no header, search or
+    // create row.  Position and Insert in share the overlay and differ only in
+    // what they list.
     if let ColMode::Choices { picker_cursor, picker_scroll,
-                              kind: ChoicesKind::Position, .. } = &app.col_mode {
+                              kind: kind @ (ChoicesKind::Position | ChoicesKind::InsertIn), .. }
+        = &app.col_mode {
         let rev = app.theme.item_selected_field;
         let stored_scroll = *picker_scroll;
 
         let lines: Vec<Line> = {
-            let opts = ["Right of current column", "Left of current column"];
+            let opts: Vec<&str> = match kind {
+                ChoicesKind::InsertIn => ColScope::ALL.iter().map(|s| s.label()).collect(),
+                _ => vec!["Right of current column", "Left of current column"],
+            };
             opts.iter().enumerate().map(|(i, &label)| {
                 let text = format!(" {}", label);
                 if i == *picker_cursor {
