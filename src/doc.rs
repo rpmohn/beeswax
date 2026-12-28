@@ -14,6 +14,7 @@
 use crate::app::{
     App, cat_note_indicator, col_display_values, flatten_cats, visible_item_indices,
 };
+use crate::model::Column;
 
 /// One item, as a view shows it.
 pub struct DocItem {
@@ -53,13 +54,15 @@ pub struct DocSection {
     pub name: String,
     /// Note indicator for the backing category: empty, a quaver, or a beamed pair.
     pub note_ind: &'static str,
-    /// The columns this section shows, as indices into `view.columns`, in the
-    /// order it shows them.  Every `DocItem::cells` in this section is in the
-    /// same order, so a consumer walks the two together rather than indexing
-    /// one by the other.
-    pub cols: Vec<usize>,
-    /// How many of `cols` are drawn left of the main item column.  Always
-    /// within `cols.len()`.
+    /// The columns this section shows, in the order it shows them.
+    ///
+    /// Copied rather than borrowed, so the renderer and the printer work from
+    /// the document alone and never reach back into the view for a column.
+    /// Every `DocItem::cells` in this section is in the same order, so a
+    /// consumer walks the two together rather than indexing one by the other.
+    pub columns: Vec<Column>,
+    /// How many of `columns` are drawn left of the main item column.  Always
+    /// within `columns.len()`.
     pub left_count: usize,
     pub items: Vec<DocItem>,
 }
@@ -83,10 +86,10 @@ pub fn view_doc(app: &App) -> ViewDoc {
         if app.view.hide_empty_sections && gis.is_empty() {
             continue;
         }
-        // Resolved once per section rather than once per item: the list is the
-        // same for every row in it, and resolving an id to an index is a scan.
-        let sec_cols   = app.section_col_idxs(idx);
-        let left_count = app.section_left_count(idx);
+        // Cloned once per section rather than once per item: the list is the
+        // same for every row in it.
+        let sec_cols: Vec<Column> = app.sec_cols(idx).to_vec();
+        let left_count = app.sec_left_count(idx);
         let section = &app.view.sections[idx];
         let items = gis
             .iter()
@@ -96,12 +99,9 @@ pub fn view_doc(app: &App) -> ViewDoc {
                     text: item.text.clone(),
                     note: item.note.clone(),
                     done: done_cat_id.map_or(false, |id| item.values.contains_key(&id)),
-                    // Indexing is safe: `section_col_idxs` built these with
-                    // `position`, so each one names a column that is there.
                     cells: sec_cols
                         .iter()
-                        .map(|&ci| {
-                            let c = &app.view.columns[ci];
+                        .map(|c| {
                             if c.date_fmt.is_some() {
                                 vec![item.values.get(&c.cat_id).cloned().unwrap_or_default()]
                             } else {
@@ -116,7 +116,7 @@ pub fn view_doc(app: &App) -> ViewDoc {
             idx,
             name: format!("{}{}", section.name, app.section_filter_notation(idx)),
             note_ind: cat_note_indicator(cats, section.cat_id),
-            cols: sec_cols,
+            columns: sec_cols,
             left_count,
             items,
         });

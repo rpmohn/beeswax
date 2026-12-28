@@ -384,7 +384,7 @@ pub enum ColMode {
     ConfirmRemove { yes: bool },
     /// F3 sub-category picker for standard (non-Date) columns.
     SubPick {
-        col_idx:       usize,   // 0-based into view.columns
+        col_idx:       usize,   // 0-based into the section's column list
         picker_cursor: usize,   // index into col_sub_cat_list()
         picker_scroll: usize,
     },
@@ -1135,18 +1135,48 @@ pub fn section_item_indices(items: &[Item], view: &View, sec_idx: usize, cats: &
     indices
 }
 
-/// Point every section in `view` at every column in it, in the view's order.
+/// Move a legacy view-wide column list down into the sections.
 ///
-/// A free function rather than only a method on `App`, because the inactive
-/// views need it too and they are not reachable through `self.view`.  See
-/// `App::normalize_section_cols` for why this is unconditional and what it
-/// becomes once a section can hold a list of its own.
-pub fn normalize_view_cols(view: &mut View) {
-    let ids: Vec<usize> = view.columns.iter().map(|c| c.id).collect();
-    let lc = view.left_count.min(ids.len());
+/// Columns belong to sections now.  A file written before that holds one list
+/// in `View::columns`, which behaved exactly as a fully linked set of copies --
+/// so every section gets a copy, every copy is linked, and the view's list is
+/// emptied.  Past that the field is dead, and because it is emptied here the
+/// migration cannot run twice over the same view.
+///
+/// A free function rather than only a method, because the inactive views need
+/// it too and they are not reachable through `self.view`.
+pub fn migrate_view_columns(view: &mut View) {
+    if view.columns.is_empty() { return; }
+    let lc = view.left_count.min(view.columns.len());
     for sec in &mut view.sections {
-        sec.cols       = ids.clone();
+        sec.columns    = view.columns.clone();
         sec.left_count = lc;
+    }
+    view.columns.clear();
+    view.left_count = 0;
+}
+
+/// Give any section of `view` that has no columns of its own the view's linked
+/// set, taken from the first section that has one.
+///
+/// A section joining a view shows what the view shows, which under Agenda's
+/// model means its linked columns -- an unlinked column belongs to the single
+/// section it is in and does not spread.  Sections that already have columns
+/// are left alone, so this can never undo an unlink or a per-section list.
+///
+/// A free function rather than only a method, because the inactive views need
+/// it too and they are not reachable through `self.view`.
+pub fn give_view_linked_cols(view: &mut View) {
+    let Some(src) = view.sections.iter().find(|s| !s.columns.is_empty()) else { return };
+    let lc_all     = src.left_count.min(src.columns.len());
+    let columns:   Vec<Column> = src.columns.iter().filter(|c| c.linked).cloned().collect();
+    let left_count = src.columns[..lc_all].iter().filter(|c| c.linked).count();
+    if columns.is_empty() { return; }
+    for sec in &mut view.sections {
+        if sec.columns.is_empty() {
+            sec.columns    = columns.clone();
+            sec.left_count = left_count;
+        }
     }
 }
 
@@ -1416,7 +1446,7 @@ fn date_filter_field_prev(f: DateFilterField, show: DateFilterShow, has_bounds: 
 /// Find the DateFmtCode used by columns in `view` for `cat_id`.
 /// Falls back to MMDDYY if no matching column exists.
 fn find_date_fmt_code(view: &View, cat_id: usize) -> DateFmtCode {
-    view.columns.iter()
+    view.sections.iter().flat_map(|s| s.columns.iter())
         .find(|c| c.cat_id == cat_id)
         .and_then(|c| c.date_fmt.as_ref())
         .map(|f| f.code)
@@ -1850,12 +1880,17 @@ fn cat_shape(cats: &[Category]) -> Vec<(usize, Vec<usize>)> {
     flatten_cats(cats).into_iter().map(|e| (e.id, e.path)).collect()
 }
 
-/// A view's column layout as undo cares about it: the columns in order by id,
-/// and where the main section sits among them.  `left_count` has to be in here
-/// because crossing the main section changes only that -- the vector is left
-/// alone -- so a shape without it would call a crossing no move at all.
-fn col_shape(view: &View) -> (usize, Vec<usize>) {
-    (view.left_count, view.columns.iter().map(|c| c.id).collect())
+/// A view's column layout as undo cares about it: per section, the columns in
+/// order by id and where the main column sits among them.
+///
+/// `left_count` has to be in here because crossing the main column changes
+/// only that -- the vector is left alone -- so a shape without it would call a
+/// crossing no move at all.  Per section because the sections are where the
+/// columns live, and two of them can differ.
+fn col_shape(view: &View) -> Vec<(usize, Vec<usize>)> {
+    view.sections.iter()
+        .map(|s| (s.left_count, s.columns.iter().map(|c| c.id).collect()))
+        .collect()
 }
 
 pub fn flatten_cats(cats: &[Category]) -> Vec<FlatCat> {
@@ -2938,9 +2973,7 @@ impl App {
             secondary_cat_id: None,           secondary_seq:   SortSeq::CategoryHierarchy,
             filter:           vec![],
             date_filter:      None,
-            // Filled in by `normalize_section_cols`, which runs after the view
-            // is built; a new section never lists its own columns.
-            cols:             vec![],
+            columns:          vec![],
             left_count:       0,
         };
         let view = View {
@@ -2995,7 +3028,7 @@ impl App {
             match_short_name: true,
         };
 
-        let mut app = App {
+        let app = App {
             screen:     AppScreen::View,
             items:      vec![],
             view,
@@ -3045,10 +3078,6 @@ impl App {
             customize_state: None,
             kill_buffer:     String::new(),
         };
-        // A fresh view has no columns, so this only has the empty case to do.
-        // It runs anyway, so that all three paths that produce an App agree
-        // about the invariant rather than two of the three.
-        app.normalize_section_cols();
         app
     }
 
@@ -3114,8 +3143,8 @@ impl App {
         };
         // Every view, not just the active one: a section list is per section,
         // and switching views must not be the thing that fills it in.
-        normalize_view_cols(&mut app.view);
-        for v in &mut app.inactive_views { normalize_view_cols(v); }
+        migrate_view_columns(&mut app.view);
+        for v in &mut app.inactive_views { migrate_view_columns(v); }
         app.restore_cursor_from_view();
         app.sync_dynamic_sections();
         app
@@ -3183,7 +3212,7 @@ impl App {
         // undo can renumber the columns.
         let picker = match &self.col_mode {
             ColMode::SubPick { col_idx, picker_cursor, picker_scroll } =>
-                self.view.columns.get(*col_idx)
+                self.col_at(*col_idx)
                     .map(|c| (c.id, *picker_cursor, *picker_scroll)),
             _ => None,
         };
@@ -3236,7 +3265,7 @@ impl App {
         // that column is gone — a picker is one undo away from belonging to a
         // column that no longer exists — or if its head category is.
         if let Some((col_id, cursor, scroll)) = picker {
-            if let Some(col_idx) = self.view.columns.iter().position(|c| c.id == col_id) {
+            if let Some(col_idx) = self.cur_cols().iter().position(|c| c.id == col_id) {
                 let len = self.col_sub_cat_list(col_idx).len();
                 if len > 0 {
                     self.col_cursor = col_idx + 1;
@@ -3381,7 +3410,7 @@ impl App {
         }
 
         let target = if self.col_cursor > 0 {
-            if let Some(col) = self.view.columns.get(self.col_cursor - 1) {
+            if let Some(col) = self.cur_col() {
                 if col.date_fmt.is_some() {
                     // Date column: note belongs to the category itself.
                     Some(NoteTarget::Cat(col.cat_id))
@@ -3471,7 +3500,7 @@ impl App {
         if self.screen == AppScreen::View {
             // Position the CatMgr cursor on the contextually relevant category.
             let cat_id = if self.col_cursor > 0 {
-                self.view.columns.get(self.col_cursor - 1).map(|c| c.cat_id)
+                self.cur_col().map(|c| c.cat_id)
             } else {
                 match self.cursor {
                     CursorPos::SectionHead(s) =>
@@ -3749,7 +3778,7 @@ impl App {
             if self.screen != AppScreen::View { return false; }
             if !matches!(self.cursor, CursorPos::Item { .. }) { return false; }
             if self.col_cursor == 0 { return true; }
-            let Some(col) = self.view.columns.get(self.col_cursor - 1) else {
+            let Some(col) = self.cur_col() else {
                 return false;
             };
             return col.date_fmt.is_some()
@@ -4040,7 +4069,7 @@ impl App {
         if self.col_cursor > 0 {
             if let CursorPos::Item { section: s, item: i } = new_cursor {
                 if let Some(gi) = visible_item_indices(&self.items, &self.view, s, &self.categories).get(i).copied() {
-                    let n = item_n_rows(&self.items[gi], &self.view.columns, &self.categories);
+                    let n = item_n_rows(&self.items[gi], self.sec_cols(s), &self.categories);
                     self.sub_row = n.saturating_sub(1);
                 } else {
                     self.sub_row = 0;
@@ -4050,6 +4079,9 @@ impl App {
             }
         }
         self.cursor = new_cursor;
+        // Sections can show different numbers of columns, so a row move that
+        // lands in another section can leave the column cursor past its end.
+        self.clamp_col_cursor();
     }
 
     pub fn cursor_down(&mut self) {
@@ -4058,7 +4090,7 @@ impl App {
             if let CursorPos::Item { section: s, item: i } = &self.cursor {
                 let (s, i) = (*s, *i);
                 if let Some(gi) = visible_item_indices(&self.items, &self.view, s, &self.categories).get(i).copied() {
-                    let n = item_n_rows(&self.items[gi], &self.view.columns, &self.categories);
+                    let n = item_n_rows(&self.items[gi], self.sec_cols(s), &self.categories);
                     if self.sub_row + 1 < n {
                         self.sub_row += 1;
                         return;
@@ -4111,6 +4143,9 @@ impl App {
             }
         }
         self.cursor = new_cursor;
+        // Sections can show different numbers of columns, so a row move that
+        // lands in another section can leave the column cursor past its end.
+        self.clamp_col_cursor();
     }
 
     /// PgUp/PgDn and Ctrl+B/Ctrl+F on the View screen -- one window, measured in
@@ -4509,16 +4544,19 @@ impl App {
             };
             (orig, true)
         } else {
-            if col - 1 >= self.view.columns.len() {
+            if col - 1 >= self.cur_col_count() {
                 return;
             }
             match &self.cursor {
                 CursorPos::SectionHead(_) => {
                     // Edit the column display name
-                    (self.view.columns[col - 1].name.clone(), true)
+                    match self.col_at(col - 1) {
+                        Some(c) => (c.name.clone(), true),
+                        None    => return,
+                    }
                 }
                 CursorPos::Item { section, item } => {
-                    let cat_id = self.view.columns[col - 1].cat_id;
+                    let Some(cat_id) = self.col_at(col - 1).map(|c| c.cat_id) else { return };
                     let gi  = self.global_item_idx(*section, *item).unwrap_or(usize::MAX);
                     let val = self.items.get(gi)
                         .and_then(|it| it.values.get(&cat_id)).cloned().unwrap_or_default();
@@ -4575,12 +4613,11 @@ impl App {
         if let Mode::Edit { ref buffer, col, .. } = self.mode {
             if col > 0 {
                 let col_idx = col - 1;
-                if col_idx < self.view.columns.len()
-                    && self.view.columns[col_idx].date_fmt.is_some()
+                if self.col_at(col_idx).is_some_and(|c| c.date_fmt.is_some())
                     && matches!(self.cursor, CursorPos::Item { .. })
                 {
                     let trimmed  = buffer.trim();
-                    let fmt_code = self.view.columns[col_idx].date_fmt.as_ref()
+                    let fmt_code = self.col_at(col_idx).and_then(|c| c.date_fmt.as_ref())
                         .map(|f| f.code).unwrap_or(DateFmtCode::MMDDYY);
                     if !trimmed.is_empty() && parse_date_input(trimmed, fmt_code).is_none() {
                         return; // Stay in edit mode — invalid date
@@ -4636,12 +4673,17 @@ impl App {
                             }
                         }
                     }
-                } else if col - 1 < self.view.columns.len() {
+                } else if col - 1 < self.cur_col_count() {
                     match &self.cursor {
                         CursorPos::SectionHead(_) => {
                             if !text.is_empty() {
-                                let cat_id = self.view.columns[col - 1].cat_id;
-                                self.view.columns[col - 1].name = text.clone();
+                                let sec = self.cur_sec();
+                                let pos = col - 1;
+                                let cat_id = self.col_at(pos).map(|c| c.cat_id).unwrap_or(0);
+                                if let Some(c) = self.col_at_mut(pos) { c.name = text.clone(); }
+                                // A head typed in place is a head change like
+                                // any other, so it reaches the linked group.
+                                self.propagate_linked(sec, pos, cat_id);
                                 let flat = flatten_cats(&self.categories);
                                 if let Some(e) = flat.iter().find(|c| c.id == cat_id) {
                                     let path = e.path.clone();
@@ -4651,9 +4693,10 @@ impl App {
                         }
                         CursorPos::Item { section, item } => {
                             let col_idx  = col - 1;
-                            let cat_id   = self.view.columns[col_idx].cat_id;
-                            let is_date  = self.view.columns[col_idx].date_fmt.is_some();
-                            let fmt_code = self.view.columns[col_idx].date_fmt.as_ref()
+                            let Some(cell_col) = self.col_at(col_idx) else { return };
+                            let cat_id   = cell_col.cat_id;
+                            let is_date  = cell_col.date_fmt.is_some();
+                            let fmt_code = cell_col.date_fmt.as_ref()
                                 .map(|f| f.code).unwrap_or(DateFmtCode::MMDDYY);
                             let (s, i)   = (*section, *item);
                             let gi = self.global_item_idx(s, i);
@@ -4707,63 +4750,132 @@ impl App {
         self.mode = Mode::Normal;
     }
 
-    // ── Which columns a section shows ────────────────────────────────────────
+    // ── Columns belong to sections ──────────────────────────────────────────
     //
-    // Agenda gives every section its own columns.  One added "in all sections"
-    // appears in each of them, and the copies are *linked*: a change to one is
-    // a change to all.  One added "in the current section" appears in a single
-    // section.  Column Properties can unlink an existing column, after which
-    // its width, format and head go their own way.
+    // Agenda gives every section its own columns, and two sections showing
+    // "the same" column are really two columns that agree.  What keeps them
+    // agreeing is `Column::linked`, and the help file's wording is the whole
+    // definition: "Link this column to columns in other sections *with same
+    // head*."  So the set an edit travels to is derived, each time, from the
+    // head and the flag -- there is no group object, and no stored relation.
     //
-    // beeswax keeps one `Column` per definition in `view.columns` and lists its
-    // id in `Section::cols` once per section that shows it.  Two sections
-    // naming the same id are looking at one column, so linkage needs no
-    // propagation code at all, and unlinking will be a clone plus a repointed
-    // id rather than a rule about keeping copies in step.
+    // That is why the columns are owned here rather than named by id from a
+    // view-wide list.  Under shared ids "linked" would mean "is the same
+    // column", which makes a linked edit free but makes unlinking a split and
+    // re-linking a merge; and two columns that happen to share a head could
+    // never join, which Agenda says they should.  Owning them inverts the
+    // cost: unlinking is a flag, and it is the linked edit that has to be
+    // carried out to the group, by `propagate_linked`.
     //
-    // Nothing writes a section list that differs from the view's order yet:
-    // `normalize_section_cols` gives every section every column, so the lists
-    // agree and the screen is exactly what it was.  What has moved is where the
-    // renderer and the printer *ask* -- both now go through the per-section
-    // list -- so that `Insert in` and `Link with other sections` have somewhere
-    // to land.
+    // `col_cursor` is 0 on the item column and 1..=n on the columns of the
+    // section the cursor is in -- not of the view, which no longer has any.
 
-    /// The columns a section shows, as indices into `view.columns`.
-    ///
-    /// Indices rather than ids because every caller wants the `Column` next,
-    /// and this is rebuilt whenever it is asked for: the id is the stored
-    /// identity, the index the working one.  An id with no column behind it is
-    /// dropped rather than reported, so a list left stale by a removal cannot
-    /// panic a renderer mid-frame.
-    pub fn section_col_idxs(&self, sec: usize) -> Vec<usize> {
-        let Some(section) = self.view.sections.get(sec) else { return Vec::new() };
-        section.cols.iter()
-            .filter_map(|id| self.view.columns.iter().position(|c| c.id == *id))
-            .collect()
+    /// The section the cursor is in, head row or item row alike.
+    pub fn cur_sec(&self) -> usize {
+        match self.cursor {
+            CursorPos::SectionHead(s)       => s,
+            CursorPos::Item { section, .. } => section,
+        }
     }
 
-    /// How many of a section's columns are drawn left of the main item column.
-    /// Clamped to the list, so a count left behind by a longer one cannot
-    /// slice past the end of it.
-    pub fn section_left_count(&self, sec: usize) -> usize {
-        let n = self.section_col_idxs(sec).len();
-        self.view.sections.get(sec).map_or(0, |s| s.left_count).min(n)
+    /// The columns a section shows, in the order it shows them.
+    pub fn sec_cols(&self, sec: usize) -> &[Column] {
+        self.view.sections.get(sec).map_or(&[][..], |s| s.columns.as_slice())
     }
 
-    /// Give every section in the current view every column in it, in the view's
-    /// own order and with the view's `left_count`.
+    /// How many of a section's columns are drawn left of the main item column,
+    /// clamped to the list so a stale count cannot slice past the end of it.
+    pub fn sec_left_count(&self, sec: usize) -> usize {
+        self.view.sections.get(sec).map_or(0, |s| s.left_count.min(s.columns.len()))
+    }
+
+    /// The columns of the section the cursor is in.
+    pub fn cur_cols(&self) -> &[Column] { self.sec_cols(self.cur_sec()) }
+
+    /// How many columns the cursor's section has.
+    pub fn cur_col_count(&self) -> usize { self.cur_cols().len() }
+
+    /// The column `col_cursor` names, or `None` on the item column.
+    pub fn cur_col(&self) -> Option<&Column> {
+        self.cur_cols().get(self.col_cursor.checked_sub(1)?)
+    }
+
+    /// Carry an edit to `sections[sec].columns[pos]` out to its linked group.
     ///
-    /// Unconditional, not a fill-if-empty: the phase-1 invariant is that a
-    /// section's list always matches the view's, and one assignment is harder
-    /// to get wrong than a condition.  Called after anything that changes the
-    /// shape of `view.columns` -- an add, a remove, a reposition -- and after a
-    /// load, so a file written before sections carried lists opens unchanged.
+    /// `old_head` is the head the column had *before* the edit, which is what
+    /// identifies the group: changing a linked column's head changes the head
+    /// of all of them, so the group has to be found by the head they shared
+    /// rather than by the one the edited column has just taken.  Pass the
+    /// current head when the edit left it alone.
     ///
-    /// When `Insert in` and `Link with other sections` arrive this stops being
-    /// unconditional and becomes a repair pass: drop ids with no column left,
-    /// and give a brand-new section the view's full set.
-    pub fn normalize_section_cols(&mut self) {
-        normalize_view_cols(&mut self.view);
+    /// Does nothing if the edited column is unlinked -- that is what unlinked
+    /// means -- and skips unlinked columns at the far end for the same reason.
+    pub fn propagate_linked(&mut self, sec: usize, pos: usize, old_head: usize) {
+        let Some(src) = self.sec_cols(sec).get(pos) else { return };
+        if !src.linked { return; }
+        let (name, cat_id, width, format, date_fmt) =
+            (src.name.clone(), src.cat_id, src.width, src.format, src.date_fmt.clone());
+        for (si, section) in self.view.sections.iter_mut().enumerate() {
+            for (ci, col) in section.columns.iter_mut().enumerate() {
+                if (si, ci) == (sec, pos) || !col.linked || col.cat_id != old_head { continue; }
+                col.name     = name.clone();
+                col.cat_id   = cat_id;
+                col.width    = width;
+                col.format   = format;
+                col.date_fmt = date_fmt.clone();
+            }
+        }
+    }
+
+    /// How many columns of the cursor's section sit left of the item column.
+    pub fn cur_left_count(&self) -> usize { self.sec_left_count(self.cur_sec()) }
+
+    /// A column of the cursor's section by position, 0-based.
+    pub fn col_at(&self, pos: usize) -> Option<&Column> { self.cur_cols().get(pos) }
+
+    /// The same, to write to.  Follow a write with `propagate_linked` unless
+    /// the edit is deliberately local to this section.
+    pub fn col_at_mut(&mut self, pos: usize) -> Option<&mut Column> {
+        let sec = self.cur_sec();
+        self.view.sections.get_mut(sec)?.columns.get_mut(pos)
+    }
+
+    /// Put `col` in every section of the view.
+    ///
+    /// This is Agenda's `Insert in: All sections`, and it is the only
+    /// behaviour there is until the Add box offers the choice -- the copies
+    /// are linked, so they move and resize as one.  `pos` is clamped per
+    /// section because the lists need not be the same length once they can
+    /// differ.
+    fn insert_col_all_sections(&mut self, pos: usize, new_lc: usize, col: Column) {
+        for section in &mut self.view.sections {
+            let at = pos.min(section.columns.len());
+            section.columns.insert(at, col.clone());
+            section.left_count = new_lc.min(section.columns.len());
+        }
+    }
+
+    /// Give a newly added section the view's linked columns.
+    ///
+    /// Taken from the first section that has any, since the linked set is the
+    /// same wherever it is read from, and filtered to the linked ones: an
+    /// unlinked column belongs to its own section and does not spread.
+    /// Swap two column positions in every section that has both.
+    fn swap_cols_everywhere(&mut self, a: usize, b: usize) {
+        for section in &mut self.view.sections {
+            if a < section.columns.len() && b < section.columns.len() {
+                section.columns.swap(a, b);
+            }
+        }
+    }
+
+    /// Pull `col_cursor` back inside the section it is now in.
+    ///
+    /// Sections can show different numbers of columns, so moving the row
+    /// cursor from one to another can leave the column cursor past the end.
+    pub fn clamp_col_cursor(&mut self) {
+        let n = self.cur_col_count();
+        if self.col_cursor > n { self.col_cursor = n; }
     }
 
     // ── Column management ─────────────────────────────────────────────────────
@@ -4793,17 +4905,32 @@ impl App {
     }
 
     pub fn col_delete(&mut self) {
-        if self.view.columns.is_empty() || self.col_cursor == 0 { return; }
+        let sec = self.cur_sec();
+        let Some(pos) = self.col_cursor.checked_sub(1) else { return };
+        let Some(col) = self.sec_cols(sec).get(pos) else { return };
+        let (head, linked) = (col.cat_id, col.linked);
         self.push_undo();
-        let idx = (self.col_cursor - 1).min(self.view.columns.len() - 1);
-        self.view.columns.remove(idx);
-        if idx < self.view.left_count {
-            self.view.left_count -= 1;
+        // Agenda takes a column out of every section its group reaches, and
+        // leaves the others standing: "if the column in a section is
+        // unlinked, it won't be removed either."  So an unlinked column goes
+        // on its own, and a linked one takes its same-headed linked peers.
+        for (si, section) in self.view.sections.iter_mut().enumerate() {
+            let was_lc = section.left_count.min(section.columns.len());
+            let mut lc = was_lc;
+            let mut kept = Vec::with_capacity(section.columns.len());
+            for (ci, c) in section.columns.iter().enumerate() {
+                let goes = if si == sec { ci == pos }
+                           else { linked && c.linked && c.cat_id == head };
+                if goes {
+                    if ci < was_lc { lc -= 1; }
+                } else {
+                    kept.push(c.clone());
+                }
+            }
+            section.columns    = kept;
+            section.left_count = lc;
         }
-        // After `left_count` is corrected, not before: the sections copy it.
-        self.normalize_section_cols();
-        let new_len = self.view.columns.len();
-        self.col_cursor = if new_len == 0 { 0 } else { self.col_cursor.min(new_len) };
+        self.clamp_col_cursor();
     }
 
     /// The box `x` and Del open from a column head.  The key is only let
@@ -4823,7 +4950,7 @@ impl App {
     /// asked too.  The entry was labelled Delete then, which went some way to
     /// excusing the difference; it says Remove now, which does not.
     pub fn col_ask_remove(&mut self) {
-        if self.col_cursor == 0 || self.view.columns.is_empty() { return; }
+        if self.col_cursor == 0 || self.cur_cols().is_empty() { return; }
         self.col_mode = ColMode::ConfirmRemove { yes: true };
     }
 
@@ -5305,7 +5432,7 @@ impl App {
                 let list = self.item_props_assigned(gi);
                 match list.get(c - ITEM_PROPS_FIXED_FIELDS) {
                     Some((cat_id, _, CategoryKind::Date, _)) =>
-                        self.view.columns.iter().any(|col| col.cat_id == *cat_id),
+                        self.cur_cols().iter().any(|col| col.cat_id == *cat_id),
                     _ => false,
                 }
             }
@@ -5342,7 +5469,7 @@ impl App {
                 let list = self.item_props_assigned(gi);
                 if let Some((cat_id, _, kind, _)) = list.get(c - 4) {
                     if *kind == CategoryKind::Date {
-                        if let Some(col_idx) = self.view.columns.iter().position(|c| c.cat_id == *cat_id) {
+                        if let Some(col_idx) = self.cur_cols().iter().position(|c| c.cat_id == *cat_id) {
                             self.item_props_start = None;   // handed to the calendar
                             self.mode = Mode::Normal;
                             self.col_cursor = col_idx + 1;
@@ -5572,7 +5699,7 @@ impl App {
     /// Column Reposition (View > Column > Reposition): h/l and the arrows walk
     /// the column across the row, bare, until Enter or Esc.
     pub fn col_begin_move(&mut self) {
-        if self.col_cursor == 0 || self.view.columns.is_empty() { return; }
+        if self.col_cursor == 0 || self.cur_cols().is_empty() { return; }
         if !matches!(self.col_mode, ColMode::Normal) { return; }
         // Taken before the first step: what Esc puts back, and what tells a real
         // move from a walk that wandered off and came home again.
@@ -5712,8 +5839,10 @@ impl App {
         let kind   = entry.kind;
         let width  = 12usize;
         let id     = self.alloc_id();
-        let lc     = self.view.left_count;
-        let (pos, new_lc) = if self.view.columns.is_empty() {
+        let sec    = self.cur_sec();
+        let n_cols = self.sec_cols(sec).len();
+        let lc     = self.sec_left_count(sec);
+        let (pos, new_lc) = if n_cols == 0 {
             (0, if position == ColPos::Left { 1 } else { 0 })
         } else if self.col_cursor == 0 {
             match position {
@@ -5721,15 +5850,14 @@ impl App {
                 ColPos::Right => (lc, lc),
             }
         } else {
-            let cur    = (self.col_cursor - 1).min(self.view.columns.len() - 1);
+            let cur    = (self.col_cursor - 1).min(n_cols - 1);
             let in_left = cur < lc;
             let p = match position { ColPos::Right => cur + 1, ColPos::Left => cur };
             (p, if in_left { lc + 1 } else { lc })
         };
-        self.view.left_count = new_lc;
         let date_fmt = if kind == CategoryKind::Date { Some(DateFmt::default()) } else { None };
-        self.view.columns.insert(pos, Column { id, name, cat_id, width, format: ColFormat::NameOnly, date_fmt });
-        self.normalize_section_cols();
+        self.insert_col_all_sections(pos, new_lc,
+            Column { id, name, cat_id, width, format: ColFormat::NameOnly, date_fmt, linked: true });
         self.col_cursor = pos + 1;
     }
 
@@ -5808,8 +5936,10 @@ impl App {
             let kind = flat_e.map(|c| c.kind).unwrap_or(CategoryKind::Standard);
             {
                 let id = self.alloc_id();
-                let lc = self.view.left_count;
-                let (pos, new_lc) = if self.view.columns.is_empty() {
+                let sec    = self.cur_sec();
+                let n_cols = self.sec_cols(sec).len();
+                let lc     = self.sec_left_count(sec);
+                let (pos, new_lc) = if n_cols == 0 {
                     let is_left = self.col_cursor == 0 && position == ColPos::Left;
                     (0, if is_left { 1 } else { 0 })
                 } else if self.col_cursor == 0 {
@@ -5818,15 +5948,14 @@ impl App {
                         ColPos::Right => (lc, lc),
                     }
                 } else {
-                    let cur = (self.col_cursor - 1).min(self.view.columns.len() - 1);
+                    let cur = (self.col_cursor - 1).min(n_cols - 1);
                     let in_left = cur < lc;
                     let p = match position { ColPos::Right => cur + 1, ColPos::Left => cur };
                     (p, if in_left { lc + 1 } else { lc })
                 };
-                self.view.left_count = new_lc;
                 let date_fmt = if kind == CategoryKind::Date { Some(DateFmt::default()) } else { None };
-                self.view.columns.insert(pos, Column { id, name, cat_id, width, format: ColFormat::NameOnly, date_fmt });
-                self.normalize_section_cols();
+                self.insert_col_all_sections(pos, new_lc,
+                    Column { id, name, cat_id, width, format: ColFormat::NameOnly, date_fmt, linked: true });
                 self.col_cursor = pos + 1;  // +1: 0=items column, 1..n=added columns
             }
         }
@@ -6119,53 +6248,54 @@ impl App {
 
     pub fn col_move_left(&mut self) {
         if self.col_cursor == 0 { return; }  // not on a column
-        let lc = self.view.left_count;
+        let lc = self.cur_left_count();
         // Crossing main boundary: first right col → last left col.  Tested
         // before "already leftmost", because with no left columns yet the
         // first right column IS the leftmost one, and crossing the main
         // section is the only move it has.
         if self.col_cursor == lc + 1 {
             self.col_move_undo();
-            self.view.left_count += 1;
-            // Crossing leaves the vector alone and moves only `left_count`, so
-            // it returns before the normalise at the end of the swap path --
-            // which is how the sections were left holding a stale count.
-            self.normalize_section_cols();
+            // Crossing moves no column, only the boundary -- and the boundary
+            // is each section's own, so every one of them moves it.
+            for s in &mut self.view.sections {
+                s.left_count = (s.left_count + 1).min(s.columns.len());
+            }
             return; // col_cursor unchanged; column is now classified as left
         }
         if self.col_cursor <= 1 { return; }  // already leftmost
         self.col_move_undo();
-        self.view.columns.swap(self.col_cursor - 1, self.col_cursor - 2);
-        self.normalize_section_cols();
+        let (a, b) = (self.col_cursor - 1, self.col_cursor - 2);
+        self.swap_cols_everywhere(a, b);
         self.col_cursor -= 1;
     }
 
     pub fn col_move_right(&mut self) {
         if self.col_cursor == 0 { return; }  // not on a column
-        let lc = self.view.left_count;
+        let lc = self.cur_left_count();
         // Crossing main boundary: last left col → first right col.  Tested
         // before "already rightmost" for the mirror reason: with every column
         // on the left, the last one is last in the vector and still has the
         // main section to cross.
         if self.col_cursor == lc && lc > 0 {
             self.col_move_undo();
-            self.view.left_count -= 1;
-            self.normalize_section_cols();     // as above: no swap to catch it
+            for s in &mut self.view.sections {
+                s.left_count = s.left_count.saturating_sub(1);
+            }
             return; // col_cursor unchanged; column is now classified as right
         }
-        if self.col_cursor >= self.view.columns.len() { return; }  // already rightmost
+        if self.col_cursor >= self.cur_col_count() { return; }  // already rightmost
         self.col_move_undo();
-        self.view.columns.swap(self.col_cursor - 1, self.col_cursor);
-        self.normalize_section_cols();
+        let (a, b) = (self.col_cursor - 1, self.col_cursor);
+        self.swap_cols_everywhere(a, b);
         self.col_cursor += 1;
     }
 
     // ── Column Properties modal ───────────────────────────────────────────────
 
     pub fn col_open_props(&mut self) {
-        if self.col_cursor == 0 || self.view.columns.is_empty() { return; }
-        let idx = (self.col_cursor - 1).min(self.view.columns.len() - 1);
-        let col = &self.view.columns[idx];
+        if self.col_cursor == 0 { return; }
+        let idx = (self.col_cursor - 1).min(self.cur_col_count().saturating_sub(1));
+        let Some(col) = self.col_at(idx) else { return };
         let head_buf  = col.name.clone();
         let head_cur  = head_buf.chars().count();
         let width_buf = col.width.to_string();
@@ -6188,8 +6318,11 @@ impl App {
         self.push_undo();
         let old = std::mem::replace(&mut self.col_mode, ColMode::Normal);
         if let ColMode::Props { head_buf, head_picked, width_buf, format, date_fmt, .. } = old {
-            if self.view.columns.is_empty() || self.col_cursor == 0 { return; }
-            let idx  = (self.col_cursor - 1).min(self.view.columns.len() - 1);
+            let sec = self.cur_sec();
+            let Some(idx) = self.col_cursor.checked_sub(1) else { return };
+            // The head the column had on the way in: a linked edit travels to
+            // the group it was already in, not the one it is about to join.
+            let Some(old_head) = self.sec_cols(sec).get(idx).map(|c| c.cat_id) else { return };
             let name = head_buf.trim().to_string();
             // The box's two verbs, told apart by whether F3 chose anything.
             // A pick re-points the column at another category; a typed head
@@ -6197,39 +6330,42 @@ impl App {
             // separate is what makes either one predictable: a pick that also
             // renamed would quietly rename a category the user only meant to
             // point at.
-            let repoint = head_picked.filter(|id| *id != self.view.columns[idx].cat_id);
+            let repoint = head_picked.filter(|id| *id != old_head);
+            let width = width_buf.trim().parse::<usize>().unwrap_or(12).max(1);
             if let Some(cat_id) = repoint {
                 let flat = flatten_cats(&self.categories);
                 let kind = flat.iter().find(|c| c.id == cat_id)
                                .map(|c| c.kind).unwrap_or(CategoryKind::Standard);
-                self.view.columns[idx].cat_id = cat_id;
-                if !name.is_empty() { self.view.columns[idx].name = name; }
-                // The box was showing the old category's date settings, so the
-                // format follows the new category's kind, as it does on Add.
-                if kind == CategoryKind::Date {
-                    if self.view.columns[idx].date_fmt.is_none() {
-                        self.view.columns[idx].date_fmt = Some(DateFmt::default());
+                if let Some(c) = self.col_at_mut(idx) {
+                    c.cat_id = cat_id;
+                    if !name.is_empty() { c.name = name; }
+                    // The box was showing the old category's date settings, so
+                    // the format follows the new category's kind, as on Add.
+                    if kind == CategoryKind::Date {
+                        if c.date_fmt.is_none() { c.date_fmt = Some(DateFmt::default()); }
+                    } else {
+                        c.date_fmt = None;
                     }
-                } else {
-                    self.view.columns[idx].date_fmt = None;
+                    c.width  = width;
+                    c.format = format;
                 }
-                self.view.columns[idx].width  = width_buf.trim().parse::<usize>().unwrap_or(12).max(1);
-                self.view.columns[idx].format = format;
+                self.propagate_linked(sec, idx, old_head);
                 return;
             }
             if !name.is_empty() {
-                let cat_id = self.view.columns[idx].cat_id;
-                self.view.columns[idx].name = name.clone();
+                if let Some(c) = self.col_at_mut(idx) { c.name = name.clone(); }
                 let flat = flatten_cats(&self.categories);
-                if let Some(e) = flat.iter().find(|c| c.id == cat_id) {
+                if let Some(e) = flat.iter().find(|c| c.id == old_head) {
                     let path = e.path.clone();
                     rename_cat(&mut self.categories, &path, name);
                 }
             }
-            let width = width_buf.trim().parse::<usize>().unwrap_or(12).max(1);
-            self.view.columns[idx].width    = width;
-            self.view.columns[idx].format   = format;
-            self.view.columns[idx].date_fmt = date_fmt;
+            if let Some(c) = self.col_at_mut(idx) {
+                c.width    = width;
+                c.format   = format;
+                c.date_fmt = date_fmt;
+            }
+            self.propagate_linked(sec, idx, old_head);
         }
     }
 
@@ -6350,9 +6486,9 @@ impl App {
                      ColMode::Props { active_field: PropsField::Head, head_pick: None, .. }) {
             return;
         }
-        if self.col_cursor == 0 || self.view.columns.is_empty() { return; }
-        let idx    = (self.col_cursor - 1).min(self.view.columns.len() - 1);
-        let cat_id = self.view.columns[idx].cat_id;
+        if self.col_cursor == 0 { return; }
+        let idx    = (self.col_cursor - 1).min(self.cur_col_count().saturating_sub(1));
+        let Some(cat_id) = self.col_at(idx).map(|c| c.cat_id) else { return };
         let flat   = flatten_cats(&self.categories);
         if flat.is_empty() { return; }
         // Open on the category the column already points at, not on the top of
@@ -6571,7 +6707,7 @@ impl App {
     pub fn cursor_col_left(&mut self) {
         if !matches!(self.mode, Mode::Normal) { return; }
         self.sub_row = 0;
-        let lc = self.view.left_count;
+        let lc = self.cur_left_count();
         self.col_cursor = match self.col_cursor {
             0 if lc > 0 => lc,      // main → last left col
             0           => 0,       // no left cols, stay
@@ -6585,8 +6721,8 @@ impl App {
     pub fn cursor_col_right(&mut self) {
         if !matches!(self.mode, Mode::Normal) { return; }
         self.sub_row = 0;
-        let n  = self.view.columns.len();
-        let lc = self.view.left_count;
+        let n  = self.cur_col_count();
+        let lc = self.cur_left_count();
         self.col_cursor = match self.col_cursor {
             0           => if lc + 1 <= n { lc + 1 } else { 0 },  // main → first right
             c if c == lc && lc > 0 => 0,  // last left col → main
@@ -6628,7 +6764,7 @@ impl App {
             self.assign_open();
             return;
         }
-        let is_date = self.view.columns.get(self.col_cursor - 1)
+        let is_date = self.cur_col()
             .map(|c| c.date_fmt.is_some())
             .unwrap_or(false);
         if is_date { self.col_open_calendar(); } else { self.col_open_sub_pick(); }
@@ -7135,11 +7271,13 @@ impl App {
             secondary_on:     SortOn::None,   secondary_order: SortOrder::Ascending,  secondary_na: SortNa::Bottom,
             secondary_cat_id: None,           secondary_seq:   SortSeq::CategoryHierarchy,
             filter:           vec![], date_filter: None,
-            cols:             vec![], left_count: 0,
+            columns:          vec![], left_count: 0,
         });
-        // A new section lists no columns of its own, so it would draw none
-        // until this gives it the view's.
-        self.normalize_section_cols();
+        // A new section shows what the view's linked columns show: they are a
+        // view-wide set, so a section joining the view picks them up.  An
+        // unlinked column is not part of that set -- it belongs to the one
+        // section it is in -- so it is left behind.
+        give_view_linked_cols(&mut self.view);
         self.cursor = CursorPos::SectionHead(insert_idx);
         // With a sort method set, the sort decides where it goes, not insert_idx.
         self.resort_sections();
@@ -9797,7 +9935,7 @@ impl App {
     /// only the one under `sub_row` goes.
     pub fn col_clear_item_value(&mut self) {
         if self.col_cursor == 0 { return; }
-        let Some(col) = self.view.columns.get(self.col_cursor - 1) else { return };
+        let Some(col) = self.cur_col() else { return };
         let (col_cat_id, is_date) = (col.cat_id, col.date_fmt.is_some());
         let CursorPos::Item { section, item } = self.cursor else { return };
         let Some(gi) = self.global_item_idx(section, item) else { return };
@@ -9824,10 +9962,10 @@ impl App {
         if !matches!(self.mode, Mode::Normal) { return; }
         if self.col_cursor == 0 { return; }
         let col_idx = self.col_cursor - 1;
-        if col_idx >= self.view.columns.len() { return; }
-        if self.view.columns[col_idx].date_fmt.is_none() { return; }
+        let Some(col) = self.col_at(col_idx) else { return };
+        if col.date_fmt.is_none() { return; }
+        let cat_id = col.cat_id;
         if !matches!(self.cursor, CursorPos::Item { .. }) { return; }
-        let cat_id = self.view.columns[col_idx].cat_id;
         let val = match &self.cursor {
             CursorPos::Item { section, item } => {
                 let gi = self.global_item_idx(*section, *item).unwrap_or(usize::MAX);
@@ -9850,7 +9988,7 @@ impl App {
     /// descendants, in depth-first tree order.
     /// relative_depth 0 = the column head itself; 1 = direct children; etc.
     pub fn col_sub_cat_list(&self, col_idx: usize) -> Vec<(usize, String, usize)> {
-        let Some(col) = self.view.columns.get(col_idx) else { return vec![] };
+        let Some(col) = self.col_at(col_idx) else { return vec![] };
         let head_id = col.cat_id;
         let flat = flatten_cats(&self.categories);
         let head = flat.iter().find(|e| e.id == head_id);
@@ -9869,7 +10007,7 @@ impl App {
         if !matches!(self.mode, Mode::Normal) { return; }
         if self.col_cursor == 0 { return; }
         let col_idx = self.col_cursor - 1;
-        let is_date = self.view.columns.get(col_idx)
+        let is_date = self.col_at(col_idx)
             .map(|c| c.date_fmt.is_some())
             .unwrap_or(true);
         if is_date { return; }
@@ -10038,7 +10176,7 @@ impl App {
         };
         let subs = self.col_sub_cat_list(col_idx);
         let Some(&(cat_id, _, _)) = subs.get(picker_cursor) else { return };
-        let head_id = self.view.columns.get(col_idx).map(|c| c.cat_id).unwrap_or(0);
+        let head_id = self.col_at(col_idx).map(|c| c.cat_id).unwrap_or(0);
 
         let gi = match self.cursor {
             CursorPos::Item { section, item } => self.global_item_idx(section, item),
@@ -10094,8 +10232,7 @@ impl App {
         self.col_mode = ColMode::Normal;
         if self.col_cursor == 0 { return; }
         let col_idx = self.col_cursor - 1;
-        if col_idx >= self.view.columns.len() { return; }
-        let cat_id = self.view.columns[col_idx].cat_id;
+        let Some(cat_id) = self.col_at(col_idx).map(|c| c.cat_id) else { return };
         let val = format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", year, month, day, hour, min, sec);
         if let CursorPos::Item { section, item } = &self.cursor {
             if let Some(gi) = self.global_item_idx(*section, *item) {
@@ -10143,8 +10280,7 @@ impl App {
         self.col_mode = ColMode::Normal;
         if self.col_cursor == 0 { return; }
         let col_idx = self.col_cursor - 1;
-        if col_idx >= self.view.columns.len() { return; }
-        let cat_id = self.view.columns[col_idx].cat_id;
+        let Some(cat_id) = self.col_at(col_idx).map(|c| c.cat_id) else { return };
         let val = format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", year, month, day, h, m, s);
         if let CursorPos::Item { section, item } = &self.cursor {
             if let Some(gi) = self.global_item_idx(*section, *item) {
@@ -10373,15 +10509,17 @@ impl App {
                     secondary_on:     SortOn::None,   secondary_order: SortOrder::Ascending,  secondary_na: SortNa::Bottom,
                     secondary_cat_id: None,           secondary_seq:   SortSeq::CategoryHierarchy,
                     filter:           vec![], date_filter: None,
-                    cols:             vec![], left_count: 0,
+                    columns:          vec![], left_count: 0,
                 });
             }
         }
         // Covers the sections pushed just above, and -- because every toggle of
         // the View Properties Sections picker ends by calling
-        // `sync_dynamic_sections`, which runs this over every view -- the manual
-        // sections that picker adds as well.
-        normalize_view_cols(view);
+        // `sync_dynamic_sections`, which runs this over every view -- the
+        // manual sections that picker adds as well.  A section that joins a
+        // view shows the view's linked columns; one that already has its own
+        // is left alone, so this cannot undo an unlink.
+        give_view_linked_cols(view);
     }
 
     /// Called when the user presses Ctrl+Q.
@@ -11574,7 +11712,7 @@ impl App {
                             secondary_on:     SortOn::None,   secondary_order: SortOrder::Ascending,  secondary_na: SortNa::Bottom,
                             secondary_cat_id: None,           secondary_seq:   SortSeq::CategoryHierarchy,
                             filter:           vec![], date_filter: None,
-                            cols:             vec![], left_count: 0,
+                            columns:          vec![], left_count: 0,
                         });
                     }
                 }
@@ -12730,6 +12868,12 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
+    /// A column with a head id of its own, for the linkage tests.
+    fn col_named(id: usize, name: &str, cat_id: usize) -> Column {
+        Column { id, name: name.to_string(), cat_id, width: 12,
+                 format: ColFormat::NameOnly, date_fmt: None, linked: true }
+    }
+
     /// `parse_date_token` reads today from the clock, so these check the shape
     /// of the answer against today rather than against a date written down:
     /// a fixture date would have to be injected through `today()`, which every
@@ -12847,45 +12991,91 @@ mod tests {
         }
     }
 
-    /// Phase 1's invariant and the two guards around it.
+    /// A column list belonging to the view is moved down into the sections.
     ///
-    /// Every section lists every column of the view, so nothing on screen has
-    /// moved -- but an id with no column behind it must not be reported, and a
-    /// `left_count` left over from a longer list must not slice past the end
-    /// of a shorter one.  Both of those are what a renderer would hit first if
-    /// a later phase let the lists drift.
+    /// The one view-wide list behaved exactly as a fully linked set of
+    /// copies, so that is what it has to become: every section gets the lot,
+    /// every copy linked, and the view's own list emptied so the migration
+    /// cannot run a second time over the same view.
     #[test]
-    fn every_section_lists_every_column() {
+    fn a_legacy_column_list_moves_down_into_the_sections() {
         let mut app = App::new();
-        let col = |id: usize, name: &str| Column {
-            id, name: name.to_string(), cat_id: id, width: 12,
-            format: ColFormat::NameOnly, date_fmt: None,
-        };
-        app.view.columns    = vec![col(7, "A"), col(8, "B"), col(9, "C")];
-        app.view.left_count = 2;
-        app.normalize_section_cols();
-        assert_eq!(app.view.sections[0].cols, vec![7, 8, 9]);
-        assert_eq!(app.section_col_idxs(0),   vec![0, 1, 2]);
-        assert_eq!(app.section_left_count(0), 2);
+        app.view.sections.push(app.view.sections[0].clone());
+        app.view.columns    = vec![col_named(7, "A", 1), col_named(8, "B", 2)];
+        app.view.left_count = 1;
+        migrate_view_columns(&mut app.view);
 
-        // An id with nothing behind it is dropped rather than reported.
-        app.view.sections[0].cols = vec![7, 99, 9];
-        assert_eq!(app.section_col_idxs(0), vec![0, 2]);
+        assert!(app.view.columns.is_empty(), "the legacy list is emptied");
+        assert_eq!(app.view.left_count, 0);
+        for sec in &app.view.sections {
+            assert_eq!(sec.columns.iter().map(|c| c.id).collect::<Vec<_>>(), vec![7, 8]);
+            assert_eq!(sec.left_count, 1);
+            assert!(sec.columns.iter().all(|c| c.linked), "migrated columns are linked");
+        }
 
-        // And a count from a longer list is clamped to what is left.
-        app.view.sections[0].left_count = 7;
-        assert_eq!(app.section_left_count(0), 2);
+        // Emptied means idempotent: a second pass finds nothing to move and
+        // cannot overwrite a section that has since diverged.
+        app.view.sections[1].columns[0].width = 40;
+        migrate_view_columns(&mut app.view);
+        assert_eq!(app.view.sections[1].columns[0].width, 40);
+    }
 
-        // A section that is not there answers empty rather than panicking:
-        // `view_doc` asks per index while the view is being rebuilt.
-        assert!(app.section_col_idxs(99).is_empty());
-        assert_eq!(app.section_left_count(99), 0);
+    /// An edit travels to the columns that share the head *and* say yes.
+    ///
+    /// Agenda's rule is "columns in other sections with same head", so the
+    /// group is derived each time from the head and the flag rather than
+    /// stored: an unlinked column is not in it at either end, and a column
+    /// under a different head is not in it however linked it says it is.
+    #[test]
+    fn a_linked_edit_reaches_the_same_head_and_stops_at_an_unlinked_one() {
+        let mut app = App::new();
+        for _ in 0..3 { app.view.sections.push(app.view.sections[0].clone()); }
+        for sec in &mut app.view.sections {
+            sec.columns = vec![col_named(1, "Status", 50), col_named(2, "Owner", 60)];
+        }
+        // Section 1 unlinks its Status; section 3's Status stays linked.
+        app.view.sections[1].columns[0].linked = false;
 
-        // A view-wide `left_count` longer than the list is clamped on the way
-        // down, so the sections never inherit an impossible one.
-        app.view.left_count = 9;
-        app.normalize_section_cols();
-        assert_eq!(app.view.sections[0].left_count, 3);
+        app.cursor = CursorPos::SectionHead(0);
+        app.col_cursor = 1;                       // Status, in section 0
+        if let Some(c) = app.col_at_mut(0) { c.width = 40; }
+        app.propagate_linked(0, 0, 50);
+
+        assert_eq!(app.view.sections[0].columns[0].width, 40, "the edited one");
+        assert_eq!(app.view.sections[1].columns[0].width, 12, "unlinked, left alone");
+        assert_eq!(app.view.sections[2].columns[0].width, 40, "linked, same head");
+        assert_eq!(app.view.sections[3].columns[0].width, 40, "linked, same head");
+        assert!(app.view.sections.iter().all(|s| s.columns[1].width == 12),
+                "a different head is a different group");
+
+        // And an edit made *from* an unlinked column goes nowhere.
+        app.cursor = CursorPos::SectionHead(1);
+        if let Some(c) = app.col_at_mut(0) { c.width = 7; }
+        app.propagate_linked(1, 0, 50);
+        assert_eq!(app.view.sections[1].columns[0].width, 7);
+        assert_eq!(app.view.sections[0].columns[0].width, 40, "unchanged by an unlinked edit");
+    }
+
+    /// Changing a linked column's head takes the whole group with it.
+    ///
+    /// Which is why `propagate_linked` is told the head the column had rather
+    /// than reading the one it now has: the group is the one it was in.
+    #[test]
+    fn changing_a_linked_head_moves_the_group_to_the_new_head() {
+        let mut app = App::new();
+        app.view.sections.push(app.view.sections[0].clone());
+        for sec in &mut app.view.sections {
+            sec.columns = vec![col_named(1, "Status", 50)];
+        }
+        app.cursor = CursorPos::SectionHead(0);
+        app.col_cursor = 1;
+        if let Some(c) = app.col_at_mut(0) { c.cat_id = 99; c.name = "Phase".into(); }
+        app.propagate_linked(0, 0, 50);           // the head it *had*
+
+        for sec in &app.view.sections {
+            assert_eq!(sec.columns[0].cat_id, 99);
+            assert_eq!(sec.columns[0].name, "Phase");
+        }
     }
 
     /// Why the token block sits below the keyword and weekday tables rather

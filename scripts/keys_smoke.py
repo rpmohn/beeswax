@@ -485,10 +485,15 @@ class Fixtures:
             subs[0]["children"] = [clone("G0", [])]
         head = clone("Topic", subs)
         kids.append(head)
-        data["views"][0]["columns"] = [{
-            "id": next_id, "name": "Topic", "cat_id": head["id"],
-            "width": 14, "format": "NameOnly", "date_fmt": None,
-        }]
+        # Columns live in the sections, one `Column` each, linked so that the
+        # set behaves as the single view-wide list it replaced.
+        for sec in data["views"][0]["sections"]:
+            sec["columns"] = [{
+                "id": next_id, "name": "Topic", "cat_id": head["id"],
+                "width": 14, "format": "NameOnly", "date_fmt": None,
+                "linked": True,
+            }]
+            sec["left_count"] = 0
         next_id += 1
         # The id the app will hand the next category it creates, which is how a
         # check names a category it has not seen yet.
@@ -673,7 +678,7 @@ def main():
         # Quick add inserts on Enter, with no form to confirm afterwards.
         add = [alt("l"), "j", ENTER] + [alt("l"), "j", "j", ENTER]
         app.run(target, add + keys)
-        return [col["name"] for col in read_save(target)["views"][0]["columns"]]
+        return [col["name"] for col in read_save(target)["views"][0]["sections"][0]["columns"]]
 
     checks.check("Alt+l adds columns", columns([]), ["Entry", "When"])
     # Moving is Ctrl+direction. Ctrl+H arrives as 0x08 in a plain terminal,
@@ -697,7 +702,8 @@ def main():
         add = [alt("l"), "j", ENTER] + [alt("l"), "j", "j", ENTER]
         app.run(target, add + keys)
         v = read_save(target)["views"][0]
-        return (v["left_count"], [col["name"] for col in v["columns"]])
+        sec0 = v["sections"][0]
+        return (sec0["left_count"], [col["name"] for col in sec0["columns"]])
 
     checks.check("both columns start right of the main section",
                  layout([]), (0, ["Entry", "When"]))
@@ -1109,7 +1115,7 @@ def main():
     def hp_cols(keys):
         target = hp_setup("hpcol.bwx")
         app.run(target, keys, keep=True)
-        return [(c["name"], c["cat_id"]) for c in read_save(target)["views"][0]["columns"]]
+        return [(c["name"], c["cat_id"]) for c in read_save(target)["views"][0]["sections"][0]["columns"]]
 
     def hp_secs(keys):
         target = hp_setup("hpsec.bwx")
@@ -1657,7 +1663,7 @@ def main():
         target = path("cal.bwx")
         app.run(target, CAL_OPEN + keys + [ENTER])
         data = read_save(target)
-        cat = str(data["views"][0]["columns"][1]["cat_id"])
+        cat = str(data["views"][0]["sections"][0]["columns"][1]["cat_id"])
         return data["items"][0]["values"].get(cat, "(unset)")[:10]
 
     today = datetime.date.today()
@@ -1901,7 +1907,7 @@ def main():
         target = path("tz_col.bwx")
         app.run(target, keys, tz=tz)
         data = read_save(target)
-        cat  = str(data["views"][0]["columns"][1]["cat_id"])
+        cat  = str(data["views"][0]["sections"][0]["columns"][1]["cat_id"])
         return data["items"][0]["values"].get(cat, "(unset)")[:10]
 
     for tz in ZONES:
@@ -1940,7 +1946,7 @@ def main():
         app.run(target, [alt("l"), "j", "j", ENTER, "l", F2, C_K]
                         + list(text) + [ENTER], keep=True, save=True)
         data = read_save(target)
-        col = data["views"][0]["columns"][-1]
+        col = data["views"][0]["sections"][0]["columns"][-1]
         got = data["items"][0]["values"].get(str(col["cat_id"]), "(unset)")
         return got if whole or got == "(unset)" else got[:10]
 
@@ -2064,35 +2070,38 @@ def main():
                   "pick this date from a calendar" in df_tok),
                  (True, True, True))
 
-    checks.section("Every section lists the view's columns")
+    checks.section("Sections own their columns")
 
-    # Phase 1 of per-section columns.  `Section::cols` names the columns a
-    # section shows, by `Column::id`, and `Section::left_count` how many of them
-    # sit left of the item column.  Nothing writes a list that differs from the
-    # view's yet -- `Insert in` and `Link with other sections` are what will --
-    # so the screen is exactly what it was, and what these watch is the
-    # invariant: a section list that drifts from the view's columns is what the
-    # renderer and the printer would fall off first, both of them now asking the
-    # section rather than the view.
+    # Columns belong to sections, as they do in Agenda: each section holds its
+    # own `Column` objects, and `Column::linked` is what keeps the same-headed
+    # ones in other sections moving with them.  Nothing unlinks anything yet --
+    # `Insert in` and `Link with other sections` are what will -- so every
+    # section still holds the same linked set and the screen is what it was.
+    # What these watch is that the sets stay equal through the operations that
+    # change them, because a section whose list drifts is what the renderer and
+    # the printer, both of which now read the section, would fall off first.
     def sec_lists(keys, name, nsec=3):
-        """(column names, view left_count, every section agrees, section count).
+        """(column names, left_count, every section agrees, section count).
 
-        The ids themselves are not asserted -- they come from the id counter and
-        would pin this to a fixture -- only that each section lists exactly the
-        view's, in the view's order, with the view's count.
+        Read from the first section, since the point of the third element is
+        that there is nothing to choose between them.  Ids are not asserted:
+        they come from the id counter and would pin this to a fixture.
         """
         target = path(name)
         fixtures.sections(target, nsec, 1)
         add = [alt("l"), "j", ENTER] + [alt("l"), "j", "j", ENTER]
         # keep=True, or `run` deletes the fixture before the app sees it.
         app.run(target, add + keys, keep=True)
-        v   = read_save(target)["views"][0]
-        ids = [c["id"] for c in v["columns"]]
-        lc  = v["left_count"]
-        return ([c["name"] for c in v["columns"]], lc,
-                all(s["cols"] == ids and s["left_count"] == lc
-                    for s in v["sections"]),
-                len(v["sections"]))
+        v     = read_save(target)["views"][0]
+        secs  = v["sections"]
+        first = secs[0]
+        def shape(sec):
+            return ([(c["name"], c["cat_id"], c["width"], c["linked"])
+                     for c in sec["columns"]], sec["left_count"])
+        return ([c["name"] for c in first["columns"]],
+                first["left_count"],
+                all(shape(sec) == shape(first) for sec in secs),
+                len(secs))
 
     checks.check("every section lists both added columns",
                  sec_lists([], "psc1.bwx"), (["Entry", "When"], 0, True, 3))
@@ -2116,6 +2125,19 @@ def main():
     checks.check("and a reposition reorders every list the same way",
                  sec_lists([alt("v"), "c", "p", "h", ENTER], "psc6.bwx"),
                  (["When", "Entry"], 0, True, 3))
+
+    # The view's own list is where columns used to live.  A file the app has
+    # written carries it empty, so nothing is reading it by accident and an
+    # older build opening the file still finds the field it expects.
+    def legacy(name):
+        target = path(name)
+        fixtures.sections(target, 2, 1)
+        app.run(target, [alt("l"), "j", ENTER], keep=True)
+        v = read_save(target)["views"][0]
+        return (v["columns"], v["left_count"])
+
+    checks.check("and the view's own column list is left empty",
+                 legacy("psc7.bwx"), ([], 0))
 
     checks.section("Quit")
 
@@ -2424,7 +2446,7 @@ def main():
     def col_form_save(keys):
         target = path("f9c.bwx")
         out = screen(app.run(target, MENU_COL_ADD + keys))
-        return (out, [c["name"] for c in read_save(target)["views"][0]["columns"]])
+        return (out, [c["name"] for c in read_save(target)["views"][0]["sections"][0]["columns"]])
 
     form_out, form_cols = col_form_save([C_S, C_Q])
     checks.check("Ctrl+S does not confirm a half-filled Column Add", form_cols, [])
@@ -2475,7 +2497,7 @@ def main():
         target = path("bare.bwx")
         add = [alt("l"), "j", ENTER] + [alt("l"), "j", "j", ENTER] + ["l"]
         app.run(target, add + MENU_COL_MOVE + keys)
-        return [c["name"] for c in read_save(target)["views"][0]["columns"]]
+        return [c["name"] for c in read_save(target)["views"][0]["sections"][0]["columns"]]
 
     checks.check("h moves the column left in Move mode",
                  col_move(["h"]), ["When", "Entry"])
@@ -3100,7 +3122,7 @@ def main():
     def ts_cols(keys):
         target = ts_seed("tscol.bwx")
         app.run(target, keys, keep=True)
-        c = read_save(target)["views"][0]["columns"][0]
+        c = read_save(target)["views"][0]["sections"][0]["columns"][0]
         return (c["name"], c["width"])
 
     def ts_cats(keys):

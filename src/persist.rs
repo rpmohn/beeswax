@@ -146,17 +146,13 @@ fn clone_view(view: &View) -> View {
             secondary_cat_id: s.secondary_cat_id, secondary_seq: s.secondary_seq,
             filter:           s.filter.clone(),
             date_filter:      s.date_filter.clone(),
-            cols:             s.cols.clone(),
+            columns:          s.columns.clone(),
             left_count:       s.left_count,
         }).collect(),
-        columns:    view.columns.iter().map(|c| crate::model::Column {
-            id:       c.id,
-            name:     c.name.clone(),
-            cat_id:   c.cat_id,
-            width:    c.width,
-            format:   c.format,
-            date_fmt: c.date_fmt.clone(),
-        }).collect(),
+        // Legacy, and empty past a load: `migrate_view_columns` moves the one
+        // view-wide list down into the sections and clears it.  Carried
+        // through rather than hardcoded empty so a clone is a clone.
+        columns:    view.columns.clone(),
         left_count:            view.left_count,
         hide_empty_sections:   view.hide_empty_sections,
         hide_done_items:       view.hide_done_items,

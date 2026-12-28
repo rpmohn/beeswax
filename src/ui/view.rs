@@ -127,10 +127,11 @@ pub fn render(frame: &mut Frame, app: &App) {
     // columns and so has its own main-column width.
     let total_body_w = body_inner.width as usize;
 
-    // Determine which column index (0-based into view.columns) is active.
-    // active_col is Some(i) when col_cursor > 0 and col_cursor-1 == i.  It is a
-    // column of the *view*; `col_pos_in` turns it into a position in whichever
-    // section is being drawn, or None where that section does not show it.
+    // Which column position is active: `col_cursor` is 0 on the item column
+    // and 1..=n on the columns of the section the cursor is in, so this is
+    // already a position within a section's own list and needs no resolving.
+    // It is applied in every section, which is what keeps a column head's
+    // move-mark and highlight lined up down the screen while the lists agree.
     let active_col: Option<usize> = if app.col_cursor > 0 {
         Some(app.col_cursor - 1)
     } else {
@@ -161,7 +162,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         // the same for all of them and the screen is what it was -- but the
         // main column's width, and so where item text wraps, is now a property
         // of the section rather than of the view.
-        let cols: Vec<&Column> = sec.cols.iter().map(|&ci| &app.view.columns[ci]).collect();
+        let cols: Vec<&Column> = sec.columns.iter().collect();
         let lc = sec.left_count.min(cols.len());
         let (left_cols, right_cols) = cols.split_at(lc);
         // Each added column occupies col.width + 1 chars (the +1 is the '·' prefix).
@@ -170,7 +171,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         let right_gap  = if right_cols.is_empty() { 0 } else { 1 };
         let main_col_w = total_body_w.saturating_sub(added_w + right_gap);
         // The active column as a position in *this* section's list.
-        let sec_active = col_pos_in(&sec.cols, active_col);
+        let sec_active = active_col;
 
         // ── Section head row ─────────────────────────────────────────────
         // Note indicator: leading space replaced with ♪/♬ when backing category has a note/file.
@@ -184,7 +185,7 @@ pub fn render(frame: &mut Frame, app: &App) {
             app.theme.view_col_head
         };
         let left_head_vals: Vec<String> =
-            left_cols.iter().enumerate().map(|(i, c)| head_name(app, sec.cols[i], c)).collect();
+            left_cols.iter().enumerate().map(|(i, c)| head_name(app, i, c)).collect();
         let left_active  = if cursor_on_head { sec_active.filter(|&i| i < lc) } else { None };
         let left_head_edit = head_cell_edit(left_active, &app.mode);
         let left_head_spans = col_cells(left_cols, &left_head_vals,
@@ -250,7 +251,7 @@ pub fn render(frame: &mut Frame, app: &App) {
 
         // Right column header cells
         let right_head_vals: Vec<String> =
-            right_cols.iter().enumerate().map(|(i, c)| head_name(app, sec.cols[lc + i], c)).collect();
+            right_cols.iter().enumerate().map(|(i, c)| head_name(app, lc + i, c)).collect();
         let right_active = if cursor_on_head { sec_active.filter(|&i| i >= lc).map(|i| i - lc) } else { None };
         let right_head_edit = head_cell_edit(right_active.map(|i| i + lc), &app.mode);
         let right_head_spans = col_cells(right_cols, &right_head_vals,
@@ -281,7 +282,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         if cursor_on_head {
             if let Mode::Create { buffer, cursor } = &app.mode {
                 let used  = ITEM_PREFIX.chars().count() + buffer.chars().count();
-                let empty: Vec<String> = sec.cols.iter().map(|_| String::new()).collect();
+                let empty: Vec<String> = sec.columns.iter().map(|_| String::new()).collect();
                 let left_empty  = &empty[..lc];
                 let right_empty = &empty[lc..];
                 let mut spans = col_cells(left_cols, left_empty, None, None, None, "\u{00B7}", app.theme.view_col_entry, app.theme.item_selected_field);
@@ -355,10 +356,10 @@ pub fn render(frame: &mut Frame, app: &App) {
                     if let Mode::Edit { col, buffer, .. } = &app.mode {
                         if *col > 0 {
                             let col_idx = col - 1;
-                            if col_idx < app.view.columns.len()
-                                && app.view.columns[col_idx].date_fmt.is_none()
+                            if app.col_at(col_idx).is_some_and(|c| c.date_fmt.is_none())
                             {
-                                let col_cat_id = app.view.columns[col_idx].cat_id;
+                                let col_cat_id = app.col_at(col_idx)
+                                    .map(|c| c.cat_id).unwrap_or(0);
                                 let trimmed = buffer.trim();
                                 col_autocomplete_match(&app.categories, col_cat_id, trimmed)
                                     .map(|(_, name)| {
@@ -370,7 +371,7 @@ pub fn render(frame: &mut Frame, app: &App) {
                     } else { None }
                 } else { None };
 
-            let sec_item_active   = col_pos_in(&sec.cols, item_active_col);
+            let sec_item_active   = item_active_col;
             let left_item_active  = sec_item_active.filter(|&i| i < lc);
             let right_item_active = sec_item_active.filter(|&i| i >= lc).map(|i| i - lc);
 
@@ -531,7 +532,7 @@ pub fn render(frame: &mut Frame, app: &App) {
                             (cur_line, cur_col)
                         }
                     };
-                    let empty: Vec<String> = sec.cols.iter().map(|_| String::new()).collect();
+                    let empty: Vec<String> = sec.columns.iter().map(|_| String::new()).collect();
                     let left_empty  = &empty[..lc];
                     let right_empty = &empty[lc..];
                     for (row_i, line) in create_lines.iter().enumerate() {
@@ -1102,7 +1103,7 @@ pub fn render(frame: &mut Frame, app: &App) {
 
         // Build the list: column head first, then all descendants.
         let all_cats  = flatten_cats(&app.categories);
-        let head_id   = app.view.columns.get(col_idx).map(|c| c.cat_id).unwrap_or(0);
+        let head_id   = app.col_at(col_idx).map(|c| c.cat_id).unwrap_or(0);
         let head_entry = all_cats.iter().find(|e| e.id == head_id);
         let (head_path, head_depth) = match head_entry {
             Some(h) => (h.path.clone(), h.depth),
@@ -1748,7 +1749,8 @@ pub fn render(frame: &mut Frame, app: &App) {
         ]);
 
         // Columns: informational
-        let col_names: Vec<&str> = app.view.columns.iter().map(|c| c.name.as_str()).collect();
+        // The cursor's section: the box prints what the user is looking at.
+        let col_names: Vec<&str> = app.cur_cols().iter().map(|c| c.name.as_str()).collect();
         let cols_str = if col_names.is_empty() {
             "(none)".to_string()
         } else {
@@ -1892,7 +1894,7 @@ fn find_cursor_in_wrapped(starts: &[usize], lines: &[String], cursor: usize) -> 
 }
 
 /// Returns the cell edit state (buffer, cursor) if the active column header is being edited.
-/// `active_col` is 0-based into view.columns.
+/// `active_col` is 0-based into the section's own column list.
 fn head_cell_edit<'a>(active_col: Option<usize>, mode: &'a Mode) -> Option<(&'a str, usize)> {
     match mode {
         Mode::Edit { col, buffer, cursor, .. } if *col > 0 => {
@@ -1914,7 +1916,7 @@ fn head_cell_edit<'a>(active_col: Option<usize>, mode: &'a Mode) -> Option<(&'a 
 /// A column header's text: its name, or the name behind the Reposition mark
 /// while this is the column in flight.
 ///
-/// `idx` is the column's index into `view.columns`, which `col_cursor` numbers
+/// `idx` is the column's position in its section's list, which `col_cursor` numbers
 /// from one.  `col_cells` runs the result through `pad_or_trunc`, so a column
 /// too narrow for both shows the mark and as much of the name as will fit.
 fn head_name(app: &App, idx: usize, col: &Column) -> String {
@@ -1923,19 +1925,6 @@ fn head_name(app: &App, idx: usize, col: &Column) -> String {
     } else {
         col.name.clone()
     }
-}
-
-/// Where a column of the view sits in a section's own list, if it is shown
-/// there at all.
-///
-/// `col_cursor` counts the columns of the view; a section shows a subset of
-/// them in its own order, and a column it does not show is not active in it.
-/// The two coincide while every section lists every column, so this is a lookup
-/// rather than an assumption: on the day they stop coinciding the renderer is
-/// already asking the right question.
-fn col_pos_in(sec_cols: &[usize], global: Option<usize>) -> Option<usize> {
-    let g = global?;
-    sec_cols.iter().position(|&c| c == g)
 }
 
 /// Takes borrowed columns rather than a slice of them: a section's list is
@@ -2232,7 +2221,7 @@ pub fn render_sec_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
     // ── Columns list (right side) ──
     let col_header = "Columns:";
     let mut col_names: Vec<String> = vec!["<Items>".to_string()];
-    col_names.extend(app.view.columns.iter().map(|c| c.name.clone()));
+    col_names.extend(app.cur_cols().iter().map(|c| c.name.clone()));
 
     // Build lines: merge left and right.
     // Row 0: blank

@@ -32,9 +32,15 @@ pub struct View {
     pub id:         usize,
     pub name:       String,
     pub sections:   Vec<Section>,
-    pub columns:    Vec<Column>,
-    /// Number of columns in `columns[0..left_count]` rendered to the LEFT of the main column.
-    pub left_count: usize,
+    /// **Legacy, read on load and then emptied.**  Columns belong to sections
+    /// now (`Section::columns`).  A file written before that holds the view's
+    /// one list here; `migrate_view_columns` copies it into every section and
+    /// clears this, so a view in memory past load always has it empty and the
+    /// field exists only to keep old files readable.
+    #[serde(default)] pub columns:    Vec<Column>,
+    /// **Legacy**, the partner of `columns` above: how many of that one list
+    /// were drawn left of the main column.  Migrated to `Section::left_count`.
+    #[serde(default)] pub left_count: usize,
     // Display flags (all default false = "No")
     #[serde(default)] pub hide_empty_sections:  bool,
     #[serde(default)] pub hide_done_items:       bool,

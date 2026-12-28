@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use crate::app::{App, CursorPos, format_date_value};
 use crate::doc::{DocItem, ViewDoc};
+use crate::model::Column;
 use crate::text::{pad_or_trunc, word_wrap_lines};
 
 /// Spaces a note is indented from the left, under the item it belongs to.
@@ -231,11 +232,8 @@ pub fn text_document(app: &App, set: &PrintSettings) -> String {
 /// Per section, like the renderer: `cols` is that section's own list of column
 /// indices and `lc` how many of them sit left of the item column, so a section
 /// showing fewer columns gets a wider item column on paper too.
-fn band_widths(app: &App, cols: &[usize], lc: usize, width: usize) -> (usize, usize) {
-    let added: usize = cols.iter()
-        .filter_map(|&ci| app.view.columns.get(ci))
-        .map(|c| c.width + 1)
-        .sum();
+fn band_widths(cols: &[Column], lc: usize, width: usize) -> (usize, usize) {
+    let added: usize = cols.iter().map(|c| c.width + 1).sum();
     let right_gap = if lc < cols.len() { 1 } else { 0 };
     let main_w = width.saturating_sub(added + right_gap);
     (main_w, right_gap)
@@ -243,15 +241,14 @@ fn band_widths(app: &App, cols: &[usize], lc: usize, width: usize) -> (usize, us
 
 /// One column band as text: each cell padded to its width, a space before each.
 ///
-/// `cols` is the section's own list, indices into `view.columns`, and `band` a
-/// range of *positions* within it rather than of column indices.  `values` is
-/// indexed by position as well, being `DocItem::cells`, which the document
-/// builds in the section's order.
-fn cells_text(app: &App, cols: &[usize], band: std::ops::Range<usize>,
+/// `cols` is the section's own column list and `band` a range of positions
+/// within it.  `values` is indexed the same way, being `DocItem::cells`, which
+/// the document builds in the section's order.
+fn cells_text(cols: &[Column], band: std::ops::Range<usize>,
               values: &[Vec<String>], row: usize) -> String {
     let mut out = String::new();
     for k in band {
-        let Some(col) = cols.get(k).and_then(|&ci| app.view.columns.get(ci)) else { continue };
+        let Some(col) = cols.get(k) else { continue };
         let raw = values.get(k).and_then(|v| v.get(row)).cloned().unwrap_or_default();
         let shown = match &col.date_fmt {
             Some(fmt) => format_date_value(&raw, fmt),
@@ -264,10 +261,10 @@ fn cells_text(app: &App, cols: &[usize], band: std::ops::Range<usize>,
 }
 
 /// Column heads, for the row a section head sits on.
-fn head_cells_text(app: &App, cols: &[usize], band: std::ops::Range<usize>) -> String {
+fn head_cells_text(cols: &[Column], band: std::ops::Range<usize>) -> String {
     let mut out = String::new();
     for k in band {
-        let Some(col) = cols.get(k).and_then(|&ci| app.view.columns.get(ci)) else { continue };
+        let Some(col) = cols.get(k) else { continue };
         out.push(' ');
         out.push_str(&pad_or_trunc(&col.name, col.width));
     }
@@ -301,21 +298,21 @@ fn view_lines(app: &App, doc: &ViewDoc, set: &PrintSettings) -> Vec<String> {
         }
         // Resolved per section, as on screen: the bands are as wide as this
         // section's columns make them.
-        let (main_w, right_gap) = band_widths(app, &sec.cols, sec.left_count, set.width);
-        let lc    = sec.left_count.min(sec.cols.len());
-        let n_col = sec.cols.len();
+        let (main_w, right_gap) = band_widths(&sec.columns, sec.left_count, set.width);
+        let lc    = sec.left_count.min(sec.columns.len());
+        let n_col = sec.columns.len();
         if !out.is_empty() {
             out.push(String::new());
         }
         // The section head, with the column heads beside it, as on screen.
         if want_item.is_none() {
             let ind = ascii_note_ind(sec.note_ind);
-            let mut line = head_cells_text(app, &sec.cols, 0..lc);
+            let mut line = head_cells_text(&sec.columns, 0..lc);
             line.push_str(&pad_or_trunc(&format!("{}{}", ind, sec.name), main_w));
             if right_gap > 0 {
                 line.push(' ');
             }
-            line.push_str(&head_cells_text(app, &sec.cols, lc..n_col));
+            line.push_str(&head_cells_text(&sec.columns, lc..n_col));
             out.push(line);
         }
         for (i_idx, it) in sec.items.iter().enumerate() {
@@ -323,10 +320,10 @@ fn view_lines(app: &App, doc: &ViewDoc, set: &PrintSettings) -> Vec<String> {
                 continue;
             }
             if set.include.wants_items() {
-                item_lines(app, &sec.cols, it, main_w, lc, n_col, right_gap, &mut out);
+                item_lines(&sec.columns, it, main_w, lc, n_col, right_gap, &mut out);
             }
             if set.include.wants_notes() && it.has_note() {
-                note_lines(app, &sec.cols, it, main_w, lc, n_col, right_gap, &mut out);
+                note_lines(&sec.columns, it, main_w, lc, n_col, right_gap, &mut out);
             }
         }
     }
@@ -336,7 +333,7 @@ fn view_lines(app: &App, doc: &ViewDoc, set: &PrintSettings) -> Vec<String> {
 /// An item's rows: its wrapped text down the item column, its column cells
 /// beside it, as many rows as the taller of the two needs.
 fn item_lines(
-    app: &App, cols: &[usize], it: &DocItem,
+    cols: &[Column], it: &DocItem,
     main_w: usize, lc: usize, n_col: usize, right_gap: usize,
     out: &mut Vec<String>,
 ) {
@@ -352,19 +349,19 @@ fn item_lines(
             Some(t)             => format!("{}{}", " ".repeat(pfx_w), t),
             None                => String::new(),
         };
-        let mut line = cells_text(app, cols, 0..lc, &it.cells, row);
+        let mut line = cells_text(cols, 0..lc, &it.cells, row);
         line.push_str(&pad_or_trunc(&body, main_w));
         if right_gap > 0 {
             line.push(' ');
         }
-        line.push_str(&cells_text(app, cols, lc..n_col, &it.cells, row));
+        line.push_str(&cells_text(cols, lc..n_col, &it.cells, row));
         out.push(line);
     }
 }
 
 /// A note's rows, indented under the item, with the column bands left blank.
 fn note_lines(
-    app: &App, cols: &[usize], it: &DocItem,
+    cols: &[Column], it: &DocItem,
     main_w: usize, lc: usize, n_col: usize, right_gap: usize,
     out: &mut Vec<String>,
 ) {
@@ -375,12 +372,12 @@ fn note_lines(
     for para in it.note.lines() {
         let (rows, _) = word_wrap_lines(para, width);
         for r in rows {
-            let mut line = cells_text(app, cols, 0..lc, &blank, 0);
+            let mut line = cells_text(cols, 0..lc, &blank, 0);
             line.push_str(&pad_or_trunc(&format!("{}{}", indent, r), main_w));
             if right_gap > 0 {
                 line.push(' ');
             }
-            line.push_str(&cells_text(app, cols, lc..n_col, &blank, 0));
+            line.push_str(&cells_text(cols, lc..n_col, &blank, 0));
             out.push(line);
         }
     }
@@ -495,7 +492,7 @@ pub fn html_document(app: &App, set: &PrintSettings) -> String {
         }
         for (_, it) in items {
             any = true;
-            out.push_str(&item_html(app, &sec.cols, it, set));
+            out.push_str(&item_html(&sec.columns, it, set));
         }
         out.push_str("</section>\n");
     }
@@ -507,7 +504,7 @@ pub fn html_document(app: &App, set: &PrintSettings) -> String {
 }
 
 /// One item: its marker and text, its column values, and its note.
-fn item_html(app: &App, cols: &[usize], it: &DocItem, set: &PrintSettings) -> String {
+fn item_html(cols: &[Column], it: &DocItem, set: &PrintSettings) -> String {
     let notes_only = set.include == PrintInclude::NotesOnly;
     let mark = if it.done { H_DONE } else if it.has_note() { H_NOTE } else { H_ITEM };
     let mut out = String::new();
@@ -521,7 +518,6 @@ fn item_html(app: &App, cols: &[usize], it: &DocItem, set: &PrintSettings) -> St
     // The section's own columns, zipped against cells the document built in
     // that same order.
     let cells: Vec<String> = cols.iter()
-        .filter_map(|&ci| app.view.columns.get(ci))
         .zip(it.cells.iter())
         .filter_map(|(col, vals)| {
             let shown: Vec<String> = vals.iter()

@@ -962,38 +962,34 @@ formatting, column head) are automatically made to all of them." A column added
 existing column, after which its width, format and head go their own way; that
 is how Agenda's manual says to change a width in just one section.
 
-beeswax keeps one `Column` per definition in the view, and each section lists
-the ids of the columns it shows, in the order it shows them, with its own count
-of how many sit left of the item column. Two sections naming the same id are
-looking at one column, so a linked edit needs no propagation: editing it edits
-both of them at once.
+beeswax follows that shape. Each section owns its `Column`s — its own width,
+format and head — and each carries a `linked` flag. The group an edit travels
+to is worked out from the head and the flag every time it is needed, exactly as
+the manual describes it: there is no group object and no stored relation. Two
+columns added separately are a unit if their heads match and both say yes, and
+one that is unlinked and later re-linked rejoins the unit it left.
 
-Where that model and Agenda's part company is **unlinking**, and it is worth
-being plain that this is not settled. Agenda links "columns in other sections
-**with same head**" — linkage is a property each section's column carries, and
-the set it propagates to is worked out from the head category, not from any
-identity. So two columns that were never related are a unit if their heads
-match and both say Yes, and one unlinked column that is later re-linked rejoins
-the unit. Shared ids cannot say that: unlinking has to split the id, and
-re-linking has to merge ids back, which is exactly the bookkeeping the shared
-id was meant to avoid. The alternative is to give each section its own `Column`
-and a `linked` flag, and propagate an edit to the same-headed linked columns —
-Agenda's shape directly, at the cost of the free linked edit above.
+The alternative, one `Column` per view with sections naming ids, was built
+first and then replaced. Under it "linked" would have meant "is the same
+column", which makes a linked edit free but makes unlinking a split of the id
+and re-linking a merge — and leaves two columns that happen to share a head
+unable to join at all. Owning the columns inverts the cost: unlinking is a
+flag, and it is the linked edit that has to be carried out to the group, by
+`propagate_linked`.
 
-That decision belongs to the phase that builds `Link with other sections`, not
-to this one. Nothing below depends on it: which columns a section shows, and in
-what order, is the same question either way.
-
-**What works today is the first half of that.** Every section lists every
-column of the view, so nothing differs between sections yet and the screen is
-what it always was. What has changed is where the question is asked: the
-renderer and the printer both read the section's list rather than the view's,
-and each section works out its own band widths — which means the main column's
-width, and so where item text wraps, is a property of the section now. The
-settings that would make the lists differ, Agenda's `Insert in` on the Add box
-and `Link with other sections` on Column Properties, are not built yet; adding
-a column, removing one, repositioning one and adding a section all keep every
-section's list in step with the view's.
+**What works today is the storage, not the settings.** Every section holds the
+same fully linked set, so nothing differs between sections and the screen is
+what it always was. A file written before the change keeps its one list in
+`View::columns`; it is moved down into the sections on load, every copy linked,
+and the view's list emptied — which is what that list always meant. What has
+changed is where the question is asked: the renderer and the printer both read
+the section, and each section works out its own band widths, so the main
+column's width, and with it where item text wraps, is a property of the section
+now. An add, a remove, a reposition and a crossing all apply to every section,
+and a new section picks up the view's linked columns, so the sets stay equal
+until something is allowed to unlink. The settings that will let them
+diverge — Agenda's `Insert in` on the Add box and `Link with other sections` on
+Column Properties — are not built.
 
 One consequence to expect when they do arrive: sections stop lining up
 vertically. Once two sections can show different columns, or the same column at
