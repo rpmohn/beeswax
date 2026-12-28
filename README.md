@@ -1009,6 +1009,20 @@ section with fewer columns gets a wider item column, its text wraps in
 different places, and its column heads start somewhere else across the screen.
 That is Agenda's behaviour and the visible cost of the feature.
 
+#### What a linked edit carries, and what it does not
+
+A linked edit carries the column's **width, format, head and name**. It does
+not carry **position**: repositioning a column, or crossing it past the item
+column, moves it in the cursor's section only, even when it is linked.
+
+That is Agenda's behaviour, verified in the program rather than read out of
+the manual — the help file's list of what propagates ("width, formatting,
+column head") is illustrative and says nothing about order. It also makes
+sense on reflection: position is not a property of the column at all, but of
+the section's list, so there is nothing to propagate. The practical effect is
+that a reposition is one of the ways two sections stop agreeing, alongside
+`Insert in: Current section`.
+
 What is still missing is `Link with other sections` on Column Properties, which
 is the setting that would let a column's width, format and head go their own
 way in one section. Until it exists nothing can be unlinked, so every group is

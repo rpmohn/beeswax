@@ -2107,10 +2107,14 @@ def main():
 
     checks.check("every section lists both added columns",
                  sec_lists([], "psc1.bwx"), (["Entry", "When"], 0, True, 3))
-    # Crossing a column to the left changes only `left_count`, so it is the half
-    # of the invariant a list-only check would miss.
+    # Crossing changes only `left_count`, and only in the cursor's section --
+    # the same rule as reposition, so it too is where the sections stop
+    # agreeing.  `crossings` below reads the boundaries one by one; this pair
+    # is here for the count the cursor's own section ends up with, and for the
+    # fact that crossing back makes them agree again because all three land on
+    # the same number rather than because the move travelled.
     checks.check("and follows a column across to the left",
-                 sec_lists(["h", C_H], "psc2.bwx"), (["Entry", "When"], 1, True, 3))
+                 sec_lists(["h", C_H], "psc2.bwx"), (["Entry", "When"], 1, False, 3))
     checks.check("and back again",
                  sec_lists(["h", C_H, C_L], "psc3.bwx"), (["Entry", "When"], 0, True, 3))
     # Remove takes the id out of every section, not just the view's list.
@@ -2122,11 +2126,46 @@ def main():
     checks.check("a section added afterwards lists them too",
                  sec_lists([alt("j"), "j", ENTER], "psc5.bwx"),
                  (["Entry", "When"], 0, True, 4))
-    # Reposition within the view reorders the lists with it, the order being
-    # the section's to keep rather than the view's to impose later.
-    checks.check("and a reposition reorders every list the same way",
+    # Reposition is the one operation that does *not* travel.  Agenda moves a
+    # column in the cursor's section only, even when it is linked -- verified
+    # in the real program, the help file being silent on it -- so a reposition
+    # is where the sections stop agreeing, and the third element says so.
+    checks.check("a reposition reorders the cursor's section alone",
                  sec_lists([alt("v"), "c", "p", "h", ENTER], "psc6.bwx"),
-                 (["When", "Entry"], 0, True, 3))
+                 (["When", "Entry"], 0, False, 3))
+
+    def orders(keys, name, nsec=3):
+        """Each section's column order, to see which ones a move touched."""
+        target = path(name)
+        fixtures.sections(target, nsec, 1)
+        add = [alt("l"), "j", ENTER] + [alt("l"), "j", "j", ENTER]
+        app.run(target, add + keys, keep=True)
+        return [[c["name"] for c in sec["columns"]]
+                for sec in read_save(target)["views"][0]["sections"]]
+
+    checks.check("and the other sections keep the order they had",
+                 orders([alt("v"), "c", "p", "h", ENTER], "psc8.bwx"),
+                 [["When", "Entry"], ["Entry", "When"], ["Entry", "When"]])
+    # From a different section, it is that section that reorders -- the move
+    # follows the cursor, which is the whole of what "current" means here.
+    checks.check("and it is whichever section the cursor is in",
+                 orders(["j", "j"] + [alt("v"), "c", "p", "h", ENTER], "psc9.bwx"),
+                 [["Entry", "When"], ["When", "Entry"], ["Entry", "When"]])
+    # Crossing the item column is the same rule, and was the live bug: it used
+    # to move the boundary in every section, dragging columns the user had not
+    # touched across the item column in sections they were not looking at.
+    def crossings(keys, name, nsec=3):
+        target = path(name)
+        fixtures.sections(target, nsec, 1)
+        add = [alt("l"), "j", ENTER] + [alt("l"), "j", "j", ENTER]
+        app.run(target, add + keys, keep=True)
+        return [sec["left_count"]
+                for sec in read_save(target)["views"][0]["sections"]]
+
+    checks.check("crossing the item column moves one section's boundary",
+                 crossings(["h", C_H], "psc10.bwx"), [1, 0, 0])
+    checks.check("and from another section, only that one's",
+                 crossings(["j", "j", "h", C_H], "psc11.bwx"), [0, 1, 0])
 
     # The view's own list is where columns used to live.  A file the app has
     # written carries it empty, so nothing is reading it by accident and an

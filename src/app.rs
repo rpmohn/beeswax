@@ -4896,9 +4896,23 @@ impl App {
         }
     }
 
-    /// Swap two column positions in every section that has both.
-    fn swap_cols_everywhere(&mut self, a: usize, b: usize) {
-        for section in &mut self.view.sections {
+    /// Swap two column positions in the cursor's section.
+    ///
+    /// Its section and no other, even for a linked column.  The help file does
+    /// not cover reposition -- its list of what a linked edit carries, "width,
+    /// formatting, column head", is illustrative and omits position -- so this
+    /// was settled by testing the real Agenda, which moves the column where
+    /// the cursor is and leaves its peers alone.  Which makes sense: position
+    /// is not a property of the column but of the section's list, so there is
+    /// nothing to propagate.
+    ///
+    /// It used to swap the same two positions in *every* section.  That was
+    /// right only while every section held the same list, and became wrong the
+    /// moment `Insert in: Current section` existed, because a position means a
+    /// different column in a section with a different list.
+    fn swap_cols_here(&mut self, a: usize, b: usize) {
+        let sec = self.cur_sec();
+        if let Some(section) = self.view.sections.get_mut(sec) {
             if a < section.columns.len() && b < section.columns.len() {
                 section.columns.swap(a, b);
             }
@@ -6317,9 +6331,9 @@ impl App {
         // section is the only move it has.
         if self.col_cursor == lc + 1 {
             self.col_move_undo();
-            // Crossing moves no column, only the boundary -- and the boundary
-            // is each section's own, so every one of them moves it.
-            for s in &mut self.view.sections {
+            // The cursor's section alone -- see the note on `col_move_right`.
+            let sec = self.cur_sec();
+            if let Some(s) = self.view.sections.get_mut(sec) {
                 s.left_count = (s.left_count + 1).min(s.columns.len());
             }
             return; // col_cursor unchanged; column is now classified as left
@@ -6327,7 +6341,7 @@ impl App {
         if self.col_cursor <= 1 { return; }  // already leftmost
         self.col_move_undo();
         let (a, b) = (self.col_cursor - 1, self.col_cursor - 2);
-        self.swap_cols_everywhere(a, b);
+        self.swap_cols_here(a, b);
         self.col_cursor -= 1;
     }
 
@@ -6340,7 +6354,8 @@ impl App {
         // main section to cross.
         if self.col_cursor == lc && lc > 0 {
             self.col_move_undo();
-            for s in &mut self.view.sections {
+            let sec = self.cur_sec();
+            if let Some(s) = self.view.sections.get_mut(sec) {
                 s.left_count = s.left_count.saturating_sub(1);
             }
             return; // col_cursor unchanged; column is now classified as right
@@ -6348,7 +6363,7 @@ impl App {
         if self.col_cursor >= self.cur_col_count() { return; }  // already rightmost
         self.col_move_undo();
         let (a, b) = (self.col_cursor - 1, self.col_cursor);
-        self.swap_cols_everywhere(a, b);
+        self.swap_cols_here(a, b);
         self.col_cursor += 1;
     }
 
