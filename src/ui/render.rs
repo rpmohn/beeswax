@@ -15,6 +15,7 @@ pub fn render(frame: &mut Frame, app: &App) {
     // Last: F3's category list is an overlay on a box that stays open,
     // so it has to be drawn over whichever box opened it.
     view::render_head_pick(frame, app, area);
+    view::render_props_choices(frame, app, area);
     catmgr::render_cat_props_modal(frame, app, area);
     viewmgr::render_view_props_overlay(frame, app, area);
     customize::render_overlay(frame, app, area);

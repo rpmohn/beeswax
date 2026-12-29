@@ -5,7 +5,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph},
 };
-use crate::app::{App, AskChoice, AssignMode, CatInsert, CatMode, ChoicesKind, ColFormField, ColMode, ColPos, ColScope,
+use crate::app::{App, AskChoice, AssignMode, CatInsert, CatMode, ChoicesKind, ColFormField, ColMode, ColPos, ColScope, props_choice_list,
                  CursorPos, FilePropsField, FilePropsPasswordSub, FilterState, Mode,
                  PropsField, SUB_PICK_ROWS, SaveState, SecPropsField, SectionFormField, SectionInsert,
                  SectionMode, SortField, SortState, TimeField, cat_is_date,
@@ -1050,7 +1050,13 @@ pub fn render(frame: &mut Frame, app: &App) {
                 // own heading, centred.  Both are Agenda's.
                 form_lines.push(Line::from("\u{2500}".repeat(inner_w)));
                 form_lines.push(centred("Date Column Properties", inner_w));
-                form_lines.push(centred("(Global defaults)", inner_w));
+                // A live indicator, not a caption: it says whether the block
+                // below still holds what the file's defaults say.  Those
+                // defaults are the compiled-in ones until File Properties
+                // grows the global date settings to hold them.
+                form_lines.push(centred(
+                    if app.col_props_on_defaults() { "(Global defaults)" } else { "(Local settings)" },
+                    inner_w));
                 form_lines.push(Line::from(""));
 
                 // Every left-hand value starts at LVAL, every right-hand
@@ -1065,17 +1071,23 @@ pub fn render(frame: &mut Frame, app: &App) {
                     left(" Display date and/or time:"), disp_label.to_string(),
                     *active_field, PropsField::DateDisplay)));
 
-                for (llab, lval, ltgt, rlab, rvl, rtgt) in [
+                // "(Only if Clock set to 12 hr)": on a 24 hr clock Show
+                // am/pm is not a setting at all, so its half of the row goes
+                // with it rather than standing there inert.
+                let ampm_shown = fmt.clock == Clock::Hr12;
+                for (llab, lval, ltgt, right_cell) in [
                     (" Show day of week:", dow_label.to_string(), PropsField::ShowDow,
-                     "Clock:",          clock_label.to_string(), PropsField::Clock),
+                     Some(("Clock:", clock_label.to_string(), PropsField::Clock))),
                     (" Date format:",     code_label.to_string(), PropsField::DateFmtCode,
-                     "Show am/pm:",     ampm_label.to_string(),  PropsField::ShowAmPm),
+                     ampm_shown.then(|| ("Show am/pm:", ampm_label.to_string(), PropsField::ShowAmPm))),
                     (" Date separator:",  dsep_label.clone(),     PropsField::DateSep,
-                     "Time separator:", tsep_label.clone(),      PropsField::TimeSep),
+                     Some(("Time separator:", tsep_label.clone(), PropsField::TimeSep))),
                 ] {
                     let mut spans = field_span(left(llab), lval, *active_field, ltgt);
-                    pad_spans_to(&mut spans, RLAB);
-                    spans.extend(field_span(right(rlab), rvl, *active_field, rtgt));
+                    if let Some((rlab, rvl, rtgt)) = right_cell {
+                        pad_spans_to(&mut spans, RLAB);
+                        spans.extend(field_span(right(rlab), rvl, *active_field, rtgt));
+                    }
                     form_lines.push(Line::from(spans));
                 }
 
@@ -2920,6 +2932,48 @@ pub fn render_head_pick(frame: &mut Frame, app: &App, area: Rect) {
 
     let mut lines = vec![Line::from(Span::raw(format!(" Select category for {} head", what)))];
     lines.extend(rows.into_iter().skip(offset).take(list_h));
+    frame.render_widget(Paragraph::new(lines).style(app.theme.dialog), inner);
+}
+
+/// F3's Choices list for an enumerated setting in Column Properties.
+///
+/// The head's picker next door lists categories; this lists the values a
+/// setting can take.  Agenda offers one on every setting in that box, so the
+/// list is short and the box is sized to it rather than to a fixed height.
+pub fn render_props_choices(frame: &mut Frame, app: &App, area: Rect) {
+    let ColMode::Props { set_pick: Some(p), .. } = &app.col_mode else { return };
+    let entries = props_choice_list(p.field);
+    if entries.is_empty() { return; }
+
+    let rev = app.theme.item_selected_field;
+    let label = match p.field {
+        PropsField::Link     => "Link with other sections",
+        PropsField::ShowDow  => "Show day of week",
+        PropsField::Clock    => "Clock",
+        PropsField::ShowAmPm => "Show am/pm",
+        PropsField::DateSep  => "Date separator",
+        _                    => "Setting",
+    };
+
+    let w = (entries.iter().map(|e| e.chars().count()).max().unwrap_or(0) + 4)
+                .max(label.chars().count() + 10)
+                .max(20) as u16;
+    let h = entries.len() as u16 + 3;
+    let rect = centered_rect(w, h, area);
+    frame.render_widget(Clear, rect);
+
+    let block = Block::default().borders(Borders::ALL)
+        .title(" Choices ").style(app.theme.dialog_border);
+    frame.render_widget(block.clone(), rect);
+    let inner = block.inner(rect);
+
+    let mut lines = vec![Line::from(Span::raw(format!(" Select {}", label)))];
+    for (i, e) in entries.iter().enumerate() {
+        lines.push(Line::from(vec![
+            Span::raw("  "),
+            if i == p.cursor { Span::styled(*e, rev) } else { Span::raw(*e) },
+        ]));
+    }
     frame.render_widget(Paragraph::new(lines).style(app.theme.dialog), inner);
 }
 

@@ -7,7 +7,7 @@ pub enum Clock { Hr12, Hr24 }
 #[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum DateFmtCode { MMDDYY, DDMMYY, YYYYMMDD }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DateFmt {
     pub display:   DateDisplay,
     pub show_dow:  bool,

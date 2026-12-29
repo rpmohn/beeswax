@@ -1299,6 +1299,18 @@ fn handle_col_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         }
         return;
     }
+    // And so does a setting's Choices list, for the same reason: ENTER picks
+    // the entry under the cursor rather than closing the box behind it.
+    if app.col_props_choices_open_p() {
+        match code {
+            KeyCode::Up    | KeyCode::Char('k') => app.col_props_choices_move(false),
+            KeyCode::Down  | KeyCode::Char('j') => app.col_props_choices_move(true),
+            KeyCode::Enter | KeyCode::Char(' ') => app.col_props_choices_confirm(),
+            KeyCode::Esc | KeyCode::F(3)        => app.col_props_choices_cancel(),
+            _ => {}
+        }
+        return;
+    }
     let bare = !modifiers.contains(KeyModifiers::CONTROL)
             && !modifiers.contains(KeyModifiers::ALT);
     // A letter is not text in the digits-only Width field, so j / k leave the
@@ -1334,7 +1346,10 @@ fn handle_col_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         // F3 (CHOICES) on the head: pick which category heads this column.
         // F2 still edits its name -- Agenda gives a Head setting both verbs,
         // and they do different things.
-        KeyCode::F(3)  => app.col_props_head_pick_open(),
+        // On the head that means the category picker; on a setting with a
+        // Choices list, that list.  Agenda offers one on every setting here.
+        KeyCode::F(3) if active == PropsField::Head => app.col_props_head_pick_open(),
+        KeyCode::F(3)  => app.col_props_choices_open(),
         // F2 (EDIT) or `i`: open the typed setting under the cursor.
         KeyCode::F(2) | KeyCode::Char('i') => app.col_props_begin_edit(),
         // DEL empties it without opening it, which is Agenda's own key for

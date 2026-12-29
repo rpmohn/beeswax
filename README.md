@@ -1137,20 +1137,37 @@ open**:
 #### What each setting's F3 Choices list offers
 
 Surveyed in the real program on 2026-12-29 and confirmed against the help
-file, which carries a worked example for every entry. **None of this is
-implemented yet** — the box has no Choices list on any of these settings, and
-F3 in it still only opens the column-head picker.
+file, which carries a worked example for every entry.
 
-| Setting | Choices, in Agenda's order |
-| --- | --- |
-| `Link with other sections` | Yes, No |
-| `Display date and/or time` | Date only, Date time, Time date, Time only |
-| `Show day of week` | No, Yes |
-| `Clock` | 24 hr, 12 hr |
-| `Show am/pm` | Yes, No — **shown only when Clock is 12 hr** |
-| `Date separator` | `/` `-` `.` `,` space `:` |
-| `Time separator` | `:` (`1:30`), `hm` (`1h30m`) |
-| `Date format` | the twenty codes below |
+| Setting | Choices, in Agenda's order | |
+| --- | --- | --- |
+| `Link with other sections` | Yes, No | done |
+| `Show day of week` | No, Yes | done |
+| `Clock` | 24 hr, 12 hr | done |
+| `Show am/pm` | Yes, No — **shown only when Clock is 12 hr** | done |
+| `Date separator` | `/` `-` `.` `,` space `:` | done |
+| `Display date and/or time` | Date only, Date time, Time date, Time only | needs the model widened |
+| `Time separator` | `:` (`1:30`), `hm` (`1h30m`) | needs the model widened |
+| `Date format` | the twenty codes below | needs the model widened |
+
+F3 opens the list; Up and Down walk it; ENTER or Space takes the entry under
+the cursor; Esc, or F3 again, leaves the setting alone. It opens on the entry
+the setting is already on. On the head F3 still means the category picker,
+which chooses a category rather than a value.
+
+The list writes into the box's own copy of the setting, not into the column:
+this box is buffered, so ENTER on the *box* is what reaches the column and Esc
+on it throws the whole edit away. Where the model cannot yet say what Agenda
+says, F3 stays silent rather than opening an empty box.
+
+`Show am/pm` is the one setting that comes and goes. The manual's "(Only if
+Clock set to 12 hr)" is taken at its word: on a 24 hr clock it is not drawn,
+and the field walk steps over it in both directions rather than stopping on a
+setting that is not there.
+
+A `Date separator` of a space is listed as `(space)`. Agenda's own list shows
+the six punctuation marks bare, but a row drawn as one blank character is a
+row with nothing in it — worth checking against the real program.
 
 The twenty date codes, with the help file's own examples for 30 Nov 1990.
 The date separator is what falls between the elements, so these are shown
@@ -1176,7 +1193,8 @@ two the week of the year, and two a date relative to today, bare or labelled.
 
 `Date Column Properties / (Global defaults)` is a live indicator, not a
 caption. It reads `(Local settings)` as soon as any setting in the block
-differs from the file's defaults, and F8 puts the defaults back.
+differs from the file's defaults, and F8 puts the defaults back. **Done** —
+the block is compared against `DateFmt::default()` whenever the box is drawn.
 
 That makes it a statement *about* the file's global date settings — which
 beeswax has not got. File Properties needs them, along with other entries it
@@ -1187,7 +1205,8 @@ on the defaults.
 
 #### Where beeswax stands against that
 
-Three of these need model work, not just a Choices list:
+Three settings need model work, not just a Choices list, and are the whole of
+what is left:
 
 * `DateDisplay` is `Date, Time, DateTime` — it has no `TimeDate`, and the
   three it has are named differently from Agenda's four.

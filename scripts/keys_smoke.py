@@ -2541,6 +2541,108 @@ def main():
                  linkage(HEAD1 + UNLINK + RM, "lk16.bwx"),
                  [(True, 12), None, (True, 12)])
 
+    checks.section("F3 Choices on the Column Properties settings")
+
+    # Agenda offers a Choices list on every setting in this box, the
+    # two-value ones included.  beeswax had none: F3 only opened the head's
+    # category picker, and a note in the README said -- wrongly -- that
+    # Agenda had none either.
+    DATE_ADD = [alt("l"), "j", ENTER]      # 1j = Entry, a Date category
+
+    def box_rows(keys, name, rows=30):
+        """The Properties box's own rows."""
+        target = path(name)
+        fixtures.sections(target, 3, 1)
+        text = screen(app.run(target, DATE_ADD + keys, keep=True, rows=rows), rows=rows)
+        return [l.split("\u2551")[1].rstrip() for l in text.split("\n")
+                if l.count("\u2551") >= 2]
+
+    def choices(keys, name, rows=30):
+        """(which setting the open Choices list names, its entries)."""
+        target = path(name)
+        fixtures.sections(target, 3, 1)
+        text = screen(app.run(target, DATE_ADD + keys, keep=True, rows=rows), rows=rows)
+        # The list draws a single-ruled box over the double-ruled one.
+        inner = [l.split("\u2502")[1] for l in text.split("\n") if l.count("\u2502") >= 2]
+        head = next((r.strip()[len("Select "):] for r in inner
+                     if r.strip().startswith("Select ")), None)
+        return head, [r.strip() for r in inner
+                      if r.strip() and not r.strip().startswith("Select ")]
+
+    # Field order for a Date column: Head, Width, Link, Display, Show day of
+    # week, Clock, Date format, [Show am/pm], Date separator, Time separator.
+    TO_LINK  = [F6, DOWN, DOWN]
+    TO_CLOCK = [F6] + [DOWN] * 5
+    TO_24    = TO_CLOCK + [F3, UP, ENTER]          # pick 24 hr off the list
+
+    checks.check("F3 on Link offers Yes and No",
+                 choices(TO_LINK + [F3], "ch1.bwx"),
+                 ("Link with other sections", ["Yes", "No"]))
+    checks.check("on Show day of week, No and Yes",
+                 choices([F6] + [DOWN] * 4 + [F3], "ch2.bwx"),
+                 ("Show day of week", ["No", "Yes"]))
+    checks.check("on Clock, 24 hr and 12 hr",
+                 choices(TO_CLOCK + [F3], "ch3.bwx"),
+                 ("Clock", ["24 hr", "12 hr"]))
+    checks.check("on Show am/pm, Yes and No",
+                 choices([F6] + [DOWN] * 7 + [F3], "ch4.bwx"),
+                 ("Show am/pm", ["Yes", "No"]))
+    checks.check("and on Date separator, Agenda's six",
+                 choices([F6] + [DOWN] * 8 + [F3], "ch5.bwx"),
+                 ("Date separator", ["/", "-", ".", ",", "(space)", ":"]))
+    # The twenty date codes and the four display options need the model
+    # widened first, so F3 stays silent on them rather than opening an
+    # empty box.
+    checks.check("but nothing on the settings still to be widened",
+                 (choices([F6] + [DOWN] * 3 + [F3], "ch6.bwx")[0],
+                  choices([F6] + [DOWN] * 6 + [F3], "ch7.bwx")[0],
+                  choices([F6] + [DOWN] * 9 + [F3], "ch8.bwx")[0]),
+                 (None, None, None))
+
+    def row_with(keys, name, lab):
+        return next((r for r in box_rows(keys, name) if lab in r), None)
+
+    checks.check("ENTER on the list writes the choice",
+                 "24 hr" in (row_with(TO_24, "ch9.bwx", "Clock:") or ""), True)
+    checks.check("and Esc leaves the setting as it was",
+                 "12 hr" in (row_with(TO_CLOCK + [F3, UP, ESC], "ch10.bwx", "Clock:") or ""), True)
+
+    # "(Only if Clock set to 12 hr)": the setting leaves the box entirely.
+    checks.check("a 24 hr clock takes Show am/pm off the box",
+                 ("Show am/pm" in " ".join(box_rows(TO_CLOCK, "ch11.bwx")),
+                  "Show am/pm" in " ".join(box_rows(TO_24, "ch12.bwx"))),
+                 (True, False))
+    # ...so the walk must not stop on it either, in either direction.
+    checks.check("and the walk steps over it going down",
+                 (choices([F6] + [DOWN] * 6 + [DOWN, F3], "ch13.bwx")[0],
+                  choices(TO_24 + [DOWN, DOWN, F3], "ch14.bwx")[0]),
+                 ("Show am/pm", "Date separator"))
+    checks.check("and going back up",
+                 (choices(TO_24 + [DOWN, DOWN] + [UP, UP, F3], "ch15.bwx")[0],
+                  choices([F6] + [DOWN] * 8 + [UP, UP, UP, F3], "ch16.bwx")[0]),
+                 ("Clock", "Clock"))
+
+    # The heading's parenthetical is a live indicator, not a caption.
+    def paren(keys, name):
+        return next((r.strip() for r in box_rows(keys, name)
+                     if r.strip().startswith("(")), None)
+
+    checks.check("the heading reports the defaults untouched",
+                 paren([F6], "ch17.bwx"), "(Global defaults)")
+    checks.check("and reports a setting moved off them",
+                 paren(TO_24, "ch18.bwx"), "(Local settings)")
+    checks.check("and F8 puts both the setting and the heading back",
+                 (paren(TO_24 + [F8], "ch19.bwx"),
+                  "12 hr" in (row_with(TO_24 + [F8], "ch20.bwx", "Clock:") or "")),
+                 ("(Global defaults)", True))
+
+    # The box is buffered: the list writes into its copy, and ENTER on the
+    # box is still what reaches the column.
+    checks.check("the choice reaches the column through ENTER on the box",
+                 "24 hr" in (row_with(TO_24 + [ENTER, F6], "ch21.bwx", "Clock:") or ""), True)
+    checks.check("and Esc on the box throws it away",
+                 "12 hr" in (row_with(TO_24 + [ESC, F6], "ch22.bwx", "Clock:") or ""), True)
+
     checks.section("Quit")
 
     ASK = "Save changes before quitting?"

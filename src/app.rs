@@ -462,6 +462,11 @@ pub enum ColMode {
         pre_edit:      Option<String>,
         /// Some while F3's category picker is overlaid on the box.
         head_pick:     Option<HeadPick>,
+        /// Some while F3's Choices list for an enumerated setting is overlaid
+        /// on the box.  Buffered like everything else here: the list writes
+        /// into the box's own copy of the setting, and ENTER on the box is
+        /// still what reaches the column.
+        set_pick:      Option<SetPick>,
         /// The category F3 chose, if it chose one: the id, not the name.
         ///
         /// This box is buffered -- ENTER writes and Esc closes -- so the
@@ -924,6 +929,66 @@ struct CatMoveStart {
 pub struct HeadPick {
     pub cursor: usize,
     pub scroll: usize,
+}
+
+/// Some while F3's Choices list for an enumerated setting is overlaid on the
+/// Column Properties box.
+///
+/// Agenda offers a Choices list on every setting in that box -- the two-value
+/// ones included, which is what an earlier note here got wrong -- so one
+/// overlay serves them all and `field` says which setting it is picking for.
+/// The head is the exception: it picks a category, not a value, and keeps its
+/// own `HeadPick`.
+#[derive(Clone, Copy)]
+pub struct SetPick {
+    pub field:  PropsField,
+    pub cursor: usize,
+}
+
+/// The Choices list Agenda offers for a setting, in Agenda's own order.
+///
+/// Empty where there is nothing to offer: the head picks a category instead,
+/// and the width is typed.
+pub fn props_choice_list(field: PropsField) -> &'static [&'static str] {
+    match field {
+        PropsField::Link        => &["Yes", "No"],
+        PropsField::ShowDow     => &["No", "Yes"],
+        PropsField::Clock       => &["24 hr", "12 hr"],
+        PropsField::ShowAmPm    => &["Yes", "No"],
+        // Agenda's own six.  The space is spelt out: a row drawn as one blank
+        // character would be a row with nothing in it.
+        PropsField::DateSep     => &["/", "-", ".", ",", "(space)", ":"],
+        // Still to come, each needing the model widened first: four display
+        // options where there are three, twenty date codes where there are
+        // three, and a time separator that cannot say `hm` while it is a char.
+        PropsField::DateDisplay | PropsField::DateFmtCode | PropsField::TimeSep => &[],
+        PropsField::Head | PropsField::Width | PropsField::Format => &[],
+    }
+}
+
+/// Which entry of that list the setting is on now.
+fn props_choice_current(field: PropsField, linked: bool, fmt: Option<&DateFmt>) -> usize {
+    match field {
+        PropsField::Link     => if linked { 0 } else { 1 },
+        PropsField::ShowDow  => fmt.map_or(0, |f| if f.show_dow  { 1 } else { 0 }),
+        PropsField::ShowAmPm => fmt.map_or(0, |f| if f.show_ampm { 0 } else { 1 }),
+        PropsField::Clock    => fmt.map_or(0, |f| match f.clock {
+            Clock::Hr24 => 0,
+            Clock::Hr12 => 1,
+        }),
+        PropsField::DateSep  => fmt.and_then(|f| {
+            props_choice_list(field).iter().position(|c| date_sep_of(c) == Some(f.date_sep))
+        }).unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// The character a `Date separator` entry stands for.
+fn date_sep_of(label: &str) -> Option<char> {
+    match label {
+        "(space)" => Some(' '),
+        other     => other.chars().next().filter(|_| other.chars().count() == 1),
+    }
 }
 
 impl HeadPick {
@@ -6524,6 +6589,7 @@ impl App {
             pre_edit: None,
             head_pick: None,
             head_picked: None,
+            set_pick: None,
             head_buf, head_cur, head_scroll: head_cur.saturating_sub(8),
             width_buf, width_cur, width_scroll: width_cur.saturating_sub(34),
             format, date_fmt, active_field: PropsField::Head, is_date,
@@ -6767,12 +6833,83 @@ impl App {
         matches!(self.col_mode, ColMode::Props { head_pick: Some(_), .. })
     }
 
+    pub fn col_props_choices_open_p(&self) -> bool {
+        matches!(self.col_mode, ColMode::Props { set_pick: Some(_), .. })
+    }
+
+    /// F3 on an enumerated setting: offer its Choices list.
+    ///
+    /// Silent where the setting has none, rather than opening an empty box.
+    pub fn col_props_choices_open(&mut self) {
+        if let ColMode::Props { active_field, set_pick, linked, date_fmt, .. } = &mut self.col_mode {
+            let field = *active_field;
+            if props_choice_list(field).is_empty() { return; }
+            let cursor = props_choice_current(field, *linked, date_fmt.as_ref());
+            *set_pick = Some(SetPick { field, cursor });
+        }
+    }
+
+    pub fn col_props_choices_move(&mut self, down: bool) {
+        if let ColMode::Props { set_pick: Some(p), .. } = &mut self.col_mode {
+            let n = props_choice_list(p.field).len();
+            if n == 0 { return; }
+            p.cursor = if down { (p.cursor + 1).min(n - 1) } else { p.cursor.saturating_sub(1) };
+        }
+    }
+
+    pub fn col_props_choices_cancel(&mut self) {
+        if let ColMode::Props { set_pick, .. } = &mut self.col_mode { *set_pick = None; }
+    }
+
+    /// ENTER on the list: write the choice into the box's copy of the setting.
+    ///
+    /// Into the box's copy, not the column: this box is buffered, so Esc on it
+    /// must still be able to throw the whole edit away.
+    pub fn col_props_choices_confirm(&mut self) {
+        let Some(p) = (match &self.col_mode {
+            ColMode::Props { set_pick, .. } => *set_pick,
+            _ => None,
+        }) else { return };
+        let Some(label) = props_choice_list(p.field).get(p.cursor).copied() else { return };
+        if let ColMode::Props { set_pick, linked, date_fmt, .. } = &mut self.col_mode {
+            match p.field {
+                PropsField::Link => *linked = label == "Yes",
+                _ => if let Some(f) = date_fmt.as_mut() {
+                    match p.field {
+                        PropsField::ShowDow  => f.show_dow  = label == "Yes",
+                        PropsField::ShowAmPm => f.show_ampm = label == "Yes",
+                        PropsField::Clock    => f.clock =
+                            if label == "24 hr" { Clock::Hr24 } else { Clock::Hr12 },
+                        PropsField::DateSep  => if let Some(c) = date_sep_of(label) {
+                            f.date_sep = c;
+                        },
+                        _ => {}
+                    }
+                },
+            }
+            *set_pick = None;
+        }
+    }
+
+    /// Whether the box's date settings still match the file's defaults.
+    ///
+    /// What the heading's parenthetical reports.  "The file's defaults" is
+    /// `DateFmt::default()` for now, because File Properties has no global
+    /// date settings to hold them yet.
+    pub fn col_props_on_defaults(&self) -> bool {
+        match &self.col_mode {
+            ColMode::Props { date_fmt: Some(f), .. } => *f == DateFmt::default(),
+            _ => true,
+        }
+    }
+
     pub fn col_props_cancel(&mut self) {
         self.col_mode = ColMode::Normal;
     }
 
     pub fn col_props_field_next(&mut self) {
         if let ColMode::Props { ref mut editing, .. } = self.col_mode { *editing = false; }
+        let ampm = self.col_props_ampm_shown();
         if let ColMode::Props { ref mut active_field, is_date, .. } = self.col_mode {
             *active_field = match active_field {
                 PropsField::Head        => PropsField::Width,
@@ -6785,7 +6922,9 @@ impl App {
                 PropsField::DateDisplay => PropsField::ShowDow,
                 PropsField::ShowDow     => PropsField::Clock,
                 PropsField::Clock       => PropsField::DateFmtCode,
-                PropsField::DateFmtCode => PropsField::ShowAmPm,
+                // "(Only if Clock set to 12 hr)": on a 24 hr clock the setting
+                // is not drawn, so the walk must not stop on it either.
+                PropsField::DateFmtCode => if ampm { PropsField::ShowAmPm } else { PropsField::DateSep },
                 PropsField::ShowAmPm    => PropsField::DateSep,
                 PropsField::DateSep     => PropsField::TimeSep,
                 PropsField::TimeSep     => PropsField::Head,
@@ -6795,6 +6934,7 @@ impl App {
 
     pub fn col_props_field_prev(&mut self) {
         if let ColMode::Props { ref mut editing, .. } = self.col_mode { *editing = false; }
+        let ampm = self.col_props_ampm_shown();
         if let ColMode::Props { ref mut active_field, is_date, .. } = self.col_mode {
             *active_field = match active_field {
                 PropsField::Head        => if is_date { PropsField::TimeSep } else { PropsField::Format },
@@ -6806,10 +6946,18 @@ impl App {
                 PropsField::Clock       => PropsField::ShowDow,
                 PropsField::DateFmtCode => PropsField::Clock,
                 PropsField::ShowAmPm    => PropsField::DateFmtCode,
-                PropsField::DateSep     => PropsField::ShowAmPm,
+                // The twin of the skip in `col_props_field_next`.
+                PropsField::DateSep     => if ampm { PropsField::ShowAmPm } else { PropsField::DateFmtCode },
                 PropsField::TimeSep     => PropsField::DateSep,
             };
         }
+    }
+
+    /// Whether `Show am/pm` is on show: the manual says "(Only if Clock set
+    /// to 12 hr)", so a 24 hr clock takes the setting off the box entirely.
+    pub fn col_props_ampm_shown(&self) -> bool {
+        matches!(&self.col_mode,
+                 ColMode::Props { date_fmt: Some(f), .. } if f.clock == Clock::Hr12)
     }
 
     pub fn col_props_left(&mut self) {
