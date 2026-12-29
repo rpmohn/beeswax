@@ -5,7 +5,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph},
 };
-use crate::app::{App, AskChoice, AssignMode, CatInsert, CatMode, ChoicesKind, ColFormField, ColMode, ColPos, ColScope, props_choice_list,
+use crate::app::{App, AskChoice, AssignMode, CatInsert, CatMode, ChoicesKind, ColFormField, ColMode, ColPos, ColScope, props_choice_list, date_code_label, DISPLAYS, TIME_SEPS, DATE_SEPS,
                  CursorPos, FilePropsField, FilePropsPasswordSub, FilterState, Mode,
                  PropsField, SUB_PICK_ROWS, SaveState, SecPropsField, SectionFormField, SectionInsert,
                  SectionMode, SortField, SortState, TimeField, cat_is_date,
@@ -29,7 +29,7 @@ const ITEM_MOVE_PREFIX:  &str = "    \u{2195} ";   // up-down arrow ↕ (item in
 const COL_MOVE_MARK:     &str = "\u{2194}";        // left-right arrow ↔ (column in flight)
 use crate::model::{FilterOp, SortNewItems, SortOn, SortOrder, SortSeq};
 use crate::model::ColFormat;
-use crate::model::{CategoryKind, Column, DateDisplay, Clock, DateFmtCode};
+use crate::model::{CategoryKind, Column, Clock, DateDisplay, DateFmt};
 use super::{catmgr, centered_rect, cursor_split, menu, pad_or_trunc, status_bar};
 
 /// The bottom line of the View screen.
@@ -905,12 +905,19 @@ pub fn render(frame: &mut Frame, app: &App) {
 
     // ── Column Properties modal ───────────────────────────────────────────────
     if let ColMode::Props { head_buf, head_cur, head_scroll, width_buf, width_cur, width_scroll,
+                            pattern_buf, pattern_cur, pattern_scroll,
                             format, date_fmt, active_field, is_date, editing, linked, .. } = &app.col_mode {
+        // A pattern says the whole cell, so the six settings under
+        // `Display date and/or time` are not settings at all while it is on:
+        // the clock, both separators, the day of week and the date code are
+        // all things the pattern itself spells out.  Leaving them drawn
+        // would offer two ways to ask for the same thing.
+        let custom = app.col_props_custom_p();
         // Agenda's two boxes, counted off the screenshots: a blank, the two
         // paired rows, a blank and Format for a Standard column; the same top
         // plus a rule, the date block's heading, its four rows and the sample
         // for a Date one.
-        let modal_h = if *is_date { 17u16 } else { 8u16 };
+        let modal_h = if !*is_date { 8u16 } else if app.col_props_custom_p() { 14u16 } else { 17u16 };
         let modal_rect = centered_rect(66, modal_h, area);
         frame.render_widget(Clear, modal_rect);
 
@@ -1025,24 +1032,30 @@ pub fn render(frame: &mut Frame, app: &App) {
 
         if *is_date {
             if let Some(fmt) = date_fmt {
-                let disp_label = match fmt.display {
-                    DateDisplay::Date     => "Date",
-                    DateDisplay::Time     => "Time",
-                    DateDisplay::DateTime => "Date and time",
+                // Agenda's own four labels, from the one table that also
+                // drives F3's list and the arrow keys.
+                // Just `Custom` on this row: the pattern has a row of its
+                // own below, and showing it twice meant showing it stale --
+                // the setting only takes the typed pattern on ENTER.
+                let disp_label = match &fmt.display {
+                    DateDisplay::Custom(_) => "Custom".to_string(),
+                    d => DISPLAYS.iter().find(|(_, x)| x == d)
+                                 .map_or("?".to_string(), |(l, _)| l.to_string()),
                 };
                 let clock_label = match fmt.clock {
                     Clock::Hr12 => "12 hr",
                     Clock::Hr24 => "24 hr",
                 };
-                let code_label = match fmt.code {
-                    DateFmtCode::MMDDYY   => "MM/DD/YY",
-                    DateFmtCode::DDMMYY   => "DD/MM/YY",
-                    DateFmtCode::YYYYMMDD => "YYYY/MM/DD",
-                };
+                // The bare code, as Agenda writes it.  It used to be spelt
+                // `MM/DD/YY`, with a separator baked into the label that
+                // contradicted the Date separator setting next to it.
+                let code_label = date_code_label(&fmt.code);
                 let dow_label   = if fmt.show_dow  { "Yes" } else { "No" };
                 let ampm_label  = if fmt.show_ampm { "Yes" } else { "No" };
-                let dsep_label  = fmt.date_sep.to_string();
-                let tsep_label  = fmt.time_sep.to_string();
+                let dsep_label  = DATE_SEPS.iter().find(|(_, c)| *c == fmt.date_sep)
+                                            .map_or("?", |(l, _)| *l).to_string();
+                let tsep_label  = TIME_SEPS.iter().find(|(_, t)| *t == fmt.time_sep)
+                                            .map_or("?", |(l, _)| *l).to_string();
 
                 let sample = format_date_value("2026-03-04 15:16:00", fmt);
 
@@ -1068,8 +1081,39 @@ pub fn render(frame: &mut Frame, app: &App) {
                 let right = |l: &str| pad_label(l, rval.saturating_sub(RLAB));
 
                 form_lines.push(Line::from(field_span(
-                    left(" Display date and/or time:"), disp_label.to_string(),
+                    left(" Display date and/or time:"), disp_label.clone(),
                     *active_field, PropsField::DateDisplay)));
+
+                if custom {
+                    // The pattern, and then nothing else: the Formatted
+                    // Sample below is the only live check that it says what
+                    // was meant, which is why it is kept.
+                    let on = *active_field == PropsField::Pattern;
+                    let mut spans = vec![Span::styled(
+                        pad_label(" Pattern:", LVAL), if on { dlabel_sel } else { dlabel })];
+                    let w = inner_w.saturating_sub(LVAL + 1);
+                    if on {
+                        spans.extend(super::setting_value_spans(
+                            pattern_buf, *pattern_cur, *pattern_scroll, w, *editing, rev));
+                    } else {
+                        spans.push(Span::raw(pattern_buf.clone()));
+                    }
+                    form_lines.push(Line::from(spans));
+                    // Off the buffer, not off the setting, so it answers
+                    // every keystroke.  It is the only live check that a
+                    // pattern says what was meant, which is the whole
+                    // reason for keeping it on this version of the box.
+                    let live = DateFmt {
+                        display: DateDisplay::Custom(pattern_buf.clone()),
+                        ..fmt.clone()
+                    };
+                    let live_sample = format_date_value("2026-03-04 15:16:00", &live);
+                    form_lines.push(Line::from(""));
+                    form_lines.push(centred("Formatted Sample", inner_w));
+                    form_lines.push(centred(&live_sample, inner_w));
+                    frame.render_widget(Paragraph::new(form_lines).style(app.theme.dialog), inner);
+                    return;
+                }
 
                 // "(Only if Clock set to 12 hr)": on a 24 hr clock Show
                 // am/pm is not a setting at all, so its half of the row goes
@@ -2529,7 +2573,7 @@ pub fn render_sec_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
         );
         // F1 help is the topmost layer.
         if *help {
-            super::viewmgr::render_date_help(frame, app, area, *fmt_code);
+            super::viewmgr::render_date_help(frame, app, area, fmt_code);
         }
         // F3 calendar sits on top of the dialog.
         if let Some((y, m, d)) = cal {
@@ -2942,23 +2986,29 @@ pub fn render_head_pick(frame: &mut Frame, app: &App, area: Rect) {
 /// list is short and the box is sized to it rather than to a fixed height.
 pub fn render_props_choices(frame: &mut Frame, app: &App, area: Rect) {
     let ColMode::Props { set_pick: Some(p), .. } = &app.col_mode else { return };
-    let entries = props_choice_list(p.field);
+    let ColMode::Props { date_fmt, .. } = &app.col_mode else { return };
+    let entries = props_choice_list(p.field, date_fmt.as_ref());
     if entries.is_empty() { return; }
 
     let rev = app.theme.item_selected_field;
     let label = match p.field {
-        PropsField::Link     => "Link with other sections",
-        PropsField::ShowDow  => "Show day of week",
-        PropsField::Clock    => "Clock",
-        PropsField::ShowAmPm => "Show am/pm",
-        PropsField::DateSep  => "Date separator",
-        _                    => "Setting",
+        PropsField::Link        => "Link with other sections",
+        PropsField::ShowDow     => "Show day of week",
+        PropsField::Clock       => "Clock",
+        PropsField::ShowAmPm    => "Show am/pm",
+        PropsField::DateSep     => "Date separator",
+        PropsField::DateDisplay => "Display date and/or time",
+        PropsField::DateFmtCode => "Date format",
+        PropsField::TimeSep     => "Time separator",
+        _                       => "Setting",
     };
 
     let w = (entries.iter().map(|e| e.chars().count()).max().unwrap_or(0) + 4)
                 .max(label.chars().count() + 10)
                 .max(20) as u16;
-    let h = entries.len() as u16 + 3;
+    // Date format offers twenty-one, which will not fit a short terminal, so
+    // the list scrolls rather than being drawn off the bottom of the screen.
+    let h = ((entries.len() as u16 + 3).min(area.height.saturating_sub(2))).max(5);
     let rect = centered_rect(w, h, area);
     frame.render_widget(Clear, rect);
 
@@ -2967,11 +3017,14 @@ pub fn render_props_choices(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(block.clone(), rect);
     let inner = block.inner(rect);
 
+    let list_h = inner.height.saturating_sub(1) as usize;
+    let offset = p.cursor.saturating_sub(list_h.saturating_sub(1))
+                  .min(entries.len().saturating_sub(list_h));
     let mut lines = vec![Line::from(Span::raw(format!(" Select {}", label)))];
-    for (i, e) in entries.iter().enumerate() {
+    for (i, e) in entries.iter().enumerate().skip(offset).take(list_h) {
         lines.push(Line::from(vec![
             Span::raw("  "),
-            if i == p.cursor { Span::styled(*e, rev) } else { Span::raw(*e) },
+            if i == p.cursor { Span::styled(e.clone(), rev) } else { Span::raw(e.clone()) },
         ]));
     }
     frame.render_widget(Paragraph::new(lines).style(app.theme.dialog), inner);

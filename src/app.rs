@@ -1,5 +1,5 @@
 use crate::menu::{MenuAction, MENU_BAR};
-use crate::model::{Category, CategoryKind, ColFormat, Column, DateFmt, DateDisplay, Clock, DateFmtCode, DateBound, OffsetUnit, DateFilter, DateFilterRange, FilterEntry, FilterOp, Item, Section, SectionSortMethod, SortNewItems, SortNa, SortOn, SortOrder, SortSeq, View};
+use crate::model::{Category, CategoryKind, ColFormat, Column, DateFmt, DateDisplay, Clock, DateFmtCode, TimeSep, DateSep, DateBound, OffsetUnit, DateFilter, DateFilterRange, FilterEntry, FilterOp, Item, Section, SectionSortMethod, SortNewItems, SortNa, SortOn, SortOrder, SortSeq, View};
 use crate::persist;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -269,7 +269,10 @@ pub enum ColFormField { Head, Width, InsertIn, Position }
 #[derive(Clone, Copy, PartialEq)]
 pub enum PropsField {
     Head, Width, Link, Format,
-    DateDisplay, ShowDow, Clock, DateFmtCode, ShowAmPm, DateSep, TimeSep,
+    /// Only on show while `DateDisplay` is `Custom`, which takes the six
+    /// settings after it off the box.
+    DateDisplay, Pattern,
+    ShowDow, Clock, DateFmtCode, ShowAmPm, DateSep, TimeSep,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -480,6 +483,13 @@ pub enum ColMode {
         width_buf:     String,
         width_cur:     usize,
         width_scroll:  usize,
+        /// The `Custom` pattern, while `Display date and/or time` is on it.
+        ///
+        /// A typed setting like the head and the width, so it waits for F2
+        /// the way they do, and keeps its own caret.
+        pattern_buf:   String,
+        pattern_cur:   usize,
+        pattern_scroll: usize,
         format:        ColFormat,
         date_fmt:      Option<DateFmt>,
         active_field:  PropsField,
@@ -945,29 +955,112 @@ pub struct SetPick {
     pub cursor: usize,
 }
 
+/// Agenda's twenty date codes, in its own order, as the Choices list spells
+/// them.  `Custom` is appended separately, since its label carries a pattern.
+pub static DATE_CODES: [(&str, DateFmtCode); 20] = [
+    ("MMDDYY",    DateFmtCode::MMDDYY),
+    ("MMDDYYYY",  DateFmtCode::MMDDYYYY),
+    ("DDMMYY",    DateFmtCode::DDMMYY),
+    ("DDMMYYYY",  DateFmtCode::DDMMYYYY),
+    ("YYMMDD",    DateFmtCode::YYMMDD),
+    ("YYYYMMDD",  DateFmtCode::YYYYMMDD),
+    ("YYDDMM",    DateFmtCode::YYDDMM),
+    ("YYYYDDMM",  DateFmtCode::YYYYDDMM),
+    ("MMMDD",     DateFmtCode::MMMDD),
+    ("MMMDDYY",   DateFmtCode::MMMDDYY),
+    ("MMMDDYYYY", DateFmtCode::MMMDDYYYY),
+    ("DDMMM",     DateFmtCode::DDMMM),
+    ("DDMMMYY",   DateFmtCode::DDMMMYY),
+    ("DDMMMYYYY", DateFmtCode::DDMMMYYYY),
+    ("<Day>#",    DateFmtCode::DayNumBare),
+    ("Day#",      DateFmtCode::DayNum),
+    ("<Week>#",   DateFmtCode::WeekNumBare),
+    ("Week#",     DateFmtCode::WeekNum),
+    ("Relative",  DateFmtCode::Relative),
+    ("Relative#", DateFmtCode::RelativeNum),
+];
+
+/// What the box writes on the `Date format` row.
+pub fn date_code_label(code: &DateFmtCode) -> String {
+    DATE_CODES.iter().find(|(_, c)| c == code)
+              .map_or("?".to_string(), |(l, _)| l.to_string())
+}
+
+/// Whether the column is on a pattern of its own, which takes the rest of
+/// the date settings off the box.
+pub fn display_is_custom(fmt: Option<&DateFmt>) -> bool {
+    matches!(fmt.map(|f| &f.display), Some(DateDisplay::Custom(_)))
+}
+
+/// The pattern itself, where there is one.
+pub fn custom_pattern(fmt: Option<&DateFmt>) -> Option<&str> {
+    match fmt.map(|f| &f.display) {
+        Some(DateDisplay::Custom(p)) => Some(p.as_str()),
+        _ => None,
+    }
+}
+
+/// What a new `Custom` starts from.
+pub const DEFAULT_PATTERN: &str = "yyyy-MM-dd h:mm a";
+
+/// Agenda's four display options, in its order.
+pub static DISPLAYS: [(&str, DateDisplay); 4] = [
+    ("Date only", DateDisplay::DateOnly),
+    ("Date time", DateDisplay::DateTime),
+    ("Time date", DateDisplay::TimeDate),
+    ("Time only", DateDisplay::TimeOnly),
+];
+
+/// Agenda's `:` and `hm`, then beeswax's two.
+pub static TIME_SEPS: [(&str, TimeSep); 4] = [
+    (":",      TimeSep::Colon),
+    (".",      TimeSep::Dot),
+    ("hm",     TimeSep::HM),
+    ("(none)", TimeSep::None),
+];
+
+/// Agenda's six date separators, then beeswax's own.  The two that are not
+/// punctuation are spelt out: a row drawn as one blank character, or as none
+/// at all, would be a row with nothing in it.
+pub static DATE_SEPS: [(&str, DateSep); 7] = [
+    ("/", DateSep::Slash),  ("-", DateSep::Hyphen), (".", DateSep::Period),
+    (",", DateSep::Comma),  ("(space)", DateSep::Space), (":", DateSep::Colon),
+    ("(none)", DateSep::None),
+];
+
 /// The Choices list Agenda offers for a setting, in Agenda's own order.
 ///
-/// Empty where there is nothing to offer: the head picks a category instead,
-/// and the width is typed.
-pub fn props_choice_list(field: PropsField) -> &'static [&'static str] {
+/// One table behind F3's list, the arrow keys and Space alike -- they used to
+/// be written out separately, which let the arrows walk an order the list did
+/// not have.  Empty where there is nothing to offer: the head picks a
+/// category instead, and the width is typed.
+pub fn props_choice_list(field: PropsField, fmt: Option<&DateFmt>) -> Vec<String> {
+    let owned = |xs: &[(&str, &str)]| xs.iter().map(|(l, _)| l.to_string()).collect();
     match field {
-        PropsField::Link        => &["Yes", "No"],
-        PropsField::ShowDow     => &["No", "Yes"],
-        PropsField::Clock       => &["24 hr", "12 hr"],
-        PropsField::ShowAmPm    => &["Yes", "No"],
-        // Agenda's own six.  The space is spelt out: a row drawn as one blank
-        // character would be a row with nothing in it.
-        PropsField::DateSep     => &["/", "-", ".", ",", "(space)", ":"],
-        // Still to come, each needing the model widened first: four display
-        // options where there are three, twenty date codes where there are
-        // three, and a time separator that cannot say `hm` while it is a char.
-        PropsField::DateDisplay | PropsField::DateFmtCode | PropsField::TimeSep => &[],
-        PropsField::Head | PropsField::Width | PropsField::Format => &[],
+        PropsField::Link     => owned(&[("Yes", ""), ("No", "")]),
+        PropsField::ShowDow  => owned(&[("No", ""), ("Yes", "")]),
+        PropsField::Clock    => owned(&[("24 hr", ""), ("12 hr", "")]),
+        PropsField::ShowAmPm => owned(&[("Yes", ""), ("No", "")]),
+        PropsField::DateSep  => DATE_SEPS.iter().map(|(l, _)| l.to_string()).collect(),
+        PropsField::TimeSep  => TIME_SEPS.iter().map(|(l, _)| l.to_string()).collect(),
+        PropsField::DateFmtCode => DATE_CODES.iter().map(|(l, _)| l.to_string()).collect(),
+        PropsField::DateDisplay => {
+            let mut v: Vec<String> = DISPLAYS.iter().map(|(l, _)| l.to_string()).collect();
+            // Last, after Agenda's four, because it is not one of them.
+            v.push(match custom_pattern(fmt) {
+                Some(p) => format!("Custom: {p}"),
+                None    => "Custom...".to_string(),
+            });
+            v
+        }
+        // Typed, not picked from a list, so no Choices to offer.
+        PropsField::Head | PropsField::Width | PropsField::Format
+        | PropsField::Pattern => Vec::new(),
     }
 }
 
 /// Which entry of that list the setting is on now.
-fn props_choice_current(field: PropsField, linked: bool, fmt: Option<&DateFmt>) -> usize {
+pub fn props_choice_current(field: PropsField, linked: bool, fmt: Option<&DateFmt>) -> usize {
     match field {
         PropsField::Link     => if linked { 0 } else { 1 },
         PropsField::ShowDow  => fmt.map_or(0, |f| if f.show_dow  { 1 } else { 0 }),
@@ -976,19 +1069,55 @@ fn props_choice_current(field: PropsField, linked: bool, fmt: Option<&DateFmt>) 
             Clock::Hr24 => 0,
             Clock::Hr12 => 1,
         }),
-        PropsField::DateSep  => fmt.and_then(|f| {
-            props_choice_list(field).iter().position(|c| date_sep_of(c) == Some(f.date_sep))
-        }).unwrap_or(0),
+        PropsField::DateSep  => fmt.and_then(|f|
+            DATE_SEPS.iter().position(|(_, c)| *c == f.date_sep)).unwrap_or(0),
+        PropsField::DateDisplay => fmt.map_or(0, |f| match &f.display {
+            DateDisplay::Custom(_) => DISPLAYS.len(),
+            d => DISPLAYS.iter().position(|(_, x)| x == d).unwrap_or(0),
+        }),
+        PropsField::TimeSep  => fmt.and_then(|f|
+            TIME_SEPS.iter().position(|(_, t)| *t == f.time_sep)).unwrap_or(0),
+        PropsField::DateFmtCode => fmt.and_then(|f|
+            DATE_CODES.iter().position(|(_, d)| *d == f.code)).unwrap_or(0),
         _ => 0,
     }
 }
 
-/// The character a `Date separator` entry stands for.
-fn date_sep_of(label: &str) -> Option<char> {
-    match label {
-        "(space)" => Some(' '),
-        other     => other.chars().next().filter(|_| other.chars().count() == 1),
+/// Put the setting on entry `idx` of its list.
+pub fn props_choice_apply(field: PropsField, idx: usize,
+                          linked: &mut bool, fmt: Option<&mut DateFmt>) {
+    if field == PropsField::Link { *linked = idx == 0; return; }
+    let Some(f) = fmt else { return };
+    match field {
+        PropsField::ShowDow     => f.show_dow  = idx == 1,
+        PropsField::ShowAmPm    => f.show_ampm = idx == 0,
+        PropsField::Clock       => f.clock = if idx == 0 { Clock::Hr24 } else { Clock::Hr12 },
+        PropsField::DateSep     => if let Some((_, c)) = DATE_SEPS.get(idx) { f.date_sep = *c; },
+        PropsField::TimeSep     => if let Some((_, t)) = TIME_SEPS.get(idx) { f.time_sep = *t; },
+        PropsField::DateFmtCode => if let Some((_, c)) = DATE_CODES.get(idx) { f.code = *c; },
+        PropsField::DateDisplay => match DISPLAYS.get(idx) {
+            Some((_, d)) => f.display = d.clone(),
+            // Past Agenda's four is Custom.  An existing pattern is kept, so
+            // picking it again does not wipe what was typed.
+            None => if !matches!(f.display, DateDisplay::Custom(_)) {
+                f.display = DateDisplay::Custom(DEFAULT_PATTERN.to_string());
+            },
+        },
+        _ => {}
     }
+}
+
+/// Step a setting one entry along its list, the arrows' and Space's job.
+///
+/// Wraps, as the hand-written cyclers it replaces did.
+fn props_choice_step(field: PropsField, forward: bool,
+                     linked: &mut bool, fmt: Option<&mut DateFmt>) {
+    let list_len = props_choice_list(field, fmt.as_deref()).len();
+    if list_len == 0 { return; }
+    let cur = props_choice_current(field, *linked, fmt.as_deref());
+    let next = if forward { (cur + 1) % list_len }
+               else       { (cur + list_len - 1) % list_len };
+    props_choice_apply(field, next, linked, fmt);
 }
 
 impl HeadPick {
@@ -1647,7 +1776,7 @@ fn find_date_fmt_code(view: &View, cat_id: usize) -> DateFmtCode {
     view.sections.iter().flat_map(|s| s.columns.iter())
         .find(|c| c.cat_id == cat_id)
         .and_then(|c| c.date_fmt.as_ref())
-        .map(|f| f.code)
+        .map(|f| f.code.clone())
         .unwrap_or(DateFmtCode::MMDDYY)
 }
 
@@ -1665,13 +1794,15 @@ fn format_date_bound(b: &DateBound) -> String {
 
 /// A `DateBound` as it appears in the bracket notation: absolute dates in the
 /// view's date format, relative bounds as the keyword the user typed.
-fn format_date_bound_display(b: &DateBound, code: DateFmtCode) -> String {
+fn format_date_bound_display(b: &DateBound, code: &DateFmtCode) -> String {
     match b {
-        DateBound::Absolute(d) => match code {
-            DateFmtCode::MMDDYY   => d.format("%m/%d/%y").to_string(),
-            DateFmtCode::DDMMYY   => d.format("%d/%m/%y").to_string(),
-            DateFmtCode::YYYYMMDD => d.format("%Y/%m/%d").to_string(),
-        },
+        // Through the column formatter, so the bracket notation follows
+        // whichever of the twenty codes the column is on.  It used to spell
+        // out three of them and would have shown the rest as the first.
+        DateBound::Absolute(d) => {
+            use chrono::Datelike;
+            format_date_part(d.year(), d.month(), d.day(), code, DateSep::Slash)
+        }
         _ => format_date_bound(b),
     }
 }
@@ -1683,7 +1814,7 @@ fn format_date_bound_display(b: &DateBound, code: DateFmtCode) -> String {
 ///   `When(↔12/30/90)`           When dates through 12/30/90
 ///   `When(12/26/90↔)`           When dates from 12/26/90 on
 ///   `When-(today)`              When dates other than today (outside range)
-fn format_filter_term(name: &str, op: FilterOp, df: Option<&DateFilter>, code: DateFmtCode) -> String {
+fn format_filter_term(name: &str, op: FilterOp, df: Option<&DateFilter>, code: &DateFmtCode) -> String {
     let assigned = df.map_or(op == FilterOp::Include, |d| d.assigned);
     let mut out  = String::new();
     if !assigned { out.push('-'); }
@@ -1721,7 +1852,7 @@ fn date_filter_cal_open(fs: &mut FilterState) {
         _ => return,   // no date to pick on the Show or Items-should-be rows
     };
     let today = chrono::Local::now().date_naive();
-    let seed  = parse_date_bound(buf, *fmt_code)
+    let seed  = parse_date_bound(buf, fmt_code)
         .map(|b| resolve_date_bound(&b, today))
         .unwrap_or(today);
     *cal = Some((seed.year(), seed.month(), seed.day()));
@@ -1741,7 +1872,7 @@ fn date_filter_cal_confirm(fs: &mut FilterState) {
     let Some((y, m, d)) = *cal else { return };
     *cal = None;
     let Some(date) = chrono::NaiveDate::from_ymd_opt(y, m, d) else { return };
-    let text = format_date_bound_display(&DateBound::Absolute(date), *fmt_code);
+    let text = format_date_bound_display(&DateBound::Absolute(date), fmt_code);
     let len  = text.chars().count();
     match active_field {
         DateFilterField::Start => { *start_buf = text; *start_cur = len; }
@@ -1777,7 +1908,7 @@ fn date_filter_field_invalid(fs: &FilterState) -> bool {
         DateFilterField::End   => end_buf,
         _ => return false,
     };
-    !buf.trim().is_empty() && parse_date_bound(buf, *fmt_code).is_none()
+    !buf.trim().is_empty() && parse_date_bound(buf, fmt_code).is_none()
 }
 
 /// Refuse to leave a field holding an unparseable date, flashing it instead.
@@ -1797,7 +1928,7 @@ fn date_filter_block_exit(fs: &mut FilterState) -> bool {
 /// Recognizes relative keywords (today, yesterday, tomorrow, weekday names),
 /// Agenda's token dates (`t`, `t+1`, `w-2`, `m+5`, `y-1`) and absolute dates in
 /// ISO or locale format.
-fn parse_date_bound(s: &str, fmt_code: DateFmtCode) -> Option<DateBound> {
+fn parse_date_bound(s: &str, fmt_code: &DateFmtCode) -> Option<DateBound> {
     let lower = s.trim().to_lowercase();
     if lower.is_empty() { return None; }
     // Relative keywords come from the same table the natural-language parser uses,
@@ -2608,7 +2739,7 @@ pub fn parse_natural_date(
 
 /// Parse a date string that uses `/`, `.`, or `-` as a separator.
 /// Uses `fmt_code` to determine MM/DD vs DD/MM field order.
-fn parse_date_fields(s: &str, fmt_code: DateFmtCode, default_year: i32) -> Option<(i32, u32, u32)> {
+fn parse_date_fields(s: &str, fmt_code: &DateFmtCode, default_year: i32) -> Option<(i32, u32, u32)> {
     let sep = if s.contains('/') { '/' }
               else if s.contains('.') { '.' }
               else if s.contains('-') { '-' }
@@ -2687,7 +2818,7 @@ fn parse_date_token(s: &str) -> Option<(i32, u32, u32)> {
     })
 }
 
-pub fn parse_date_input(s: &str, fmt_code: DateFmtCode) -> Option<(i32, u32, u32, u32, u32, u32)> {
+pub fn parse_date_input(s: &str, fmt_code: &DateFmtCode) -> Option<(i32, u32, u32, u32, u32, u32)> {
     let s = s.trim();
     if s.is_empty() { return None; }
     // Full ISO datetime/date takes priority
@@ -2742,36 +2873,211 @@ pub fn format_date_value(stored: &str, fmt: &DateFmt) -> String {
     let Some((year, month, day, hour, min, _sec)) = parse_datetime(stored) else {
         return stored.to_string();
     };
-    let ds = fmt.date_sep;
-    let ts = fmt.time_sep;
-    let date_str = match fmt.code {
-        DateFmtCode::MMDDYY   => format!("{:02}{}{:02}{}{:02}", month, ds, day,   ds, year % 100),
-        DateFmtCode::DDMMYY   => format!("{:02}{}{:02}{}{:02}", day,   ds, month, ds, year % 100),
-        DateFmtCode::YYYYMMDD => format!("{:04}{}{:02}{}{:02}", year,  ds, month, ds, day),
-    };
-    let time_str = match fmt.clock {
-        Clock::Hr24 => format!("{:02}{}{:02}", hour, ts, min),
-        Clock::Hr12 => {
-            let h12  = if hour == 0 { 12 } else if hour > 12 { hour - 12 } else { hour };
-            let ampm = if hour < 12 { "am" } else { "pm" };
-            if fmt.show_ampm {
-                format!("{}{}{:02}{}", h12, ts, min, ampm)
-            } else {
-                format!("{}{}{:02}", h12, ts, min)
-            }
-        }
-    };
+    // A pattern says the whole cell, so none of the assembly below applies
+    // to it: not the separators, not the clock, not the day of week.  That
+    // is the point of the setting, and why it sits on `Display date and/or
+    // time` rather than under `Date format`.
+    if let DateDisplay::Custom(pat) = &fmt.display {
+        return format_custom(year, month, day, hour, min, pat);
+    }
+    let date_str = format_date_part(year, month, day, &fmt.code, fmt.date_sep);
+    let time_str = format_time_part(hour, min, fmt);
     let body = match fmt.display {
-        DateDisplay::Date     => date_str,
-        DateDisplay::Time     => time_str,
+        DateDisplay::DateOnly => date_str,
+        DateDisplay::TimeOnly => time_str,
         DateDisplay::DateTime => format!("{} {}", date_str, time_str),
+        // Agenda's `Time Date`...12:15pm 11/30/90, which beeswax could not
+        // say at all while DateDisplay had three variants.
+        DateDisplay::TimeDate => format!("{} {}", time_str, date_str),
+        // Returned above, before any of this was assembled.
+        DateDisplay::Custom(_) => unreachable!("a pattern is rendered on its own"),
     };
-    if fmt.show_dow && !matches!(fmt.display, DateDisplay::Time) {
-        static DOW: [&str; 7] = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-        let dow = date_dow(year, month, day) as usize;
-        format!("{} {}", DOW[dow], body)
+    if fmt.show_dow && !matches!(fmt.display, DateDisplay::TimeOnly) {
+        format!("{} {}", DOW_ABBR[date_dow(year, month, day) as usize], body)
     } else {
         body
+    }
+}
+
+static DOW_ABBR: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+static MON_ABBR: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                               "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/// The day of the year, 1 for 1 January.
+pub fn day_of_year(year: i32, month: u32, day: u32) -> u32 {
+    (1..month).map(|m| days_in_month(year, m)).sum::<u32>() + day
+}
+
+/// The week of the year as Agenda counts it: whole weeks elapsed.
+///
+/// The help file's one worked example is 30 Nov 1990, day 334, `Week 47`.
+/// 334 / 7 is 47 and (334 - 1) / 7 + 1 is 48, so Agenda is counting complete
+/// weeks rather than numbering them -- which means the first six days of
+/// January come out as week 0.  That falls out of the only example there is;
+/// it is worth checking against the real program.
+pub fn week_of_year(year: i32, month: u32, day: u32) -> u32 {
+    day_of_year(year, month, day) / 7
+}
+
+/// How the date half is written, for one of the twenty codes or a pattern.
+pub fn format_date_part(year: i32, month: u32, day: u32,
+                        code: &DateFmtCode, sep: DateSep) -> String {
+    let yy  = year.rem_euclid(100);
+    let mon = MON_ABBR[(month as usize).clamp(1, 12) - 1];
+    let ds  = sep.as_str();
+    let three = |a: String, b: String, c: String| format!("{a}{ds}{b}{ds}{c}");
+    match code {
+        DateFmtCode::MMDDYY    => three(format!("{month:02}"), format!("{day:02}"), format!("{yy:02}")),
+        DateFmtCode::MMDDYYYY  => three(format!("{month:02}"), format!("{day:02}"), format!("{year:04}")),
+        DateFmtCode::DDMMYY    => three(format!("{day:02}"), format!("{month:02}"), format!("{yy:02}")),
+        DateFmtCode::DDMMYYYY  => three(format!("{day:02}"), format!("{month:02}"), format!("{year:04}")),
+        DateFmtCode::YYMMDD    => three(format!("{yy:02}"), format!("{month:02}"), format!("{day:02}")),
+        DateFmtCode::YYYYMMDD  => three(format!("{year:04}"), format!("{month:02}"), format!("{day:02}")),
+        DateFmtCode::YYDDMM    => three(format!("{yy:02}"), format!("{day:02}"), format!("{month:02}")),
+        DateFmtCode::YYYYDDMM  => three(format!("{year:04}"), format!("{day:02}"), format!("{month:02}")),
+        DateFmtCode::MMMDD     => format!("{mon}{ds}{day:02}"),
+        DateFmtCode::MMMDDYY   => three(mon.to_string(), format!("{day:02}"), format!("{yy:02}")),
+        DateFmtCode::MMMDDYYYY => three(mon.to_string(), format!("{day:02}"), format!("{year:04}")),
+        DateFmtCode::DDMMM     => format!("{day:02}{ds}{mon}"),
+        DateFmtCode::DDMMMYY   => three(format!("{day:02}"), mon.to_string(), format!("{yy:02}")),
+        DateFmtCode::DDMMMYYYY => three(format!("{day:02}"), mon.to_string(), format!("{year:04}")),
+        DateFmtCode::DayNumBare  => format!("{}", day_of_year(year, month, day)),
+        DateFmtCode::DayNum      => format!("Day {}", day_of_year(year, month, day)),
+        DateFmtCode::WeekNumBare => format!("{}", week_of_year(year, month, day)),
+        DateFmtCode::WeekNum     => format!("Week {}", week_of_year(year, month, day)),
+        DateFmtCode::Relative    => format_relative(year, month, day, false),
+        DateFmtCode::RelativeNum => format_relative(year, month, day, true),
+    }
+}
+
+/// A date told against today, bare (`7 days`) or in words (`next Fri`).
+///
+/// Agenda's examples are `Relative`...next Fri and `Relative#`...7 days, so
+/// the numbered form counts days and the worded one names the day.
+pub fn format_relative(year: i32, month: u32, day: u32, numbered: bool) -> String {
+    use chrono::NaiveDate;
+    let (ty, tm, td) = today();
+    let (Some(then), Some(now)) = (NaiveDate::from_ymd_opt(year, month, day),
+                                   NaiveDate::from_ymd_opt(ty, tm, td))
+    else {
+        return format!("{month:02}/{day:02}/{:02}", year.rem_euclid(100));
+    };
+    let diff = (then - now).num_days();
+    if numbered {
+        return match diff {
+            0 => "today".to_string(),
+            d if d > 0 => format!("{d} day{}", if d == 1 { "" } else { "s" }),
+            d => format!("{} day{} ago", -d, if d == -1 { "" } else { "s" }),
+        };
+    }
+    let dow = DOW_ABBR[date_dow(year, month, day) as usize];
+    match diff {
+        0            => "today".to_string(),
+        1            => "tomorrow".to_string(),
+        -1           => "yesterday".to_string(),
+        2..=7        => format!("next {dow}"),
+        -7..=-2      => format!("last {dow}"),
+        // Past a week either way the day name stops locating it, so fall
+        // back to a date rather than saying "next Fri" about next year.
+        d if d > 0   => format!("in {d} days"),
+        d            => format!("{} days ago", -d),
+    }
+}
+
+/// beeswax's own pattern, for what Agenda's settings cannot say.
+///
+/// The spelling is Unicode CLDR's, which is what Java, ICU and JavaScript's
+/// `Intl` all use, so it is the one most people have already met:
+///
+/// | | | | |
+/// |---|---|---|---|
+/// | `yyyy` `yy` | year | `HH` `H` | hour, 0-23 |
+/// | `MMM` `MM` `M` | month, as `Nov` / `11` / `11` | `hh` `h` | hour, 1-12 |
+/// | `dd` `d` | day of the month | `mm` `m` | minute |
+/// | `EEE` | day of the week, `Fri` | `ss` `s` | second |
+/// | `D` | day of the year | `a` `A` | `am` / `AM` |
+/// | `w` | week of the year | | |
+///
+/// Case matters, and that is the point: `MM` is the month and `mm` the
+/// minute.  Spreadsheet formats spell both `mm` and tell them apart by what
+/// precedes them, which is the one thing about that syntax worth not
+/// copying.  Text in single quotes is kept as it stands, `''` is a literal
+/// quote, and anything else passes through.  Longer tokens are matched
+/// first, so `MMM` never reads as `MM` and a stray `M`.
+pub fn format_custom(year: i32, month: u32, day: u32,
+                     hour: u32, min: u32, pat: &str) -> String {
+    let h12 = if hour % 12 == 0 { 12 } else { hour % 12 };
+    let mon = MON_ABBR[(month as usize).clamp(1, 12) - 1];
+    let dow = DOW_ABBR[date_dow(year, month, day) as usize];
+    let out_for = |tok: &str| -> Option<String> { Some(match tok {
+        "yyyy" => format!("{year:04}"),
+        "yy"   => format!("{:02}", year.rem_euclid(100)),
+        "MMM"  => mon.to_string(),
+        "MM"   => format!("{month:02}"),
+        "M"    => format!("{month}"),
+        "dd"   => format!("{day:02}"),
+        "d"    => format!("{day}"),
+        "EEE"  => dow.to_string(),
+        "D"    => format!("{}", day_of_year(year, month, day)),
+        "w"    => format!("{}", week_of_year(year, month, day)),
+        "HH"   => format!("{hour:02}"),
+        "H"    => format!("{hour}"),
+        "hh"   => format!("{h12:02}"),
+        "h"    => format!("{h12}"),
+        "mm"   => format!("{min:02}"),
+        "m"    => format!("{min}"),
+        // Seconds are not kept on a stored value, so they are always nought
+        // rather than silently showing the minute again.
+        "ss"   => "00".to_string(),
+        "s"    => "0".to_string(),
+        "a"    => (if hour < 12 { "am" } else { "pm" }).to_string(),
+        "A"    => (if hour < 12 { "AM" } else { "PM" }).to_string(),
+        _      => return None,
+    })};
+
+    const TOKENS: [&str; 20] = ["yyyy", "yy", "MMM", "MM", "M", "dd", "d", "EEE",
+                                "D", "w", "HH", "H", "hh", "h", "mm", "m",
+                                "ss", "s", "a", "A"];
+    let cs: Vec<char> = pat.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < cs.len() {
+        if cs[i] == '\'' {
+            i += 1;
+            // '' inside a quoted run, or on its own, is one literal quote.
+            if i < cs.len() && cs[i] == '\'' { out.push('\''); i += 1; continue; }
+            while i < cs.len() && cs[i] != '\'' { out.push(cs[i]); i += 1; }
+            i += 1;
+            continue;
+        }
+        let rest: String = cs[i..].iter().collect();
+        match TOKENS.iter().find(|t| rest.starts_with(**t)) {
+            Some(t) => { out.push_str(&out_for(t).unwrap_or_default()); i += t.chars().count(); }
+            None    => { out.push(cs[i]); i += 1; }
+        }
+    }
+    out
+}
+
+/// How the time half is written.
+fn format_time_part(hour: u32, min: u32, fmt: &DateFmt) -> String {
+    let (h, suffix) = match fmt.clock {
+        Clock::Hr24 => (format!("{hour:02}"), ""),
+        Clock::Hr12 => {
+            let h12 = if hour == 0 { 12 } else if hour > 12 { hour - 12 } else { hour };
+            (format!("{h12}"), if !fmt.show_ampm { "" }
+                               else if hour < 12 { "am" } else { "pm" })
+        }
+    };
+    match fmt.time_sep {
+        TimeSep::Colon => format!("{h}:{min:02}{suffix}"),
+        TimeSep::Dot   => format!("{h}.{min:02}{suffix}"),
+        TimeSep::None  => format!("{h}{min:02}{suffix}"),
+        // Agenda's `hm`...1h30m.  This one takes a space before am/pm, where
+        // the others run straight on: `5h29m pm`, not `5h29mpm`, which is
+        // what composing them literally gave and read as one word.
+        TimeSep::HM if suffix.is_empty() => format!("{h}h{min:02}m"),
+        TimeSep::HM    => format!("{h}h{min:02}m {suffix}"),
     }
 }
 
@@ -3053,14 +3359,6 @@ fn item_n_rows(item: &Item, columns: &[Column], cats: &[Category]) -> usize {
         })
         .max()
         .unwrap_or(1)
-}
-
-fn cycle_date_sep_next(c: char) -> char {
-    match c { '/' => '-', '-' => '.', '.' => ' ', _ => '/' }
-}
-
-fn cycle_date_sep_prev(c: char) -> char {
-    match c { '/' => ' ', '-' => '/', '.' => '-', ' ' => '.', _ => '/' }
 }
 
 /// Today's date on the local clock.
@@ -4820,8 +5118,8 @@ impl App {
                 {
                     let trimmed  = buffer.trim();
                     let fmt_code = self.col_at(col_idx).and_then(|c| c.date_fmt.as_ref())
-                        .map(|f| f.code).unwrap_or(DateFmtCode::MMDDYY);
-                    if !trimmed.is_empty() && parse_date_input(trimmed, fmt_code).is_none() {
+                        .map(|f| f.code.clone()).unwrap_or(DateFmtCode::MMDDYY);
+                    if !trimmed.is_empty() && parse_date_input(trimmed, &fmt_code).is_none() {
                         return; // Stay in edit mode — invalid date
                     }
                 }
@@ -4899,13 +5197,13 @@ impl App {
                             let cat_id   = cell_col.cat_id;
                             let is_date  = cell_col.date_fmt.is_some();
                             let fmt_code = cell_col.date_fmt.as_ref()
-                                .map(|f| f.code).unwrap_or(DateFmtCode::MMDDYY);
+                                .map(|f| f.code.clone()).unwrap_or(DateFmtCode::MMDDYY);
                             let (s, i)   = (*section, *item);
                             let gi = self.global_item_idx(s, i);
                             if is_date {
                                 // Normalize date values to YYYY-MM-DD HH:MM:SS
                                 let final_text = if !text.is_empty() {
-                                    if let Some((y, mo, d, h, mi, sec)) = parse_date_input(&text, fmt_code) {
+                                    if let Some((y, mo, d, h, mi, sec)) = parse_date_input(&text, &fmt_code) {
                                         format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", y, mo, d, h, mi, sec)
                                     } else {
                                         text.clone()
@@ -6584,6 +6882,8 @@ impl App {
         let is_date   = col.date_fmt.is_some();
         let date_fmt  = col.date_fmt.clone();
         let format    = col.format;
+        let pattern_buf = custom_pattern(date_fmt.as_ref()).unwrap_or("").to_string();
+        let pattern_cur = pattern_buf.chars().count();
         self.col_mode = ColMode::Props {
             editing: false,
             pre_edit: None,
@@ -6592,6 +6892,7 @@ impl App {
             set_pick: None,
             head_buf, head_cur, head_scroll: head_cur.saturating_sub(8),
             width_buf, width_cur, width_scroll: width_cur.saturating_sub(34),
+            pattern_buf, pattern_cur, pattern_scroll: pattern_cur.saturating_sub(30),
             format, date_fmt, active_field: PropsField::Head, is_date,
             linked: col.linked,
         };
@@ -6600,8 +6901,19 @@ impl App {
     pub fn col_props_confirm(&mut self) {
         self.push_undo();
         let old = std::mem::replace(&mut self.col_mode, ColMode::Normal);
-        if let ColMode::Props { head_buf, head_picked, width_buf, format, date_fmt,
-                                linked, .. } = old {
+        if let ColMode::Props { head_buf, head_picked, width_buf, format, mut date_fmt,
+                                linked, pattern_buf, .. } = old {
+            // The pattern is typed into its own buffer, so ENTER is what puts
+            // it back into the setting -- the same way the head and the width
+            // wait in theirs.  An emptied one falls back to the default
+            // rather than rendering every value in the column as nothing.
+            if let Some(f) = date_fmt.as_mut() {
+                if let DateDisplay::Custom(_) = f.display {
+                    let p = pattern_buf.trim();
+                    f.display = DateDisplay::Custom(
+                        if p.is_empty() { DEFAULT_PATTERN.to_string() } else { p.to_string() });
+                }
+            }
             let sec = self.cur_sec();
             let Some(idx) = self.col_cursor.checked_sub(1) else { return };
             // The head the column had on the way in: a linked edit travels to
@@ -6683,6 +6995,7 @@ impl App {
     /// reached the file yet, so Esc is what puts a cleared setting back.
     pub fn col_props_clear_field(&mut self) {
         if let ColMode::Props { active_field, width_buf, width_cur, width_scroll,
+                                pattern_buf, pattern_cur, pattern_scroll,
                                 editing: false, .. }
             = &mut self.col_mode
         {
@@ -6690,6 +7003,9 @@ impl App {
                 // An emptied width reads as the default when the box is
                 // confirmed, `col_props_confirm` parsing it with unwrap_or(12).
                 PropsField::Width => { width_buf.clear(); *width_cur = 0; *width_scroll = 0; }
+                // An emptied pattern falls back to the default on ENTER,
+                // rather than rendering every value as nothing at all.
+                PropsField::Pattern => { pattern_buf.clear(); *pattern_cur = 0; *pattern_scroll = 0; }
                 // Not the head: `col_props_confirm` skips an empty name, so
                 // clearing it would show a blank setting that came back on
                 // ENTER.  Agenda documents DEL for the settings that can be
@@ -6701,14 +7017,16 @@ impl App {
 
     /// F2 (EDIT) or `i`: open the active typed setting for text.
     pub fn col_props_begin_edit(&mut self) {
-        let ColMode::Props { active_field, head_buf, width_buf, .. } = &self.col_mode else { return };
+        let ColMode::Props { active_field, head_buf, width_buf, pattern_buf, .. } = &self.col_mode else { return };
         let before = match active_field {
-            PropsField::Head  => head_buf.clone(),
-            PropsField::Width => width_buf.clone(),
+            PropsField::Head    => head_buf.clone(),
+            PropsField::Width   => width_buf.clone(),
+            PropsField::Pattern => pattern_buf.clone(),
             _ => return,
         };
         if let ColMode::Props { active_field, editing, pre_edit, head_cur, head_scroll,
-                                width_cur, width_scroll, .. } = &mut self.col_mode {
+                                width_cur, width_scroll, pattern_cur, pattern_scroll,
+                                .. } = &mut self.col_mode {
             // The caret opens on the first character, not past the last.
             //
             // Every editor that predates these boxes already opened that way
@@ -6723,8 +7041,9 @@ impl App {
             // The scroll goes back to nought with it, or a long value would
             // open scrolled to an end the caret is no longer at.
             match active_field {
-                PropsField::Head  => { *head_cur  = 0; *head_scroll  = 0; }
-                PropsField::Width => { *width_cur = 0; *width_scroll = 0; }
+                PropsField::Head    => { *head_cur    = 0; *head_scroll    = 0; }
+                PropsField::Width   => { *width_cur   = 0; *width_scroll   = 0; }
+                PropsField::Pattern => { *pattern_cur = 0; *pattern_scroll = 0; }
                 _ => {}
             }
             *editing  = true;
@@ -6752,6 +7071,7 @@ impl App {
         }) else { return };
         if let ColMode::Props { active_field, head_buf, head_cur, head_scroll,
                                 width_buf, width_cur, width_scroll,
+                                pattern_buf, pattern_cur, pattern_scroll,
                                 editing, pre_edit, .. } = &mut self.col_mode
         {
             match active_field {
@@ -6760,6 +7080,10 @@ impl App {
                 }
                 PropsField::Width => {
                     *width_cur = before.chars().count(); *width_scroll = 0; *width_buf = before;
+                }
+                PropsField::Pattern => {
+                    *pattern_cur = before.chars().count(); *pattern_scroll = 0;
+                    *pattern_buf = before;
                 }
                 _ => {}
             }
@@ -6843,15 +7167,15 @@ impl App {
     pub fn col_props_choices_open(&mut self) {
         if let ColMode::Props { active_field, set_pick, linked, date_fmt, .. } = &mut self.col_mode {
             let field = *active_field;
-            if props_choice_list(field).is_empty() { return; }
+            if props_choice_list(field, date_fmt.as_ref()).is_empty() { return; }
             let cursor = props_choice_current(field, *linked, date_fmt.as_ref());
             *set_pick = Some(SetPick { field, cursor });
         }
     }
 
     pub fn col_props_choices_move(&mut self, down: bool) {
-        if let ColMode::Props { set_pick: Some(p), .. } = &mut self.col_mode {
-            let n = props_choice_list(p.field).len();
+        if let ColMode::Props { set_pick: Some(p), date_fmt, .. } = &mut self.col_mode {
+            let n = props_choice_list(p.field, date_fmt.as_ref()).len();
             if n == 0 { return; }
             p.cursor = if down { (p.cursor + 1).min(n - 1) } else { p.cursor.saturating_sub(1) };
         }
@@ -6865,30 +7189,35 @@ impl App {
     ///
     /// Into the box's copy, not the column: this box is buffered, so Esc on it
     /// must still be able to throw the whole edit away.
+    /// Seed the pattern buffer when `Custom` is newly chosen.
+    ///
+    /// The buffer is what the box draws and what F2 edits, so it has to
+    /// follow the setting -- but only on the way in.  Re-picking `Custom`
+    /// when it is already on must not wipe a pattern already typed, which
+    /// lives in the buffer and has not reached the setting yet.
+    fn col_props_seed_pattern(&mut self) {
+        if let ColMode::Props { date_fmt, pattern_buf, pattern_cur, pattern_scroll, .. }
+            = &mut self.col_mode
+        {
+            if let Some(p) = custom_pattern(date_fmt.as_ref()) {
+                *pattern_buf    = p.to_string();
+                *pattern_cur    = pattern_buf.chars().count();
+                *pattern_scroll = 0;
+            }
+        }
+    }
+
     pub fn col_props_choices_confirm(&mut self) {
         let Some(p) = (match &self.col_mode {
             ColMode::Props { set_pick, .. } => *set_pick,
             _ => None,
         }) else { return };
-        let Some(label) = props_choice_list(p.field).get(p.cursor).copied() else { return };
+        let was_custom = self.col_props_custom_p();
         if let ColMode::Props { set_pick, linked, date_fmt, .. } = &mut self.col_mode {
-            match p.field {
-                PropsField::Link => *linked = label == "Yes",
-                _ => if let Some(f) = date_fmt.as_mut() {
-                    match p.field {
-                        PropsField::ShowDow  => f.show_dow  = label == "Yes",
-                        PropsField::ShowAmPm => f.show_ampm = label == "Yes",
-                        PropsField::Clock    => f.clock =
-                            if label == "24 hr" { Clock::Hr24 } else { Clock::Hr12 },
-                        PropsField::DateSep  => if let Some(c) = date_sep_of(label) {
-                            f.date_sep = c;
-                        },
-                        _ => {}
-                    }
-                },
-            }
+            props_choice_apply(p.field, p.cursor, linked, date_fmt.as_mut());
             *set_pick = None;
         }
+        if !was_custom { self.col_props_seed_pattern(); }
     }
 
     /// Whether the box's date settings still match the file's defaults.
@@ -6910,6 +7239,7 @@ impl App {
     pub fn col_props_field_next(&mut self) {
         if let ColMode::Props { ref mut editing, .. } = self.col_mode { *editing = false; }
         let ampm = self.col_props_ampm_shown();
+        let custom = self.col_props_custom_p();
         if let ColMode::Props { ref mut active_field, is_date, .. } = self.col_mode {
             *active_field = match active_field {
                 PropsField::Head        => PropsField::Width,
@@ -6919,7 +7249,11 @@ impl App {
                 PropsField::Width       => PropsField::Link,
                 PropsField::Link        => if is_date { PropsField::DateDisplay } else { PropsField::Format },
                 PropsField::Format      => PropsField::Head,
-                PropsField::DateDisplay => PropsField::ShowDow,
+                // A pattern replaces everything below it, so the walk goes
+                // to the pattern and then round again.
+                PropsField::DateDisplay => if custom { PropsField::Pattern }
+                                           else      { PropsField::ShowDow },
+                PropsField::Pattern     => PropsField::Head,
                 PropsField::ShowDow     => PropsField::Clock,
                 PropsField::Clock       => PropsField::DateFmtCode,
                 // "(Only if Clock set to 12 hr)": on a 24 hr clock the setting
@@ -6935,12 +7269,16 @@ impl App {
     pub fn col_props_field_prev(&mut self) {
         if let ColMode::Props { ref mut editing, .. } = self.col_mode { *editing = false; }
         let ampm = self.col_props_ampm_shown();
+        let custom = self.col_props_custom_p();
         if let ColMode::Props { ref mut active_field, is_date, .. } = self.col_mode {
             *active_field = match active_field {
-                PropsField::Head        => if is_date { PropsField::TimeSep } else { PropsField::Format },
+                PropsField::Head        => if !is_date { PropsField::Format }
+                                           else if custom { PropsField::Pattern }
+                                           else { PropsField::TimeSep },
                 PropsField::Width       => PropsField::Head,
                 PropsField::Link        => PropsField::Width,
                 PropsField::Format      => PropsField::Link,
+                PropsField::Pattern     => PropsField::DateDisplay,
                 PropsField::DateDisplay => PropsField::Link,
                 PropsField::ShowDow     => PropsField::DateDisplay,
                 PropsField::Clock       => PropsField::ShowDow,
@@ -6953,6 +7291,13 @@ impl App {
         }
     }
 
+    /// Whether the box is on a pattern, which takes the date settings below
+    /// `Display date and/or time` off it and puts `Pattern` in their place.
+    pub fn col_props_custom_p(&self) -> bool {
+        matches!(&self.col_mode,
+                 ColMode::Props { date_fmt, .. } if display_is_custom(date_fmt.as_ref()))
+    }
+
     /// Whether `Show am/pm` is on show: the manual says "(Only if Clock set
     /// to 12 hr)", so a 24 hr clock takes the setting off the box entirely.
     pub fn col_props_ampm_shown(&self) -> bool {
@@ -6960,70 +7305,23 @@ impl App {
                  ColMode::Props { date_fmt: Some(f), .. } if f.clock == Clock::Hr12)
     }
 
-    pub fn col_props_left(&mut self) {
-        if let ColMode::Props { ref active_field, ref mut head_cur, ref mut head_scroll,
-                                ref mut width_cur, ref mut width_scroll,
-                                ref mut format, ref mut date_fmt, ref mut linked,
-                                editing, .. } = self.col_mode {
-            match active_field {
-                // Nothing to move while the setting is closed; see the twin
-                // in `col_props_right`.
-                PropsField::Head if !editing  => {}
-                PropsField::Width if !editing => {}
-                PropsField::Head   => { if *head_cur > 0 { *head_cur -= 1; *head_scroll = (*head_scroll).min(*head_cur); } }
-                PropsField::Width  => { if *width_cur > 0 { *width_cur -= 1; *width_scroll = (*width_scroll).min(*width_cur); } }
-                // Two values, so either direction turns it over -- as with
-                // Show day of week and Clock, the box's other two-value
-                // settings.  Agenda gives it no Choices list either.
-                PropsField::Link => { *linked = !*linked; }
-                PropsField::Format => { *format = col_format_prev(*format); }
-                PropsField::DateDisplay => {
-                    if let Some(fmt) = date_fmt {
-                        fmt.display = match fmt.display {
-                            DateDisplay::Date     => DateDisplay::DateTime,
-                            DateDisplay::Time     => DateDisplay::Date,
-                            DateDisplay::DateTime => DateDisplay::Time,
-                        };
-                    }
-                }
-                PropsField::ShowDow => {
-                    if let Some(fmt) = date_fmt { fmt.show_dow = !fmt.show_dow; }
-                }
-                PropsField::Clock => {
-                    if let Some(fmt) = date_fmt {
-                        fmt.clock = match fmt.clock {
-                            Clock::Hr12 => Clock::Hr24,
-                            Clock::Hr24 => Clock::Hr12,
-                        };
-                    }
-                }
-                PropsField::DateFmtCode => {
-                    if let Some(fmt) = date_fmt {
-                        fmt.code = match fmt.code {
-                            DateFmtCode::MMDDYY   => DateFmtCode::YYYYMMDD,
-                            DateFmtCode::DDMMYY   => DateFmtCode::MMDDYY,
-                            DateFmtCode::YYYYMMDD => DateFmtCode::DDMMYY,
-                        };
-                    }
-                }
-                PropsField::ShowAmPm => {
-                    if let Some(fmt) = date_fmt { fmt.show_ampm = !fmt.show_ampm; }
-                }
-                PropsField::DateSep => {
-                    if let Some(fmt) = date_fmt {
-                        fmt.date_sep = cycle_date_sep_prev(fmt.date_sep);
-                    }
-                }
-                PropsField::TimeSep => {
-                    if let Some(fmt) = date_fmt {
-                        fmt.time_sep = cycle_date_sep_prev(fmt.time_sep);
-                    }
-                }
-            }
-        }
+    pub fn col_props_left(&mut self)  { self.col_props_step(false); }
+    pub fn col_props_right(&mut self) { self.col_props_step(true); }
+
+    /// One step along the active setting, left or right.
+    ///
+    /// Every enumerated setting walks the same list F3 offers, so the arrows
+    /// and the Choices box can no longer disagree about the order or about
+    /// what a setting's values even are.  They were written out twice before,
+    /// once per direction, with the date code's three values hard-coded into
+    /// both.
+    fn col_props_step(&mut self, forward: bool) {
+        let was_custom = self.col_props_custom_p();
+        self.col_props_step_inner(forward);
+        if !was_custom { self.col_props_seed_pattern(); }
     }
 
-    pub fn col_props_right(&mut self) {
+    fn col_props_step_inner(&mut self, forward: bool) {
         if let ColMode::Props { ref active_field, ref mut head_cur, ref mut head_scroll, ref head_buf,
                                 ref mut width_cur, ref mut width_scroll, ref width_buf,
                                 ref mut format, ref mut date_fmt, ref mut linked,
@@ -7033,61 +7331,23 @@ impl App {
                 // text; closed, these two keys have nothing to move.
                 PropsField::Head if !editing  => {}
                 PropsField::Width if !editing => {}
-                PropsField::Head  => {
-                    let len = head_buf.chars().count();
-                    if *head_cur < len { *head_cur += 1; *head_scroll = (*head_cur).saturating_sub(8); }
-                }
-                PropsField::Width => {
-                    let len = width_buf.chars().count();
-                    if *width_cur < len { *width_cur += 1; *width_scroll = (*width_cur).saturating_sub(34); }
-                }
-                // Two values, so either direction turns it over -- as with
-                // Show day of week and Clock, the box's other two-value
-                // settings.  Agenda gives it no Choices list either.
-                PropsField::Link => { *linked = !*linked; }
-                PropsField::Format => { *format = col_format_next(*format); }
-                PropsField::DateDisplay => {
-                    if let Some(fmt) = date_fmt {
-                        fmt.display = match fmt.display {
-                            DateDisplay::Date     => DateDisplay::Time,
-                            DateDisplay::Time     => DateDisplay::DateTime,
-                            DateDisplay::DateTime => DateDisplay::Date,
-                        };
+                PropsField::Head => if forward {
+                    if *head_cur < head_buf.chars().count() {
+                        *head_cur += 1; *head_scroll = (*head_cur).saturating_sub(8);
                     }
-                }
-                PropsField::ShowDow => {
-                    if let Some(fmt) = date_fmt { fmt.show_dow = !fmt.show_dow; }
-                }
-                PropsField::Clock => {
-                    if let Some(fmt) = date_fmt {
-                        fmt.clock = match fmt.clock {
-                            Clock::Hr12 => Clock::Hr24,
-                            Clock::Hr24 => Clock::Hr12,
-                        };
+                } else if *head_cur > 0 {
+                    *head_cur -= 1; *head_scroll = (*head_scroll).min(*head_cur);
+                },
+                PropsField::Width => if forward {
+                    if *width_cur < width_buf.chars().count() {
+                        *width_cur += 1; *width_scroll = (*width_cur).saturating_sub(34);
                     }
-                }
-                PropsField::DateFmtCode => {
-                    if let Some(fmt) = date_fmt {
-                        fmt.code = match fmt.code {
-                            DateFmtCode::MMDDYY   => DateFmtCode::DDMMYY,
-                            DateFmtCode::DDMMYY   => DateFmtCode::YYYYMMDD,
-                            DateFmtCode::YYYYMMDD => DateFmtCode::MMDDYY,
-                        };
-                    }
-                }
-                PropsField::ShowAmPm => {
-                    if let Some(fmt) = date_fmt { fmt.show_ampm = !fmt.show_ampm; }
-                }
-                PropsField::DateSep => {
-                    if let Some(fmt) = date_fmt {
-                        fmt.date_sep = cycle_date_sep_next(fmt.date_sep);
-                    }
-                }
-                PropsField::TimeSep => {
-                    if let Some(fmt) = date_fmt {
-                        fmt.time_sep = cycle_date_sep_next(fmt.time_sep);
-                    }
-                }
+                } else if *width_cur > 0 {
+                    *width_cur -= 1; *width_scroll = (*width_scroll).min(*width_cur);
+                },
+                PropsField::Format => *format =
+                    if forward { col_format_next(*format) } else { col_format_prev(*format) },
+                other => props_choice_step(*other, forward, linked, date_fmt.as_mut()),
             }
         }
     }
@@ -8892,11 +9152,11 @@ impl App {
                     cat_id, show, start_buf, end_buf, range, fmt_code,
                     picker_cursor, picker_scroll, picker_entries, ..
                 }, .. } => (*cat_id, *show, start_buf.clone(), end_buf.clone(),
-                            *range, *fmt_code, *picker_cursor, *picker_scroll, picker_entries.clone()),
+                            *range, fmt_code.clone(), *picker_cursor, *picker_scroll, picker_entries.clone()),
                 _ => return,
             };
-        let start = parse_date_bound(&start_buf, fmt_code);
-        let end   = parse_date_bound(&end_buf, fmt_code);
+        let start = parse_date_bound(&start_buf, &fmt_code);
+        let end   = parse_date_bound(&end_buf, &fmt_code);
         let new_df = build_date_filter(cat_id, show, start, end, range);
         let new_op = date_filter_op(show);
         let is_new = matches!(&self.vmgr_state.mode, ViewMgrMode::Props { is_new: true, .. });
@@ -9060,11 +9320,11 @@ impl App {
                     cat_id, show, start_buf, end_buf, range, fmt_code,
                     picker_cursor, picker_scroll, picker_entries, ..
                 }, .. } => (*sec_idx, *cat_id, *show, start_buf.clone(), end_buf.clone(),
-                            *range, *fmt_code, *picker_cursor, *picker_scroll, picker_entries.clone()),
+                            *range, fmt_code.clone(), *picker_cursor, *picker_scroll, picker_entries.clone()),
                 _ => return,
             };
-        let start = parse_date_bound(&start_buf, fmt_code);
-        let end   = parse_date_bound(&end_buf, fmt_code);
+        let start = parse_date_bound(&start_buf, &fmt_code);
+        let end   = parse_date_bound(&end_buf, &fmt_code);
         let new_df = build_date_filter(cat_id, show, start, end, range);
         let new_op = date_filter_op(show);
         self.push_undo();
@@ -9114,14 +9374,14 @@ impl App {
         let mut terms: Vec<String> = filter.iter().map(|e| {
             let df   = date_filter.filter(|d| d.cat_id == e.cat_id);
             let code = find_date_fmt_code(&self.view, e.cat_id);
-            format_filter_term(&name_of(e.cat_id), e.op, df, code)
+            format_filter_term(&name_of(e.cat_id), e.op, df, &code)
         }).collect();
         // A date filter whose category never made it into `filter` — the picker was
         // canceled after the date dialog wrote through — still gets shown.
         if let Some(df) = date_filter {
             if !filter.iter().any(|e| e.cat_id == df.cat_id) {
                 let code = find_date_fmt_code(&self.view, df.cat_id);
-                terms.push(format_filter_term(&name_of(df.cat_id), FilterOp::Include, Some(df), code));
+                terms.push(format_filter_term(&name_of(df.cat_id), FilterOp::Include, Some(df), &code));
             }
         }
         if terms.is_empty() { String::new() } else { format!(" [{}]", terms.join(",")) }
@@ -9134,7 +9394,7 @@ impl App {
         let name = cats.iter().find(|c| c.id == entry.cat_id)
             .map(|c| c.name.as_str()).unwrap_or("?");
         let df   = date_filter.filter(|d| d.cat_id == entry.cat_id);
-        format_filter_term(name, entry.op, df, find_date_fmt_code(&self.view, entry.cat_id))
+        format_filter_term(name, entry.op, df, &find_date_fmt_code(&self.view, entry.cat_id))
     }
 
     /// Bracket notation for the current view's own filters.
@@ -13267,6 +13527,177 @@ pub fn set_custom_field(ct: &mut crate::config::CustomTheme, idx: usize, value: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The eighteen fixed date codes against the help file's own worked
+    /// examples: 30 Nov 1990, separator `/`.  The two relative ones are told
+    /// against today, so they are checked separately below.
+    ///
+    /// The help file prints these as a two-column table, which is the only
+    /// statement of what the codes mean -- beeswax had three of the twenty
+    /// and guessed at their spelling, baking a `/` into the label.
+    #[test]
+    fn the_twenty_date_codes_match_the_help_files_examples() {
+        let cases: [(DateFmtCode, &str); 18] = [
+            (DateFmtCode::MMDDYY,      "11/30/90"),
+            (DateFmtCode::MMDDYYYY,    "11/30/1990"),
+            (DateFmtCode::DDMMYY,      "30/11/90"),
+            (DateFmtCode::DDMMYYYY,    "30/11/1990"),
+            (DateFmtCode::YYMMDD,      "90/11/30"),
+            (DateFmtCode::YYYYMMDD,    "1990/11/30"),
+            (DateFmtCode::YYDDMM,      "90/30/11"),
+            (DateFmtCode::YYYYDDMM,    "1990/30/11"),
+            (DateFmtCode::MMMDD,       "Nov/30"),
+            (DateFmtCode::MMMDDYY,     "Nov/30/90"),
+            (DateFmtCode::MMMDDYYYY,   "Nov/30/1990"),
+            (DateFmtCode::DDMMM,       "30/Nov"),
+            (DateFmtCode::DDMMMYY,     "30/Nov/90"),
+            (DateFmtCode::DDMMMYYYY,   "30/Nov/1990"),
+            (DateFmtCode::DayNumBare,  "334"),
+            (DateFmtCode::DayNum,      "Day 334"),
+            (DateFmtCode::WeekNumBare, "47"),
+            (DateFmtCode::WeekNum,     "Week 47"),
+        ];
+        for (code, want) in &cases[..18] {
+            assert_eq!(&format_date_part(1990, 11, 30, code, DateSep::Slash), want,
+                       "code {}", date_code_label(code));
+        }
+    }
+
+    #[test]
+    fn the_date_separator_is_not_baked_into_a_code() {
+        // The label used to read `MM/DD/YY`, contradicting this setting.
+        assert_eq!(format_date_part(1990, 11, 30, &DateFmtCode::MMDDYY, DateSep::Hyphen), "11-30-90");
+        assert_eq!(format_date_part(1990, 11, 30, &DateFmtCode::MMMDD, DateSep::Period), "Nov.30");
+        assert_eq!(date_code_label(&DateFmtCode::MMDDYY), "MMDDYY");
+        // Custom is no longer one of the codes: it is a fifth answer to
+        // `Display date and/or time`, which owns the whole cell.
+        assert_eq!(DATE_CODES.len(), 20);
+        // `(none)` is why this could not stay a char either.
+        assert_eq!(format_date_part(1990, 11, 30, &DateFmtCode::MMDDYY, DateSep::None),
+                   "113090");
+        assert_eq!(format_date_part(1990, 11, 30, &DateFmtCode::MMDDYY, DateSep::Space),
+                   "11 30 90");
+    }
+
+    #[test]
+    fn a_relative_code_is_told_against_today() {
+        let (y, m, d) = today();
+        let t = chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        let on = |n: i64| {
+            let x = t + chrono::Duration::days(n);
+            use chrono::Datelike;
+            (x.year(), x.month(), x.day())
+        };
+        let (y0, m0, d0) = on(0);
+        assert_eq!(format_relative(y0, m0, d0, false), "today");
+        assert_eq!(format_relative(y0, m0, d0, true),  "today");
+        let (y1, m1, d1) = on(1);
+        assert_eq!(format_relative(y1, m1, d1, false), "tomorrow");
+        assert_eq!(format_relative(y1, m1, d1, true),  "1 day");
+        let (y7, m7, d7) = on(7);
+        assert_eq!(format_relative(y7, m7, d7, true),  "7 days");
+        let (yb, mb, db) = on(-1);
+        assert_eq!(format_relative(yb, mb, db, false), "yesterday");
+        assert_eq!(format_relative(yb, mb, db, true),  "1 day ago");
+    }
+
+    /// Agenda's four, including the one beeswax could not say before.
+    #[test]
+    fn the_four_display_options_order_date_and_time() {
+        let mut f = DateFmt::default();
+        f.show_ampm = true;
+        let at = |f: &DateFmt| format_date_value("1990-11-30 12:15:00", f);
+        f.display = DateDisplay::DateOnly;
+        assert_eq!(at(&f), "11/30/90");
+        f.display = DateDisplay::TimeOnly;
+        assert_eq!(at(&f), "12:15pm");
+        f.display = DateDisplay::DateTime;
+        assert_eq!(at(&f), "11/30/90 12:15pm");
+        f.display = DateDisplay::TimeDate;
+        assert_eq!(at(&f), "12:15pm 11/30/90");
+    }
+
+    #[test]
+    fn the_time_separator_can_say_more_than_a_char_could() {
+        let mut f = DateFmt::default();
+        f.display = DateDisplay::TimeOnly;
+        f.clock = Clock::Hr24;
+        for (sep, want) in [(TimeSep::Colon, "14:56"), (TimeSep::Dot, "14.56"),
+                            (TimeSep::HM, "14h56m"), (TimeSep::None, "1456")] {
+            f.time_sep = sep;
+            assert_eq!(format_date_value("2026-03-04 14:56:00", &f), want);
+        }
+        // On a 12 hr clock `hm` takes a space before am/pm; the others do
+        // not, so `2:56pm` but `2h56m pm`.
+        f.clock = Clock::Hr12;
+        f.show_ampm = true;
+        for (sep, want) in [(TimeSep::Colon, "2:56pm"), (TimeSep::Dot, "2.56pm"),
+                            (TimeSep::HM, "2h56m pm"), (TimeSep::None, "256pm")] {
+            f.time_sep = sep;
+            assert_eq!(format_date_value("2026-03-04 14:56:00", &f), want);
+        }
+        // Without am/pm there is nothing to separate, so no trailing space.
+        f.show_ampm = false;
+        f.time_sep = TimeSep::HM;
+        assert_eq!(format_date_value("2026-03-04 14:56:00", &f), "2h56m");
+    }
+
+    /// The pattern is spelt as Unicode CLDR spells it, so `MM` is the month
+    /// and `mm` the minute -- the one thing worth not copying from
+    /// spreadsheet formats, which spell both `mm` and tell them apart by
+    /// what precedes them.
+    #[test]
+    fn a_custom_pattern_says_what_agendas_settings_cannot() {
+        let at = |pat: &str| format_custom(1990, 11, 30, 14, 56, pat);
+        assert_eq!(at("yyyy-MM-dd"),         "1990-11-30");
+        assert_eq!(at("EEE, MMM d"),         "Fri, Nov 30");
+        assert_eq!(at("yy/M/d"),             "90/11/30");
+        // Case is what tells the month from the minute.
+        assert_eq!(at("MM:mm"),              "11:56");
+        assert_eq!(at("yyyy-MM-dd HH:mm"),   "1990-11-30 14:56");
+        assert_eq!(at("h:mm a"),             "2:56 pm");
+        assert_eq!(at("hh:mm A"),            "02:56 PM");
+        assert_eq!(at("H'h'mm"),             "14h56");
+        // Day and week of the year, and seconds, which a value does not keep.
+        assert_eq!(at("D 'of' yyyy"),        "334 of 1990");
+        assert_eq!(at("'Week' w"),           "Week 47");
+        assert_eq!(at("HH:mm:ss"),           "14:56:00");
+        // Quoted text is kept as it stands; '' is one literal quote.
+        assert_eq!(at("'Week' w 'of' yyyy"), "Week 47 of 1990");
+        assert_eq!(at("''yyyy"),             "'1990");
+        // Longer tokens match first, so MMM is not MM and a stray M.
+        assert_eq!(at("MMM"),                "Nov");
+        // Midnight and noon are the two the 12-hour clock gets wrong easily.
+        assert_eq!(format_custom(1990, 11, 30,  0, 5, "h:mm a"),  "12:05 am");
+        assert_eq!(format_custom(1990, 11, 30, 12, 5, "h:mm a"),  "12:05 pm");
+    }
+
+    /// A pattern describes the whole cell, so none of the assembly applies.
+    #[test]
+    fn a_pattern_overrides_the_settings_it_replaces() {
+        let mut f = DateFmt::default();
+        // Settings that would all show, were the pattern not in charge.
+        f.show_dow  = true;
+        f.date_sep  = DateSep::Hyphen;
+        f.time_sep  = TimeSep::HM;
+        f.clock     = Clock::Hr24;
+        f.code      = DateFmtCode::YYYYDDMM;
+        f.display   = DateDisplay::Custom("yyyy-MM-dd h:mm a".to_string());
+        assert_eq!(format_date_value("1990-11-30 14:56:00", &f), "1990-11-30 2:56 pm");
+    }
+
+    #[test]
+    fn day_and_week_of_year_count_from_january() {
+        assert_eq!(day_of_year(1990, 11, 30), 334);
+        assert_eq!(day_of_year(1990, 1, 1), 1);
+        // A leap year puts the extra day in before March.
+        assert_eq!(day_of_year(2024, 3, 1), 61);
+        assert_eq!(day_of_year(2023, 3, 1), 60);
+        // Whole weeks elapsed, which is what the help file's one example says.
+        assert_eq!(week_of_year(1990, 11, 30), 47);
+    }
+
+    use super::*;
     use std::collections::HashSet;
 
     /// The column heads of a section, in order, for the placement tests.
@@ -13345,16 +13776,16 @@ mod tests {
         let (y, m, d) = today();
         for (s, want) in [("t-7", date_add_days(y, m, d, -7)),
                           ("w+2", date_add_days(y, m, d, 14))] {
-            let got = parse_date_input(s, DateFmtCode::MMDDYY).unwrap();
+            let got = parse_date_input(s, &DateFmtCode::MMDDYY).unwrap();
             assert_eq!((got.0, got.1, got.2), want, "{s:?} read as a date");
             assert_eq!((got.3, got.4, got.5), (0, 0, 0), "{s:?} left no time");
         }
         // And a time after a token is still a time.
-        let got = parse_date_input("t+1 3pm", DateFmtCode::MMDDYY).unwrap();
+        let got = parse_date_input("t+1 3pm", &DateFmtCode::MMDDYY).unwrap();
         let (ty, tm, td) = date_add_days(y, m, d, 1);
         assert_eq!((got.0, got.1, got.2, got.3), (ty, tm, td, 15));
         // Words still win: `tomorrow` is not `t` with "omorrow" after it.
-        let got = parse_date_input("tomorrow", DateFmtCode::MMDDYY).unwrap();
+        let got = parse_date_input("tomorrow", &DateFmtCode::MMDDYY).unwrap();
         assert_eq!((got.0, got.1, got.2), date_add_days(y, m, d, 1));
         let _ = chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap().year();
     }
@@ -13367,7 +13798,7 @@ mod tests {
     #[test]
     fn token_bounds_float_rather_than_freezing() {
         use OffsetUnit::*;
-        let b = |s: &str| parse_date_bound(s, DateFmtCode::MMDDYY);
+        let b = |s: &str| parse_date_bound(s, &DateFmtCode::MMDDYY);
         assert!(matches!(b("t"),   Some(DateBound::Today)));
         assert!(matches!(b("t+1"), Some(DateBound::Offset { n:  1, unit: Days })));
         assert!(matches!(b("t-7"), Some(DateBound::Offset { n: -7, unit: Days })));
@@ -13380,7 +13811,7 @@ mod tests {
 
     #[test]
     fn a_bare_unit_is_no_bound_and_the_month_edges_still_freeze() {
-        let b = |s: &str| parse_date_bound(s, DateFmtCode::MMDDYY);
+        let b = |s: &str| parse_date_bound(s, &DateFmtCode::MMDDYY);
         for s in ["w", "m", "y", "t+", "t+x", "my"] {
             assert!(b(s).is_none(), "{s:?} should not be a bound");
         }
@@ -13686,7 +14117,7 @@ mod tests {
     #[test]
     fn the_words_outrank_the_tokens_in_a_bound() {
         use OffsetUnit::*;
-        let b = |s: &str| parse_date_bound(s, DateFmtCode::MMDDYY);
+        let b = |s: &str| parse_date_bound(s, &DateFmtCode::MMDDYY);
         assert!(matches!(b("today"),     Some(DateBound::Today)));
         assert!(matches!(b("tomorrow"),  Some(DateBound::Tomorrow)));
         assert!(matches!(b("yesterday"), Some(DateBound::Yesterday)));

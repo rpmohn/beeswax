@@ -1145,10 +1145,10 @@ file, which carries a worked example for every entry.
 | `Show day of week` | No, Yes | done |
 | `Clock` | 24 hr, 12 hr | done |
 | `Show am/pm` | Yes, No — **shown only when Clock is 12 hr** | done |
-| `Date separator` | `/` `-` `.` `,` space `:` | done |
-| `Display date and/or time` | Date only, Date time, Time date, Time only | needs the model widened |
-| `Time separator` | `:` (`1:30`), `hm` (`1h30m`) | needs the model widened |
-| `Date format` | the twenty codes below | needs the model widened |
+| `Date separator` | `/` `-` `.` `,` space `:`, and beeswax's `(none)` | done |
+| `Display date and/or time` | Date only, Date time, Time date, Time only, and beeswax's `Custom` | done |
+| `Time separator` | `:` (`1:30`), `hm` (`1h30m`), and beeswax's `.` and `(none)` | done |
+| `Date format` | the twenty codes below | done |
 
 F3 opens the list; Up and Down walk it; ENTER or Space takes the entry under
 the cursor; Esc, or F3 again, leaves the setting alone. It opens on the entry
@@ -1165,9 +1165,11 @@ Clock set to 12 hr)" is taken at its word: on a 24 hr clock it is not drawn,
 and the field walk steps over it in both directions rather than stopping on a
 setting that is not there.
 
-A `Date separator` of a space is listed as `(space)`. Agenda's own list shows
-the six punctuation marks bare, but a row drawn as one blank character is a
-row with nothing in it — worth checking against the real program.
+A `Date separator` of a space is listed as `(space)`, and the added
+no-separator option as `(none)`. Agenda's own list shows its six bare, but a
+row drawn as one blank character — or as none at all — is a row with nothing
+in it, so both are spelt out. Worth checking the `(space)` wording against
+the real program.
 
 The twenty date codes, with the help file's own examples for 30 Nov 1990.
 The date separator is what falls between the elements, so these are shown
@@ -1203,17 +1205,141 @@ is missing. Until then "global" can only mean the compiled-in
 the whole feature: changing the file's globals should move every column still
 on the defaults.
 
-#### Where beeswax stands against that
+#### The three the model could not say
 
-Three settings need model work, not just a Choices list, and are the whole of
-what is left:
+Each of these needed the model widened before its Choices list could exist.
 
-* `DateDisplay` is `Date, Time, DateTime` — it has no `TimeDate`, and the
-  three it has are named differently from Agenda's four.
-* `DateFmtCode` is `MMDDYY, DDMMYY, YYYYMMDD` — three of the twenty, and the
-  labels bake the separator in (`MM/DD/YY`), which contradicts the separator
-  setting whenever it is not `/`.
-* `time_sep` is a `char`, which cannot express `hm` at all.
+* **`DateDisplay`** was `Date, Time, DateTime`. Agenda has four, and the
+  missing one is `Time date` — the time *before* the date, `12:15pm
+  11/30/90`. Now `DateOnly, DateTime, TimeDate, TimeOnly`, with the old names
+  kept as serde aliases so files written earlier still load.
+* **`DateFmtCode`** was three of the twenty, and its labels baked the
+  separator in (`MM/DD/YY`), contradicting the `Date separator` setting
+  whenever that was not `/`. Now all twenty, spelt bare as Agenda spells
+  them.
+* **`time_sep`** was a `char`, which cannot hold `hm` — that is a rendering,
+  not a separator. Now a `TimeSep` enum: Agenda's `:` and `hm`, and
+  beeswax's `.` and `(none)`.
+* **`date_sep`** followed it, for the same reason: `(none)` is the absence
+  of a character, which a `char` cannot be. Now a `DateSep` enum holding
+  Agenda's six and that seventh. `113090` where `MMDDYY` would give
+  `11/30/90`.
+
+The twenty are pinned by a unit test against the help file's own worked
+examples, all eighteen fixed ones; the two relative codes are told against
+today and are checked separately.
+
+**Existing `.bwx` files still load.** `DateDisplay`'s rename is covered by
+serde aliases. The two separators needed more, since a char cannot be read
+back as an enum: each has an untagged compatibility shim that accepts either
+spelling, so an old `'.'` comes back as `Period` or `Dot` and an unrecognised
+char as the default.
+
+### `Custom`: a pattern of one's own
+
+**It is a fifth answer to `Display date and/or time`, not a twenty-first
+date code.** That setting is the one that says what the cell holds, and a
+pattern says all of it — so that is where it belongs. The box reads top to
+bottom:
+
+```
+1  Display date and/or time
+2  Show day of week   |  Clock
+3  Date format        |  Show am/pm
+4  Date separator     |  Time separator
+```
+
+On row 1, `Custom` hides everything *below* it — rows 2–4 collapse together,
+the same mechanism that already takes `Show am/pm` off a 24-hour clock. Under
+`Date format` on row 3 it would have had to override the setting *above* it,
+which reads as a bug rather than a rule. `Show day of week` goes too: it is
+not a separator, but the pattern's `EEE` says it, and two ways to ask for one
+thing is one too many.
+
+```
+ Display date and/or time:  Custom
+ Pattern:                   yyyy-MM-dd h:mm a
+
+                        Formatted Sample
+                        2026-03-04 3:16 pm
+```
+
+The Formatted Sample stays, because it is the only live check that a pattern
+says what was meant.
+
+#### The grammar is Unicode CLDR's
+
+CLDR is the Unicode Consortium's Common Locale Data Repository; the pattern
+syntax itself is specified in UTS #35 (the Locale Data Markup Language), in
+its Date Field Symbol Table. The letter convention is older than CLDR — it
+comes from Java's `SimpleDateFormat` in 1997, by way of Taligent, whose work
+also became IBM's ICU. It is what ICU uses, what Java's `DateTimeFormatter`
+uses, and what JS libraries such as date-fns and Luxon follow, so it is the
+spelling most people have already met.
+
+(Not JavaScript's built-in `Intl.DateTimeFormat`, which takes an options
+object rather than a pattern. It draws on CLDR *data* but never exposes this
+syntax.)
+
+| | | | |
+|---|---|---|---|
+| `yyyy` `yy` | year | `HH` `H` | hour, 0–23 |
+| `MMM` `MM` `M` | month — `Nov`, `11`, `11` | `hh` `h` | hour, 1–12 |
+| `dd` `d` | day of the month | `mm` `m` | minute |
+| `EEE` | day of the week, `Fri` | `ss` `s` | second |
+| `D` | day of the year | `a` `A` | `am` / `AM` |
+| `w` | week of the year | | |
+
+**Case matters, and that is the point.** `MM` is the month and `mm` the
+minute. Spreadsheet formats spell both `mm` and tell them apart by what
+precedes them — the one thing about that syntax worth not copying, since it
+is the rule people get wrong. Text in single quotes is kept as it stands,
+`''` is a literal quote, and anything else passes through. Longer tokens
+match first, so `MMM` never reads as `MM` and a stray `M`.
+
+```
+yyyy-MM-dd            1990-11-30
+EEE, MMM d            Fri, Nov 30
+h:mm a                2:56 pm
+H'h'mm                14h56
+'Week' w 'of' yyyy    Week 47 of 1990
+```
+
+A stored value keeps no seconds, so `ss` is always `00` rather than
+quietly showing the minute again.
+
+#### Typing one
+
+The pattern is a typed setting like the head and the width: it waits for F2,
+keeps its own caret, and ENTER on the *box* is what writes it to the column —
+Esc on the box throws it away. DEL empties it, and an empty pattern falls
+back to `yyyy-MM-dd h:mm a` on confirm rather than rendering every value in
+the column as nothing at all. Picking `Custom...` again keeps whatever
+pattern is already there.
+
+A column on a pattern always reads `(Local settings)`: no global default is
+a pattern.
+
+#### `hm` takes a space before am/pm
+
+`5h29m pm`, not `5h29mpm`. The help file shows `hm`...1h30m and lists `Show
+am/pm` separately, never the two together, so beeswax first composed them
+literally the way the other separators do — and the result read as one word.
+`hm` is the only separator that takes the space; `:` `.` and `(none)` still
+run straight on, giving `2:56pm`, `2.56pm`, `256pm`. With am/pm off there is
+nothing to separate, so no trailing space is left behind.
+
+#### One reading that is a guess, not a finding
+
+* **Week numbering.** The one worked example is 30 Nov 1990, day 334,
+  `Week 47`. 334 / 7 is 47 and (334 − 1) / 7 + 1 is 48, so Agenda is
+  counting *whole weeks elapsed* rather than numbering them — which means
+  the first six days of January come out as `Week 0`. That falls out of the
+  only example there is.
+
+One divergence fixed on the way through: the date filter's bracket notation
+spelled out three codes and would have shown the other seventeen as the
+first. It goes through the one formatter now.
 
 
 ### Category Manager (F9)

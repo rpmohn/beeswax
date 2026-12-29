@@ -2569,6 +2569,30 @@ def main():
         return head, [r.strip() for r in inner
                       if r.strip() and not r.strip().startswith("Select ")]
 
+    def row_with(keys, name, lab):
+        return next((r for r in box_rows(keys, name) if lab in r), None)
+
+    def sample(keys, name, rows=30):
+        """The Formatted Sample, the box's last row with anything in it."""
+        filled = [r.strip() for r in box_rows(keys, name, rows) if r.strip()]
+        return filled[-1] if filled else None
+
+    # Settings are paired two to a row, so a row's text runs on into the
+    # next setting's label unless it is cut there.
+    PAIRED = ("Category type:", "Link with other sections:", "Clock:",
+              "Show am/pm:", "Time separator:")
+
+    def val_of(keys, name, lab):
+        """One setting's value, with whatever shares its row cut off."""
+        row = row_with(keys, name, lab)
+        if row is None:
+            return None
+        val = row.split(lab, 1)[1]
+        for other in PAIRED:
+            val = val.split(other)[0]
+        return val.strip()
+
+
     # Field order for a Date column: Head, Width, Link, Display, Show day of
     # week, Clock, Date format, [Show am/pm], Date separator, Time separator.
     TO_LINK  = [F6, DOWN, DOWN]
@@ -2587,20 +2611,68 @@ def main():
     checks.check("on Show am/pm, Yes and No",
                  choices([F6] + [DOWN] * 7 + [F3], "ch4.bwx"),
                  ("Show am/pm", ["Yes", "No"]))
-    checks.check("and on Date separator, Agenda's six",
+    checks.check("and on Date separator, Agenda's six plus (none)",
                  choices([F6] + [DOWN] * 8 + [F3], "ch5.bwx"),
-                 ("Date separator", ["/", "-", ".", ",", "(space)", ":"]))
-    # The twenty date codes and the four display options need the model
-    # widened first, so F3 stays silent on them rather than opening an
-    # empty box.
-    checks.check("but nothing on the settings still to be widened",
-                 (choices([F6] + [DOWN] * 3 + [F3], "ch6.bwx")[0],
-                  choices([F6] + [DOWN] * 6 + [F3], "ch7.bwx")[0],
-                  choices([F6] + [DOWN] * 9 + [F3], "ch8.bwx")[0]),
-                 (None, None, None))
+                 ("Date separator", ["/", "-", ".", ",", "(space)", ":", "(none)"]))
+    # The two that are not punctuation, which is why this could not stay a
+    # char: a space has to be spelt out, and nothing at all cannot be one.
+    checks.check("a date separator of a space, and of nothing at all",
+                 (sample([F6] + [DOWN] * 8 + [F3] + [DOWN] * 4 + [ENTER], "ch30.bwx"),
+                  sample([F6] + [DOWN] * 8 + [F3] + [DOWN] * 6 + [ENTER], "ch31.bwx")),
+                 ("03 04 26 3:16pm", "030426 3:16pm"))
+    # The three that needed the model widened first.  Agenda's own orders.
+    checks.check("on Display date and/or time, Agenda's four plus Custom",
+                 choices([F6] + [DOWN] * 3 + [F3], "ch6.bwx"),
+                 ("Display date and/or time",
+                  ["Date only", "Date time", "Time date", "Time only", "Custom..."]))
+    checks.check("on Time separator, Agenda's two and beeswax's two",
+                 choices([F6] + [DOWN] * 9 + [F3], "ch8.bwx"),
+                 ("Time separator", [":", ".", "hm", "(none)"]))
+    # Twenty codes, in the help file's order, and Custom after them.
+    # Twenty, and no Custom: a pattern describes the whole cell, so it is a
+    # fifth answer to `Display date and/or time` rather than a
+    # twenty-first date layout.  Under `Date format` it would have had to
+    # override the setting above it.
+    checks.check("and on Date format, Agenda's twenty and nothing else",
+                 choices([F6] + [DOWN] * 6 + [F3], "ch7.bwx", rows=40),
+                 ("Date format",
+                  ["MMDDYY", "MMDDYYYY", "DDMMYY", "DDMMYYYY",
+                   "YYMMDD", "YYYYMMDD", "YYDDMM", "YYYYDDMM",
+                   "MMMDD", "MMMDDYY", "MMMDDYYYY",
+                   "DDMMM", "DDMMMYY", "DDMMMYYYY",
+                   "<Day>#", "Day#", "<Week>#", "Week#",
+                   "Relative", "Relative#"]))
 
-    def row_with(keys, name, lab):
-        return next((r for r in box_rows(keys, name) if lab in r), None)
+    # The box writes the bare code, as Agenda does.  It used to spell
+    # `MM/DD/YY`, baking in a separator that contradicted the setting
+    # beside it the moment that setting was anything but a slash.
+    checks.check("the Date format row shows the bare code",
+                 val_of([F6], "ch23.bwx", "Date format:"), "MMDDYY")
+    # The sample is the formatter's own output, so it pins that the code
+    # reaches it and that the separator is applied at render time rather
+    # than carried in the label.
+    PICK_YMD = [F6] + [DOWN] * 6 + [F3] + [DOWN] * 5 + [ENTER]
+    checks.check("and picking another code writes it, sample and all",
+                 (val_of(PICK_YMD, "ch24.bwx", "Date format:"),
+                  sample(PICK_YMD, "ch25.bwx")),
+                 ("YYYYMMDD", "2026/03/04 3:16pm"))
+    # A code that is not a date layout at all: Relative is told against
+    # today, and the sample date is a fixed one.
+    PICK_REL = [F6] + [DOWN] * 6 + [F3] + [DOWN] * 18 + [ENTER]
+    checks.check("including one that is not a layout but a reckoning",
+                 val_of(PICK_REL, "ch26.bwx", "Date format:"), "Relative")
+    # Agenda's label, where beeswax said `Date and time`, and the fourth
+    # option it could not say at all.
+    checks.check("Display date and/or time uses Agenda's wording",
+                 val_of([F6], "ch27.bwx", "Display date and/or time:"), "Date time")
+    checks.check("and can now put the time before the date",
+                 sample([F6] + [DOWN] * 3 + [F3] + [DOWN] + [ENTER], "ch28.bwx"),
+                 "3:16pm 03/04/26")
+    # `hm` is why the time separator could not stay a char.  It is also the
+    # one that takes a space before am/pm, rather than running on.
+    checks.check("and the time separator can say hm",
+                 sample([F6] + [DOWN] * 9 + [F3] + [DOWN] * 2 + [ENTER], "ch29.bwx"),
+                 "03/04/26 3h16m pm")
 
     checks.check("ENTER on the list writes the choice",
                  "24 hr" in (row_with(TO_24, "ch9.bwx", "Clock:") or ""), True)
@@ -2642,6 +2714,56 @@ def main():
                  "24 hr" in (row_with(TO_24 + [ENTER, F6], "ch21.bwx", "Clock:") or ""), True)
     checks.check("and Esc on the box throws it away",
                  "12 hr" in (row_with(TO_24 + [ESC, F6], "ch22.bwx", "Clock:") or ""), True)
+
+    checks.section("A pattern of one's own")
+
+    # Picking Custom off `Display date and/or time` takes the six settings
+    # under it off the box: the clock, both separators, the day of week and
+    # the date code are all things the pattern itself spells out.
+    TO_DISP  = [F6] + [DOWN] * 3
+    PICK_CUS = TO_DISP + [F3] + [DOWN] * 3 + [ENTER]
+
+    # Just `Custom` on this row: the pattern has a row of its own below, and
+    # showing it twice meant showing it stale, since the setting only takes
+    # the typed pattern on ENTER.
+    checks.check("picking Custom seeds a pattern",
+                 (val_of(PICK_CUS, "cu1.bwx", "Display date and/or time:"),
+                  val_of(PICK_CUS, "cu1b.bwx", "Pattern:")),
+                 ("Custom", "yyyy-MM-dd h:mm a"))
+    checks.check("and the box shows it on a row of its own",
+                 val_of(PICK_CUS, "cu2.bwx", "Pattern:"),
+                 "yyyy-MM-dd h:mm a")
+    checks.check("and the sample is the pattern's own output",
+                 sample(PICK_CUS, "cu3.bwx"), "2026-03-04 3:16 pm")
+    checks.check("and the settings it replaces come off the box",
+                 [lab for lab in ("Show day of week:", "Clock:", "Date format:",
+                                  "Show am/pm:", "Date separator:", "Time separator:")
+                  if lab in " ".join(box_rows(PICK_CUS, "cu4.bwx"))],
+                 [])
+    # ...so the walk must not stop on any of them: one step down from
+    # Display reaches the pattern, and one more goes round to the head.
+    checks.check("and the walk goes Display, Pattern, round again",
+                 (val_of(PICK_CUS + [DOWN, F2, "Z", ENTER], "cu5.bwx", "Pattern:"),
+                  val_of(PICK_CUS + [DOWN, DOWN, F2, "Z", ENTER], "cu6.bwx", "Column head:")),
+                 ("Zyyyy-MM-dd h:mm a", "ZEntry"))
+
+    # The pattern is typed, so it waits for F2 the way the head and the
+    # width do, and ENTER on the box is what writes it to the column.
+    TYPE = lambda pat: PICK_CUS + [DOWN, F2] + [DEL] * 20 + list(pat) + [ENTER]
+    checks.check("a typed pattern reaches the sample",
+                 sample(TYPE("EEE d MMM yyyy"), "cu7.bwx"), "Wed 4 Mar 2026")
+    checks.check("and case tells the month from the minute",
+                 sample(TYPE("MM:mm"), "cu8.bwx"), "03:16")
+    checks.check("and it survives ENTER on the box",
+                 val_of(TYPE("yyyy.MM.dd") + [ENTER, F6], "cu9.bwx", "Pattern:"),
+                 "yyyy.MM.dd")
+    checks.check("but Esc on the box throws it away",
+                 val_of(TYPE("yyyy.MM.dd") + [ESC, F6], "cu10.bwx",
+                        "Display date and/or time:"),
+                 "Date time")
+    # A column on a pattern is never on the defaults.
+    checks.check("and a pattern always reads as a local setting",
+                 paren(PICK_CUS, "cu11.bwx"), "(Local settings)")
 
     checks.section("Quit")
 

@@ -613,7 +613,7 @@ pub fn render_view_props_overlay(frame: &mut Frame, app: &App, area: Rect) {
         );
         // F1 help is the topmost layer.
         if *help {
-            render_date_help(frame, app, area, *fmt_code);
+            render_date_help(frame, app, area, fmt_code);
         }
         // F3 calendar sits on top of the dialog.
         if let Some((y, m, d)) = cal {
@@ -693,14 +693,22 @@ pub fn render_view_props_overlay(frame: &mut Frame, app: &App, area: Rect) {
 /// F1 over Start/End: what the field accepts. The numeric examples follow the
 /// view's own date format, so they show the field order that actually applies.
 pub fn render_date_help(
-    frame: &mut ratatui::Frame, app: &App, area: ratatui::layout::Rect, fmt_code: DateFmtCode,
+    frame: &mut ratatui::Frame, app: &App, area: ratatui::layout::Rect, fmt_code: &DateFmtCode,
 ) {
     let dlabel = app.theme.dialog_label;
 
+    // What this hint is about is the order the fields are typed in, so the
+    // twenty codes collapse to three.  The six that are not date layouts at
+    // all -- the day and week numbers, and the relative pair -- have no field
+    // order to show, and fall back to the default.
     let numeric = match fmt_code {
-        DateFmtCode::MMDDYY   => "11/9    11/9/26    2026-11-09",
-        DateFmtCode::DDMMYY   => "9/11    9/11/26    2026-11-09",
-        DateFmtCode::YYYYMMDD => "2026/11/9          2026-11-09",
+        DateFmtCode::DDMMYY | DateFmtCode::DDMMYYYY
+        | DateFmtCode::DDMMM | DateFmtCode::DDMMMYY | DateFmtCode::DDMMMYYYY
+                                        => "9/11    9/11/26    2026-11-09",
+        DateFmtCode::YYMMDD | DateFmtCode::YYYYMMDD
+        | DateFmtCode::YYDDMM | DateFmtCode::YYYYDDMM
+                                        => "2026/11/9          2026-11-09",
+        _                               => "11/9    11/9/26    2026-11-09",
     };
 
     // Nineteen rows of text, so twenty-one with the borders: the list below

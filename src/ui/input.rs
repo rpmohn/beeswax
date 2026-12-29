@@ -1247,11 +1247,12 @@ fn handle_col_choices(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 /// None for every field but Head and Width, which are the two that take text.
 fn col_props_field(app: &mut App) -> Option<TextField<'_>> {
     let ColMode::Props { active_field, head_buf, head_cur, width_buf, width_cur,
-                         editing: true, .. }
+                         pattern_buf, pattern_cur, editing: true, .. }
         = &mut app.col_mode else { return None };
     Some(match active_field {
-        PropsField::Head  => TextField::new(head_buf,  head_cur),
-        PropsField::Width => TextField::new(width_buf, width_cur),
+        PropsField::Head    => TextField::new(head_buf,    head_cur),
+        PropsField::Width   => TextField::new(width_buf,   width_cur),
+        PropsField::Pattern => TextField::new(pattern_buf, pattern_cur),
         _ => return None,
     })
 }
@@ -1320,7 +1321,7 @@ fn handle_col_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     // there is no longer a field where j and k mean letters rather than a walk
     // -- the Width exception that used to be needed here went with it.
     let on_text = app.col_props_editing()
-        && matches!(active, PropsField::Head | PropsField::Width);
+        && matches!(active, PropsField::Head | PropsField::Width | PropsField::Pattern);
     if on_text {
         // Width field only accepts ASCII digits; non-digit printable keys are no-ops.
         if active == PropsField::Width
