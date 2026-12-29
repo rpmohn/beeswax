@@ -906,9 +906,11 @@ pub fn render(frame: &mut Frame, app: &App) {
     // ── Column Properties modal ───────────────────────────────────────────────
     if let ColMode::Props { head_buf, head_cur, head_scroll, width_buf, width_cur, width_scroll,
                             format, date_fmt, active_field, is_date, editing, linked, .. } = &app.col_mode {
-        // One row taller than it was: `Link with other sections` sits between
-        // Width and Format, where the manual puts it.
-        let modal_h = if *is_date { 18u16 } else { 10u16 };
+        // Agenda's two boxes, counted off the screenshots: a blank, the two
+        // paired rows, a blank and Format for a Standard column; the same top
+        // plus a rule, the date block's heading, its four rows and the sample
+        // for a Date one.
+        let modal_h = if *is_date { 17u16 } else { 8u16 };
         let modal_rect = centered_rect(66, modal_h, area);
         frame.render_widget(Clear, modal_rect);
 
@@ -928,7 +930,16 @@ pub fn render(frame: &mut Frame, app: &App) {
         let dlabel_sel = app.theme.dialog_label_sel;
 
         // Helper: field value span (REVERSED when active; label styled dlabel/dlabel_sel)
-        let field_span = |label: &'static str, val: String, af: PropsField, target: PropsField| -> Vec<Span<'static>> {
+        // Columns, fixed once so that every row of the box lines up, which is
+        // what Agenda does.  The two top-right labels are right-aligned on
+        // their colon and their values begin together at `RVAL`; the date
+        // block's own right-hand pair uses the same value column.
+        let inner_w = inner.width as usize;
+        const LVAL: usize = 28;   // every left-hand value in the box
+        const RLAB: usize = 38;   // the date block's right-hand label
+        let  rval:  usize = inner_w.saturating_sub(9);   // and every right-hand value
+
+        let field_span = |label: String, val: String, af: PropsField, target: PropsField| -> Vec<Span<'static>> {
             let active = af == target;
             if active {
                 vec![Span::styled(label, dlabel_sel), Span::styled(val, rev)]
@@ -942,44 +953,44 @@ pub fn render(frame: &mut Frame, app: &App) {
             let head_active = *active_field == PropsField::Head;
             let label = Span::styled(" Column head:  ", if head_active { dlabel_sel } else { dlabel });
             let cat_type = if *is_date { "Date" } else { "Standard" };
-            let type_str  = format!("    Category type: {}", cat_type);
-            let type_span = Span::raw(type_str.clone());
-            let head_field_w = (inner.width as usize)
-                .saturating_sub(" Column head:  ".len() + type_str.len());
+            // Right-aligned on the colon, so it and `Link with other
+            // sections:` below line their values up at `rval`.
+            let type_col = rval.saturating_sub(1 + "Category type:".len());
+            let head_field_w = type_col.saturating_sub(" Column head:  ".len());
+            let mut spans = vec![label];
             if head_active {
-                let mut spans = vec![label];
                 spans.extend(super::setting_value_spans(head_buf, *head_cur, *head_scroll, head_field_w, *editing, rev));
-                spans.push(type_span);
-                Line::from(spans)
             } else {
                 let displayed: String = head_buf.chars().take(head_field_w).collect();
                 let pad = head_field_w.saturating_sub(displayed.chars().count());
-                Line::from(vec![label, Span::raw(format!("{}{}", displayed, " ".repeat(pad))), type_span])
+                spans.push(Span::raw(format!("{}{}", displayed, " ".repeat(pad))));
             }
+            pad_spans_to(&mut spans, type_col);
+            // Read-only -- Category type is not reachable yet -- but Agenda
+            // draws it in the same two colours as the settings around it.
+            spans.push(Span::styled("Category type:", dlabel));
+            spans.push(Span::raw(format!(" {}", cat_type)));
+            Line::from(spans)
         };
 
-        // Width — editable text with cursor
+        // Width, and beside it Link with other sections.  Agenda pairs them
+        // on one row the way it pairs Column head with Category type, rather
+        // than giving Link a row of its own.
         let width_line = {
             let width_active = *active_field == PropsField::Width;
             let label = Span::styled(" Width:        ", if width_active { dlabel_sel } else { dlabel });
-            let width_field_w = (inner.width as usize).saturating_sub(" Width:        ".len());
+            let link_col = rval.saturating_sub(1 + "Link with other sections:".len());
+            let width_field_w = link_col.saturating_sub(" Width:        ".len());
+            let mut spans = vec![label];
             if width_active {
-                let mut spans = vec![label];
                 spans.extend(super::setting_value_spans(width_buf, *width_cur, *width_scroll, width_field_w, *editing, rev));
-                Line::from(spans)
             } else {
-                Line::from(vec![label, Span::raw(width_buf.clone())])
+                spans.push(Span::raw(width_buf.clone()));
             }
-        };
-
-        // Link with other sections -- on Properties only, the Add box having
-        // `Insert in` and `Position` in its place.  Agenda's own wording, so
-        // the label is wider than the two above it; the date rows below are
-        // wider still.
-        let link_line = {
-            let spans = field_span(" Link with other sections:  ",
-                                   if *linked { "Yes" } else { "No" }.to_string(),
-                                   *active_field, PropsField::Link);
+            pad_spans_to(&mut spans, link_col);
+            spans.extend(field_span("Link with other sections: ".to_string(),
+                                    if *linked { "Yes" } else { "No" }.to_string(),
+                                    *active_field, PropsField::Link));
             Line::from(spans)
         };
 
@@ -993,7 +1004,7 @@ pub fn render(frame: &mut Frame, app: &App) {
                 ColFormat::YesNo          => "Yes/No",
                 ColFormat::CategoryNote   => "Category note",
             };
-            let fmt_spans = field_span(" Format:       ", fmt_label.to_string(),
+            let fmt_spans = field_span(" Format:       ".to_string(), fmt_label.to_string(),
                                        *active_field, PropsField::Format);
             Some(Line::from(fmt_spans))
         } else {
@@ -1004,10 +1015,12 @@ pub fn render(frame: &mut Frame, app: &App) {
             Line::from(""),
             head_line,
             width_line,
-            link_line,
         ];
+        // A blank between the pair above and Format, as in the screenshot.
         if let Some(fl) = format_line {
+            form_lines.push(Line::from(""));
             form_lines.push(fl);
+            form_lines.push(Line::from(""));
         }
 
         if *is_date {
@@ -1033,49 +1046,42 @@ pub fn render(frame: &mut Frame, app: &App) {
 
                 let sample = format_date_value("2026-03-04 15:16:00", fmt);
 
+                // A rule under the two shared rows, then the date block's
+                // own heading, centred.  Both are Agenda's.
+                form_lines.push(Line::from("\u{2500}".repeat(inner_w)));
+                form_lines.push(centred("Date Column Properties", inner_w));
+                form_lines.push(centred("(Global defaults)", inner_w));
                 form_lines.push(Line::from(""));
-                form_lines.push(Line::from("          Date Column Properties"));
-                form_lines.push(Line::from("           (Global defaults)"));
-                form_lines.push(Line::from(""));
 
-                let disp_line = field_span(" Display date and/or time:  ",
-                    disp_label.to_string(), *active_field, PropsField::DateDisplay);
-                form_lines.push(Line::from(disp_line));
+                // Every left-hand value starts at LVAL, every right-hand
+                // label at RLAB and every right-hand value at `rval`, so the
+                // four rows below read as two columns rather than as four
+                // ragged ones.  They were laid out with hand-counted padding
+                // before, which lined up none of them.
+                let left  = |l: &str| pad_label(l, LVAL);
+                let right = |l: &str| pad_label(l, rval.saturating_sub(RLAB));
 
-                {
-                    let mut spans = field_span(" Show day of week:   ",
-                        dow_label.to_string(), *active_field, PropsField::ShowDow);
-                    spans.push(Span::raw("          "));
-                    let clock_spans = field_span("Clock:       ",
-                        clock_label.to_string(), *active_field, PropsField::Clock);
-                    spans.extend(clock_spans);
-                    form_lines.push(Line::from(spans));
-                }
+                form_lines.push(Line::from(field_span(
+                    left(" Display date and/or time:"), disp_label.to_string(),
+                    *active_field, PropsField::DateDisplay)));
 
-                {
-                    let mut spans = field_span(" Date format:        ",
-                        code_label.to_string(), *active_field, PropsField::DateFmtCode);
-                    spans.push(Span::raw("      "));
-                    let ampm_spans = field_span("Show am/pm:  ",
-                        ampm_label.to_string(), *active_field, PropsField::ShowAmPm);
-                    spans.extend(ampm_spans);
-                    form_lines.push(Line::from(spans));
-                }
-
-                {
-                    let mut spans = field_span(" Date separator:     ",
-                        dsep_label, *active_field, PropsField::DateSep);
-                    spans.push(Span::raw("           "));
-                    let tsep_spans = field_span("Time separator: ",
-                        tsep_label, *active_field, PropsField::TimeSep);
-                    spans.extend(tsep_spans);
+                for (llab, lval, ltgt, rlab, rvl, rtgt) in [
+                    (" Show day of week:", dow_label.to_string(), PropsField::ShowDow,
+                     "Clock:",          clock_label.to_string(), PropsField::Clock),
+                    (" Date format:",     code_label.to_string(), PropsField::DateFmtCode,
+                     "Show am/pm:",     ampm_label.to_string(),  PropsField::ShowAmPm),
+                    (" Date separator:",  dsep_label.clone(),     PropsField::DateSep,
+                     "Time separator:", tsep_label.clone(),      PropsField::TimeSep),
+                ] {
+                    let mut spans = field_span(left(llab), lval, *active_field, ltgt);
+                    pad_spans_to(&mut spans, RLAB);
+                    spans.extend(field_span(right(rlab), rvl, *active_field, rtgt));
                     form_lines.push(Line::from(spans));
                 }
 
                 form_lines.push(Line::from(""));
-                form_lines.push(Line::from("               Formatted Sample"));
-                form_lines.push(Line::from(format!("               {}", sample)));
-                form_lines.push(Line::from(""));
+                form_lines.push(centred("Formatted Sample", inner_w));
+                form_lines.push(centred(&sample, inner_w));
             }
         }
 
@@ -2915,4 +2921,32 @@ pub fn render_head_pick(frame: &mut Frame, app: &App, area: Rect) {
     let mut lines = vec![Line::from(Span::raw(format!(" Select category for {} head", what)))];
     lines.extend(rows.into_iter().skip(offset).take(list_h));
     frame.render_widget(Paragraph::new(lines).style(app.theme.dialog), inner);
+}
+
+/// How wide a row of spans is, in characters.
+fn spans_width(spans: &[Span<'static>]) -> usize {
+    spans.iter().map(|s| s.content.chars().count()).sum()
+}
+
+/// Pad a row of spans out to column `col`, so the next one starts there.
+///
+/// Dialog rows that put two settings side by side used to be spaced with
+/// hand-counted runs of blanks, which lined up only by luck and stopped
+/// lining up the moment a label or a value changed length.
+fn pad_spans_to(spans: &mut Vec<Span<'static>>, col: usize) {
+    let w = spans_width(spans);
+    if col > w { spans.push(Span::raw(" ".repeat(col - w))); }
+}
+
+/// A label padded to `w`, so its value lands on a fixed column.
+fn pad_label(label: &str, w: usize) -> String {
+    let mut s = label.to_string();
+    while s.chars().count() < w { s.push(' '); }
+    s
+}
+
+/// A line with `text` centred across `width`.
+fn centred(text: &str, width: usize) -> Line<'static> {
+    let pad = width.saturating_sub(text.chars().count()) / 2;
+    Line::from(format!("{}{}", " ".repeat(pad), text))
 }

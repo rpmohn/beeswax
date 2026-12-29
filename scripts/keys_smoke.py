@@ -1643,11 +1643,11 @@ def main():
 
     RIGHT = "\x1b[C"
     checks.check("Down,Down,Right cycles the field below Width",
-                 "sections:  No" in col_props([DOWN, DOWN, RIGHT]), True)
+                 "sections: No" in col_props([DOWN, DOWN, RIGHT]), True)
     checks.check("Down,j,Right does the same -- Width no longer eats j",
-                 "sections:  No" in col_props([DOWN, "j", RIGHT]), True)
+                 "sections: No" in col_props([DOWN, "j", RIGHT]), True)
     checks.check("without the j it stays on Width and cycles nothing",
-                 "sections:  Yes" in col_props([DOWN, RIGHT]), True)
+                 "sections: Yes" in col_props([DOWN, RIGHT]), True)
 
     # The Calendar overlay shares one key table (cal_step_for) between the
     # column date picker and both Date Filter dialogs, so h/j/k/l reach all
@@ -2433,32 +2433,55 @@ def main():
     # from a column head only, so the heads are a step away in each direction.
     HEAD0, HEAD1 = ["k"], ["j"]
 
-    def props_rows(keys, name, add=None):
-        """The Column Properties box's setting rows, label and value."""
+    LABELS = ("Column head:", "Width:", "Link with other sections:",
+              "Category type:", "Format:", "Display date and/or time:")
+
+    def props_body(keys, name, add=None):
+        """The Properties box's own rows, the view behind it stripped off."""
         target = path(name)
         fixtures.sections(target, 3, 1)
         text = screen(app.run(target, (add or LINK_ADD) + keys, keep=True, rows=28),
                       rows=28)
+        # The box is drawn over the view, so each row carries the section text
+        # too: take what lies between its own verticals.
+        return [line.split("\u2551")[1] for line in text.split("\n")
+                if line.count("\u2551") >= 2]
+
+    def props_rows(keys, name, add=None):
+        """Its settings as (label, value), two to a row where Agenda pairs them."""
         out = []
-        for line in text.split("\n"):
-            # The box is drawn over the view, so each row carries the section
-            # text too: take what lies between its own verticals.
-            if line.count("\u2551") < 2:
-                continue
-            body = line.split("\u2551")[1].strip()
-            for lab in ("Column head:", "Width:", "Link with other sections:",
-                        "Format:", "Display date and/or time:"):
-                if body.startswith(lab):
-                    out.append((lab, body[len(lab):].strip()))
+        for body in props_body(keys, name, add):
+            # A row can carry two settings, so every label is looked for
+            # anywhere in it, and a value runs to the next label or the end.
+            at = sorted((body.index(l), l) for l in LABELS if l in body)
+            for n, (i, lab) in enumerate(at):
+                end = at[n + 1][0] if n + 1 < len(at) else len(body)
+                out.append((lab, body[i + len(lab):end].strip()))
         return out
 
-    checks.check("a Standard column lists it between Width and Format",
+    # Agenda pairs Width with Link the way it pairs Column head with Category
+    # type -- two settings to a row, not one.  These were a flat top-to-bottom
+    # list until the layout was matched to the screenshots.
+    checks.check("a Standard column pairs them two to a row",
                  [l for l, _ in props_rows([F6], "lk1.bwx", add=STD_ADD)],
-                 ["Column head:", "Width:", "Link with other sections:", "Format:"])
-    checks.check("and a Date column puts it above the date settings",
-                 [l for l, _ in props_rows([F6], "lk2.bwx")],
-                 ["Column head:", "Width:", "Link with other sections:",
-                  "Display date and/or time:"])
+                 ["Column head:", "Category type:",
+                  "Width:", "Link with other sections:", "Format:"])
+    checks.check("and a Date column pairs them the same way",
+                 [l for l, _ in props_rows([F6], "lk2.bwx")][:4],
+                 ["Column head:", "Category type:",
+                  "Width:", "Link with other sections:"])
+    # The two right-hand labels are right-aligned on their colon, so their
+    # values begin together -- which is the point of pairing them.
+    def colon_cols(keys, name, add=None):
+        out = []
+        for body in props_body(keys, name, add):
+            for lab in ("Category type:", "Link with other sections:"):
+                if lab in body:
+                    out.append(body.index(lab) + len(lab))
+        return out
+
+    checks.check("with the colons of the right-hand pair lined up",
+                 len(set(colon_cols([F6], "lk1b.bwx", add=STD_ADD))), 1)
 
     link_of = lambda keys, name: dict(props_rows(keys, name))["Link with other sections:"]
     checks.check("it opens on Yes, which is what a new column is",
@@ -4588,9 +4611,14 @@ def main():
     # text buffer and a fixed option stepped with Space.  Five Downs to reach
     # Clock, not four: `Link with other sections` sits between Width and the
     # date block.
+    # Width shares its row with Link now, so the row is cut at the second
+    # setting: this check is about the first one.
+    def wrow(keys):
+        return crow(keys, "Width:").split("Link with other sections:")[0].strip()
+
     checks.check("and restores a width and a clock alike",
-                 (crow(CP + [DOWN, F2, "3", "0"], "Width:"),
-                  crow(CP + [DOWN, F2, "3", "0", F8], "Width:"),
+                 (wrow(CP + [DOWN, F2, "3", "0"]),
+                  wrow(CP + [DOWN, F2, "3", "0", F8]),
                   "24 hr" in "".join(panel(CP + [DOWN] * 5 + [" "])),
                   "24 hr" in "".join(panel(CP + [DOWN] * 5 + [" ", F8]))),
                  ("Width: 3012", "Width: 12", True, False))

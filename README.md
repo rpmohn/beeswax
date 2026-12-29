@@ -1090,8 +1090,10 @@ Column Properties)", and beeswax now matches on both counts.
 
 `Yes` is the default, and what a new column is. `No` unlinks the column in the
 section it is in, so its width, format and head go their own way there. Space
-and either arrow turn it over; F8 puts `Yes` back. It gets no F3 Choices list,
-matching the box's other two-value settings.
+and either arrow turn it over; F8 puts `Yes` back. **F3 should open a Choices
+window offering Yes / No** — it does not yet. An earlier note here said Agenda
+gives these settings no Choices list; that was wrong. It offers one on every
+setting in this box.
 
 The flag and both ends of its effect were already in the model — this is the
 setting that makes them reachable. `propagate_linked` reads it at both ends, so
@@ -1104,6 +1106,95 @@ one standing, and removing the unlinked one takes only it.
 
 Until this existed every column was linked, so none of those paths could be
 reached, let alone shown to work.
+
+#### The box's layout
+
+Matched to screenshots of the real Column Properties box, Standard and Date.
+Agenda pairs its settings **two to a row** — `Column head` with
+`Category type`, `Width` with `Link with other sections` — and right-aligns
+the second label of each pair on its colon so the two values begin together.
+A Date column then gets a rule, a centred `Date Column Properties / (Global
+defaults)` heading, four setting rows laid out as two columns, and a centred
+`Formatted Sample`.
+
+beeswax had drawn all of this as a flat top-to-bottom list, with the date
+block's two columns spaced by hand-counted runs of blanks that lined up none
+of the four. Every column is now computed from one set of constants, so a
+label or value changing length cannot pull a row out of true.
+
+Two differences in the screenshots are **content, not layout, and are still
+open**:
+
+* Agenda shows the date format as the bare code, `MMDDYY`, because the
+  separator is its own setting. beeswax shows `MM/DD/YY`, which contradicts
+  that setting whenever the separator is not `/`.
+* Agenda's `Display date and/or time` offers `Date only`, `Time Date` and
+  `Date Time` — date alone, time before date, date before time. beeswax
+  offers `Date`, `Time` and `Date and time`, so it has a time-only option
+  Agenda has not and lacks Agenda's time-before-date one. That is a model
+  difference, not a label one.
+
+#### What each setting's F3 Choices list offers
+
+Surveyed in the real program on 2026-12-29 and confirmed against the help
+file, which carries a worked example for every entry. **None of this is
+implemented yet** — the box has no Choices list on any of these settings, and
+F3 in it still only opens the column-head picker.
+
+| Setting | Choices, in Agenda's order |
+| --- | --- |
+| `Link with other sections` | Yes, No |
+| `Display date and/or time` | Date only, Date time, Time date, Time only |
+| `Show day of week` | No, Yes |
+| `Clock` | 24 hr, 12 hr |
+| `Show am/pm` | Yes, No — **shown only when Clock is 12 hr** |
+| `Date separator` | `/` `-` `.` `,` space `:` |
+| `Time separator` | `:` (`1:30`), `hm` (`1h30m`) |
+| `Date format` | the twenty codes below |
+
+The twenty date codes, with the help file's own examples for 30 Nov 1990.
+The date separator is what falls between the elements, so these are shown
+with the default `/`:
+
+| Code | Example | Code | Example |
+| --- | --- | --- | --- |
+| `MMDDYY` | 11/30/90 | `MMMDDYYYY` | Nov/30/1990 |
+| `MMDDYYYY` | 11/30/1990 | `DDMMM` | 30/Nov |
+| `DDMMYY` | 30/11/90 | `DDMMMYY` | 30/Nov/90 |
+| `DDMMYYYY` | 30/11/1990 | `DDMMMYYYY` | 30/Nov/1990 |
+| `YYMMDD` | 90/11/30 | `<Day>#` | 334 |
+| `YYYYMMDD` | 1990/11/30 | `Day#` | Day 334 |
+| `YYDDMM` | 90/30/11 | `<Week>#` | 47 |
+| `YYYYDDMM` | 1990/30/11 | `Week#` | Week 47 |
+| `MMMDD` | Nov/30 | `Relative` | next Fri |
+| `MMMDDYY` | Nov/30/90 | `Relative#` | 7 days |
+
+So the last six are not date layouts at all: two render the day of the year,
+two the week of the year, and two a date relative to today, bare or labelled.
+
+#### What the heading's parenthetical means
+
+`Date Column Properties / (Global defaults)` is a live indicator, not a
+caption. It reads `(Local settings)` as soon as any setting in the block
+differs from the file's defaults, and F8 puts the defaults back.
+
+That makes it a statement *about* the file's global date settings — which
+beeswax has not got. File Properties needs them, along with other entries it
+is missing. Until then "global" can only mean the compiled-in
+`DateFmt::default()`, which is enough to make the indicator work but is not
+the whole feature: changing the file's globals should move every column still
+on the defaults.
+
+#### Where beeswax stands against that
+
+Three of these need model work, not just a Choices list:
+
+* `DateDisplay` is `Date, Time, DateTime` — it has no `TimeDate`, and the
+  three it has are named differently from Agenda's four.
+* `DateFmtCode` is `MMDDYY, DDMMYY, YYYYMMDD` — three of the twenty, and the
+  labels bake the separator in (`MM/DD/YY`), which contradicts the separator
+  setting whenever it is not `/`.
+* `time_sep` is a `char`, which cannot express `hm` at all.
 
 
 ### Category Manager (F9)
