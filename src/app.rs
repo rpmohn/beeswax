@@ -298,6 +298,57 @@ impl ColScope {
     }
 }
 
+/// Where a new column goes, said in terms every section can resolve itself.
+///
+/// Agenda states `Position` as "to the right of the highlight" / "to the left
+/// of the highlight", and the highlight is in exactly one section -- so an
+/// index taken from that section means nothing in a section whose list
+/// differs.  What travels is the *head* the highlight was on.  Verified in the
+/// real program: in a view whose sections held `Shared` and `Only2 Shared`,
+/// adding a column right of `Shared` from the first put it right of `Shared`
+/// in the second too, not at the first section's index.
+#[derive(Clone, Copy)]
+pub struct ColAnchor {
+    /// The head to sit beside, or `None` for the item column -- which needs no
+    /// head, every section having one.
+    pub head: Option<usize>,
+    /// To the anchor's right rather than its left.
+    pub after: bool,
+    /// Which side of the item column the new column belongs on.  This is the
+    /// other half of what Agenda carries: the new column lands on the same
+    /// side in every section, and each section keeps its own split rather than
+    /// being given the cursor section's `left_count`.
+    pub left_side: bool,
+}
+
+/// Resolve `anchor` in one section: the index to insert at.
+///
+/// The head missing from this section -- an unlinked column, or one added with
+/// `Insert in: Current section` -- leaves nothing to sit beside, so the column
+/// goes against the item column on its own side, which is `lc` either way.
+/// Agenda's behaviour there is untested; this at least keeps the side, which
+/// is the part that was verified.
+fn anchor_in(section: &Section, anchor: ColAnchor) -> usize {
+    let lc = section.left_count.min(section.columns.len());
+    match anchor.head.and_then(|h| section.columns.iter().position(|c| c.cat_id == h)) {
+        Some(i) => if anchor.after { i + 1 } else { i },
+        None    => lc,
+    }
+}
+
+/// Put `col` in one section at `anchor`, moving the band boundary with it.
+///
+/// `left_count` goes up by one only when the column lands on this section's
+/// left side.  It is never *assigned* the cursor section's count, which is
+/// what made a reposition in one section drag unrelated columns across the
+/// item column in sections the user had not touched.
+fn insert_col_in(section: &mut Section, anchor: ColAnchor, col: Column) {
+    let at = anchor_in(section, anchor);
+    section.columns.insert(at, col);
+    if anchor.left_side { section.left_count += 1; }
+    section.left_count = section.left_count.min(section.columns.len());
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum ChoicesKind { Category, Position, InsertIn }
 
@@ -4865,34 +4916,55 @@ impl App {
         self.view.sections.get_mut(sec)?.columns.get_mut(pos)
     }
 
-    /// Put `col` in every section of the view.
+    /// Where a new column goes, read off the cursor's section.
     ///
-    /// This is Agenda's `Insert in: All sections`, and it is the only
-    /// behaviour there is until the Add box offers the choice -- the copies
-    /// are linked, so they move and resize as one.  `pos` is clamped per
-    /// section because the lists need not be the same length once they can
-    /// differ.
-    fn insert_col_all_sections(&mut self, pos: usize, new_lc: usize, col: Column) {
-        for section in &mut self.view.sections {
-            let at = pos.min(section.columns.len());
-            section.columns.insert(at, col.clone());
-            section.left_count = new_lc.min(section.columns.len());
+    /// Both Add paths -- the full box and the quick picker -- want the same
+    /// answer, and getting it twice is how they came to disagree.
+    fn col_add_anchor(&self, position: ColPos) -> ColAnchor {
+        let sec    = self.cur_sec();
+        let n_cols = self.sec_cols(sec).len();
+        let lc     = self.sec_left_count(sec);
+        if self.col_cursor == 0 || n_cols == 0 {
+            // The item column is highlighted.  Every section has one, so there
+            // is no head to carry: the new column goes against it, on the side
+            // `Position` names.
+            ColAnchor { head: None, after: false, left_side: position == ColPos::Left }
+        } else {
+            let cur = (self.col_cursor - 1).min(n_cols - 1);
+            ColAnchor {
+                head:      self.sec_cols(sec).get(cur).map(|c| c.cat_id),
+                after:     position == ColPos::Right,
+                // The new column takes its neighbour's side, so adding to the
+                // right of the last left-band column keeps it in that band.
+                left_side: cur < lc,
+            }
         }
     }
 
-    /// Give a newly added section the view's linked columns.
+    /// The index `anchor` resolves to in the cursor's own section.
+    fn col_add_pos_here(&self, anchor: ColAnchor) -> usize {
+        self.view.sections.get(self.cur_sec()).map(|s| anchor_in(s, anchor)).unwrap_or(0)
+    }
+
+    /// Put `col` in every section of the view: Agenda's `Insert in: All
+    /// sections`.
     ///
-    /// Taken from the first section that has any, since the linked set is the
-    /// same wherever it is read from, and filtered to the linked ones: an
-    /// unlinked column belongs to its own section and does not spread.
+    /// Each section resolves `anchor` for itself, by head, rather than being
+    /// handed an index computed from the cursor's section.  While every
+    /// section holds the same list the two are the same thing; once they can
+    /// differ, an index names a different neighbour in each.
+    fn insert_col_all_sections(&mut self, anchor: ColAnchor, col: Column) {
+        for section in &mut self.view.sections {
+            insert_col_in(section, anchor, col.clone());
+        }
+    }
+
     /// Put `col` in the cursor's section alone: Agenda's `Insert in: Current
     /// section`, "only in the highlighted section".
-    fn insert_col_current_section(&mut self, pos: usize, new_lc: usize, col: Column) {
+    fn insert_col_current_section(&mut self, anchor: ColAnchor, col: Column) {
         let sec = self.cur_sec();
         if let Some(section) = self.view.sections.get_mut(sec) {
-            let at = pos.min(section.columns.len());
-            section.columns.insert(at, col);
-            section.left_count = new_lc.min(section.columns.len());
+            insert_col_in(section, anchor, col);
         }
     }
 
@@ -5891,26 +5963,12 @@ impl App {
         let kind   = entry.kind;
         let width  = 12usize;
         let id     = self.alloc_id();
-        let sec    = self.cur_sec();
-        let n_cols = self.sec_cols(sec).len();
-        let lc     = self.sec_left_count(sec);
-        let (pos, new_lc) = if n_cols == 0 {
-            (0, if position == ColPos::Left { 1 } else { 0 })
-        } else if self.col_cursor == 0 {
-            match position {
-                ColPos::Left  => (lc, lc + 1),
-                ColPos::Right => (lc, lc),
-            }
-        } else {
-            let cur    = (self.col_cursor - 1).min(n_cols - 1);
-            let in_left = cur < lc;
-            let p = match position { ColPos::Right => cur + 1, ColPos::Left => cur };
-            (p, if in_left { lc + 1 } else { lc })
-        };
+        let anchor = self.col_add_anchor(position);
+        let at     = self.col_add_pos_here(anchor);
         let date_fmt = if kind == CategoryKind::Date { Some(DateFmt::default()) } else { None };
-        self.insert_col_all_sections(pos, new_lc,
+        self.insert_col_all_sections(anchor,
             Column { id, name, cat_id, width, format: ColFormat::NameOnly, date_fmt, linked: true });
-        self.col_cursor = pos + 1;
+        self.col_cursor = at + 1;
     }
 
     pub fn col_quick_add_cancel(&mut self) {
@@ -5988,23 +6046,8 @@ impl App {
             let kind = flat_e.map(|c| c.kind).unwrap_or(CategoryKind::Standard);
             {
                 let id = self.alloc_id();
-                let sec    = self.cur_sec();
-                let n_cols = self.sec_cols(sec).len();
-                let lc     = self.sec_left_count(sec);
-                let (pos, new_lc) = if n_cols == 0 {
-                    let is_left = self.col_cursor == 0 && position == ColPos::Left;
-                    (0, if is_left { 1 } else { 0 })
-                } else if self.col_cursor == 0 {
-                    match position {
-                        ColPos::Left  => (lc, lc + 1),
-                        ColPos::Right => (lc, lc),
-                    }
-                } else {
-                    let cur = (self.col_cursor - 1).min(n_cols - 1);
-                    let in_left = cur < lc;
-                    let p = match position { ColPos::Right => cur + 1, ColPos::Left => cur };
-                    (p, if in_left { lc + 1 } else { lc })
-                };
+                let anchor = self.col_add_anchor(position);
+                let at     = self.col_add_pos_here(anchor);
                 let date_fmt = if kind == CategoryKind::Date { Some(DateFmt::default()) } else { None };
                 // `linked: true` whichever scope this is.  The two settings are
                 // not alternatives: `Insert in` says where the column appears
@@ -6014,10 +6057,10 @@ impl App {
                 let col = Column { id, name, cat_id, width,
                                    format: ColFormat::NameOnly, date_fmt, linked: true };
                 match insert_in {
-                    ColScope::AllSections    => self.insert_col_all_sections(pos, new_lc, col),
-                    ColScope::CurrentSection => self.insert_col_current_section(pos, new_lc, col),
+                    ColScope::AllSections    => self.insert_col_all_sections(anchor, col),
+                    ColScope::CurrentSection => self.insert_col_current_section(anchor, col),
                 }
-                self.col_cursor = pos + 1;  // +1: 0=items column, 1..n=added columns
+                self.col_cursor = at + 1;  // +1: 0=items column, 1..n=added columns
             }
         }
     }
@@ -12952,6 +12995,11 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
+    /// The column heads of a section, in order, for the placement tests.
+    fn heads(s: &Section) -> Vec<&str> {
+        s.columns.iter().map(|c| c.name.as_str()).collect()
+    }
+
     /// A column with a head id of its own, for the linkage tests.
     fn col_named(id: usize, name: &str, cat_id: usize) -> Column {
         Column { id, name: name.to_string(), cat_id, width: 12,
@@ -13160,6 +13208,93 @@ mod tests {
             assert_eq!(sec.columns[0].cat_id, 99);
             assert_eq!(sec.columns[0].name, "Phase");
         }
+    }
+
+    /// `Insert in: All sections` places the column by head, not by index.
+    ///
+    /// This is the Agenda test, transcribed.  Section 0 holds `Shared`;
+    /// section 1 holds `Only2 Shared`, so `Shared` sits at a different index
+    /// in each.  Adding `New` to the right of `Shared` from section 0 put it
+    /// right of `Shared` in section 1 as well -- `Only2 Shared New`.  Reusing
+    /// section 0's index would have given `Only2 New Shared`.
+    #[test]
+    fn an_all_sections_add_lands_beside_the_same_head() {
+        let mut app = App::new();
+        app.view.sections.push(app.view.sections[0].clone());
+        app.view.sections[0].columns = vec![col_named(1, "Shared", 50)];
+        app.view.sections[1].columns = vec![col_named(2, "Only2", 60),
+                                            col_named(3, "Shared", 50)];
+        for sec in &mut app.view.sections { sec.left_count = 0; }
+
+        app.cursor     = CursorPos::SectionHead(0);
+        app.col_cursor = 1;                       // Shared, index 0 in section 0
+        let anchor = app.col_add_anchor(ColPos::Right);
+        app.insert_col_all_sections(anchor, col_named(9, "New", 70));
+
+        assert_eq!(heads(&app.view.sections[0]), ["Shared", "New"]);
+        assert_eq!(heads(&app.view.sections[1]), ["Only2", "Shared", "New"],
+                   "beside the head, not at section 0's index");
+    }
+
+    /// The side of the item column carries; the count does not.
+    ///
+    /// The second half of the same Agenda test: nothing of the other section's
+    /// moved to the left of its item text.  Section 0 has one column left of
+    /// the items and section 1 has none, so handing section 1 section 0's
+    /// `left_count` would drag its `Shared` across -- which is the bug this
+    /// replaced.
+    #[test]
+    fn an_all_sections_add_leaves_each_sections_own_split_alone() {
+        let mut app = App::new();
+        app.view.sections.push(app.view.sections[0].clone());
+        app.view.sections[0].columns = vec![col_named(1, "Lft", 80),
+                                            col_named(2, "Shared", 50)];
+        app.view.sections[0].left_count = 1;
+        app.view.sections[1].columns = vec![col_named(3, "Shared", 50)];
+        app.view.sections[1].left_count = 0;
+
+        app.cursor     = CursorPos::SectionHead(0);
+        app.col_cursor = 2;                       // Shared, on section 0's right side
+        let anchor = app.col_add_anchor(ColPos::Right);
+        assert!(!anchor.left_side, "added on the right");
+        app.insert_col_all_sections(anchor, col_named(9, "New", 70));
+
+        assert_eq!(app.view.sections[0].left_count, 1, "its own split, unchanged");
+        assert_eq!(app.view.sections[1].left_count, 0, "not given section 0's count");
+
+        // And a left-side add raises each section's own count by one.
+        app.col_cursor = 1;                       // Lft, on section 0's left side
+        let anchor = app.col_add_anchor(ColPos::Right);
+        assert!(anchor.left_side, "a neighbour on the left puts it on the left");
+        app.insert_col_all_sections(anchor, col_named(10, "New2", 90));
+        assert_eq!(app.view.sections[0].left_count, 2);
+        assert_eq!(app.view.sections[1].left_count, 1);
+    }
+
+    /// A head the other section hasn't got leaves nothing to sit beside.
+    ///
+    /// Reachable once a column can be unlinked or added to one section alone.
+    /// Agenda's behaviour here was not tested, so the column goes against the
+    /// item column on its own side -- keeping the side, which was verified,
+    /// and declining to guess the rest.
+    #[test]
+    fn an_add_beside_a_head_the_other_section_lacks_falls_back_to_the_item_column() {
+        let mut app = App::new();
+        app.view.sections.push(app.view.sections[0].clone());
+        app.view.sections[0].columns = vec![col_named(1, "Only0", 80),
+                                            col_named(2, "Shared", 50)];
+        app.view.sections[1].columns = vec![col_named(3, "Shared", 50)];
+        for sec in &mut app.view.sections { sec.left_count = 0; }
+
+        app.cursor     = CursorPos::SectionHead(0);
+        app.col_cursor = 1;                       // Only0, which section 1 lacks
+        let anchor = app.col_add_anchor(ColPos::Right);
+        app.insert_col_all_sections(anchor, col_named(9, "New", 70));
+
+        assert_eq!(heads(&app.view.sections[0]), ["Only0", "New", "Shared"]);
+        assert_eq!(heads(&app.view.sections[1]), ["New", "Shared"],
+                   "against the item column, on the same side");
+        assert_eq!(app.view.sections[1].left_count, 0);
     }
 
     /// Why the token block sits below the keyword and weekday tables rather

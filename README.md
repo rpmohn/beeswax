@@ -1023,6 +1023,32 @@ the section's list, so there is nothing to propagate. The practical effect is
 that a reposition is one of the ways two sections stop agreeing, alongside
 `Insert in: Current section`.
 
+#### Where an `All sections` add puts the column
+
+`Insert in: All sections` places the new column **beside the same-headed
+column** in each section, not at the index the cursor's section gave. The two
+are the same thing while every section holds the same list; once the lists can
+differ, an index names a different neighbour in each.
+
+The new column also lands on the same **side** of the item column everywhere,
+and each section keeps its own left/right split rather than being handed the
+cursor section's `left_count`. Assigning that count was a live bug of the same
+shape as the reposition one above: adding a column on the right in a section
+that had a left column would drag another section's columns across its item
+text.
+
+Agenda is silent on both — it defines `Position` only as "to the right/left of
+the highlight", and the highlight exists in one section — so both were settled
+by testing the real program. A view holding `Shared` in one section and
+`Only2 Shared` in another, with the head deliberately at a different index in
+each, put a column added right of `Shared` right of `Shared` in both.
+
+When a section has not got the head at all — which needs an unlinked column or
+one added with `Current section` — there is nothing to sit beside, and the
+column goes against the item column on its own side. That case was not tested
+in Agenda; keeping the side is what was verified, and the rest is a guess the
+code says is a guess.
+
 What is still missing is `Link with other sections` on Column Properties, which
 is the setting that would let a column's width, format and head go their own
 way in one section. Until it exists nothing can be unlinked, so every group is

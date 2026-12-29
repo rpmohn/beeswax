@@ -2276,6 +2276,70 @@ def main():
     checks.check("and the lone column is still linked, not unlinked",
                  added(TO_INS + [" "])[1], [("Entry", True)])
 
+    checks.section("Where an All sections add puts the column")
+
+    # Agenda states `Position` as "to the right of the highlight", and the
+    # highlight is in exactly one section -- so an index read off that section
+    # means nothing in a section whose list differs.  Settled by testing the
+    # real program: what travels is the *head* the highlight was on, and the
+    # *side* of the item column the new column lands on.  Each section keeps
+    # its own left_count rather than being handed the cursor section's.
+    WHEN = [F3, "j", "j", ENTER]            # the Add box's second category
+    DONE = [F3, "j", "j", "j", ENTER]       # and its third
+
+    def sec_layout(keys, name, nsec=2):
+        """Each section's column order, and its own left/right split."""
+        target = path(name)
+        fixtures.sections(target, nsec, 1)
+        app.run(target, keys, keep=True)
+        return [([c["name"] for c in sec["columns"]], sec["left_count"])
+                for sec in read_save(target)["views"][0]["sections"]]
+
+    # `Entry` in both sections, then `When` in section 1 alone and to its
+    # left, so the shared head sits at index 0 in one section and index 1 in
+    # the other.  That offset is the whole point: it is what makes carrying an
+    # index and carrying a head give different answers.
+    DIVERGE = ([alt("l"), "j", ENTER]
+               + ["j", "j"] + ADD + WHEN + TO_INS + [" "] + [DOWN, " "] + [ENTER]
+               + ["k", "k"])
+
+    checks.check("the lists really do diverge first",
+                 [cols for cols, _ in sec_layout(DIVERGE, "anc1.bwx")],
+                 [["Entry"], ["When", "Entry"]])
+    # The transcribed Agenda test.  Adding right of `Entry` from section 0
+    # puts it right of `Entry` in section 1 too.  Reusing section 0's index
+    # would have given ["When", "Done", "Entry"], which is what this did
+    # before -- so the check is not vacuous.
+    checks.check("an All sections add lands beside the same head",
+                 [cols for cols, _ in sec_layout(DIVERGE + ADD + DONE + [ENTER], "anc2.bwx")],
+                 [["Entry", "Done"], ["When", "Entry", "Done"]])
+
+    # The other half: the side carries, the count does not.  Section 0 gets a
+    # column left of its item text and section 1 gets none.
+    SPLIT = ([alt("l"), "j", ENTER] + ["h"]
+             + ADD + WHEN + TO_INS + [" "] + [DOWN, " "] + [ENTER])
+
+    checks.check("one section can hold a left column the other has not",
+                 sec_layout(SPLIT, "anc3.bwx"),
+                 [(["When", "Entry"], 1), (["Entry"], 0)])
+    # Two `l`s, not one: in cursor order the item column sits between the left
+    # band and the right one, so stepping right off `When` lands on the items
+    # first and on `Entry` second.
+    checks.check("a right-side add leaves each section's own split alone",
+                 sec_layout(SPLIT + ["l", "l"] + ADD + DONE + [ENTER], "anc4.bwx"),
+                 [(["When", "Entry", "Done"], 1), (["Entry", "Done"], 0)])
+    # Handing section 1 section 0's count would have made this (..., 1) and
+    # dragged its `Entry` across the item column -- a section the user never
+    # touched, which is the bug this replaced.
+
+    # Added beside a left-band column instead: the new column takes its
+    # neighbour's side, so every section's own count goes up by one.  Section
+    # 1 has no `When` to sit beside, so it also exercises the fallback --
+    # against the item column, on the side that was verified.
+    checks.check("while a left-side add raises each section's own count",
+                 sec_layout(SPLIT + ADD + DONE + [ENTER], "anc5.bwx"),
+                 [(["When", "Done", "Entry"], 2), (["Done", "Entry"], 1)])
+
     checks.section("Quit")
 
     ASK = "Save changes before quitting?"
