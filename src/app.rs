@@ -321,18 +321,29 @@ pub struct ColAnchor {
     pub left_side: bool,
 }
 
-/// Resolve `anchor` in one section: the index to insert at.
+/// Resolve `anchor` in one section: where to insert, and whether that lands
+/// on this section's left side.
 ///
-/// The head missing from this section -- an unlinked column, or one added with
-/// `Insert in: Current section` -- leaves nothing to sit beside, so the column
-/// goes against the item column on its own side, which is `lc` either way.
-/// Agenda's behaviour there is untested; this at least keeps the side, which
-/// is the part that was verified.
-fn anchor_in(section: &Section, anchor: ColAnchor) -> usize {
+/// Three cases, and the third is the one that had to be tested rather than
+/// reasoned about:
+///
+/// * No head wanted -- the item column was highlighted.  Every section has
+///   one, so the column goes against it and `Position` picks the side.
+/// * The head is here.  Sit beside it and take its side, so a column added
+///   beside a left-hand column joins the left band.
+/// * The head is *not* here -- an unlinked column, or one added with
+///   `Insert in: Current section`.  There is nothing to sit beside, so the
+///   column goes against the item column **on its right**, and this section's
+///   split is left alone.  Agenda does this: a view with `When Done | Entry`
+///   in one section and no left-hand column in the other put the new column
+///   at `| Done Entry` there, not on the left.  The side is carried only as
+///   far as the head is.
+fn anchor_in(section: &Section, anchor: ColAnchor) -> (usize, bool) {
     let lc = section.left_count.min(section.columns.len());
-    match anchor.head.and_then(|h| section.columns.iter().position(|c| c.cat_id == h)) {
-        Some(i) => if anchor.after { i + 1 } else { i },
-        None    => lc,
+    match anchor.head.map(|h| section.columns.iter().position(|c| c.cat_id == h)) {
+        None          => (lc, anchor.left_side),
+        Some(Some(i)) => (if anchor.after { i + 1 } else { i }, anchor.left_side),
+        Some(None)    => (lc, false),
     }
 }
 
@@ -343,10 +354,45 @@ fn anchor_in(section: &Section, anchor: ColAnchor) -> usize {
 /// what made a reposition in one section drag unrelated columns across the
 /// item column in sections the user had not touched.
 fn insert_col_in(section: &mut Section, anchor: ColAnchor, col: Column) {
-    let at = anchor_in(section, anchor);
+    let lc = section.left_count.min(section.columns.len());
+    let (at, left_side) = anchor_in(section, anchor);
     section.columns.insert(at, col);
-    if anchor.left_side { section.left_count += 1; }
-    section.left_count = section.left_count.min(section.columns.len());
+    section.left_count = if left_side { lc + 1 } else { lc };
+}
+
+/// The cursor's column as a visual slot counted from the **right** edge.
+///
+/// A section's slots run over its displayed columns *including the item
+/// column*: `columns[0..left_count]`, then the item column, then
+/// `columns[left_count..]`.  Numbering them from the right is Agenda's, and
+/// it is what a row move carries from one section to the next.
+///
+/// Counting from the right rather than the left is not a detail: the two
+/// agree whenever the sections show the same number of slots, and that is
+/// why a first test using two equal-length sections failed to tell them
+/// apart.  With `When Done | item | Entry` against `| item | Done Entry`
+/// Agenda moves down from `Done` to the *item* column and from the item
+/// column to `Done`, which only the right-hand count predicts.
+fn col_slot_from_right(section: &Section, col_cursor: usize) -> usize {
+    let n   = section.columns.len();
+    let lc  = section.left_count.min(n);
+    let vfl = match col_cursor {
+        0            => lc,          // the item column sits after the left band
+        c if c <= lc => c - 1,       // left band
+        c            => c.min(n),    // right band, one slot further along
+    };
+    n - vfl.min(n)
+}
+
+/// The inverse: which `col_cursor` shows slot `slot` in this section.
+///
+/// A slot further left than the section reaches clamps to its leftmost one,
+/// which is what makes the goal worth remembering -- see `carry_col_cursor`.
+fn col_cursor_at_slot(section: &Section, slot: usize) -> usize {
+    let n   = section.columns.len();
+    let lc  = section.left_count.min(n);
+    let vfl = n.saturating_sub(slot);
+    if vfl < lc { vfl + 1 } else if vfl == lc { 0 } else { vfl }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -965,6 +1011,13 @@ pub struct App {
     pub vmgr_state:  ViewMgrState,
     // Column
     pub col_cursor:  usize,
+    /// The column slot a row move aims for, counted from the right.
+    ///
+    /// Normally the cursor's own slot.  It differs only after a row move into
+    /// a section too narrow to show it, which clamps `col_cursor` and leaves
+    /// this alone, so moving on to a section that *can* show it restores it.
+    /// Agenda does this; see `carry_col_cursor`.
+    pub col_goal:    usize,
     pub col_mode:    ColMode,
     /// Set for exactly as long as a Column Reposition is in flight: what Esc
     /// puts back, and the flag that tells the two move verbs they are steps of
@@ -3119,6 +3172,7 @@ impl App {
             item_props_start: None,
             vmgr_state:  ViewMgrState { cursor: 0, mode: ViewMgrMode::Normal },
             col_cursor:  0,
+            col_goal:    0,
             col_mode:    ColMode::Normal,
             col_move_start: None,
             sub_row:     0,
@@ -3182,6 +3236,7 @@ impl App {
             item_props_start: None,
             vmgr_state:  ViewMgrState { cursor: 0, mode: ViewMgrMode::Normal },
             col_cursor:  0,
+            col_goal:    0,
             col_mode:    ColMode::Normal,
             col_move_start: None,
             sub_row:     0,
@@ -3299,7 +3354,9 @@ impl App {
         self.inactive_views = snap.inactive_views;
         self.view_order_idx = snap.view_order_idx;
         self.cursor         = snap.cursor;
-        self.col_cursor     = snap.col_cursor;
+        // Through `set_col_cursor`, so the goal matches the restored column
+        // rather than whatever the undone edit had aimed at.
+        self.set_col_cursor(snap.col_cursor);
         self.sub_row        = snap.sub_row;
         self.next_id        = snap.next_id;
         // Cancel any in-progress UI state so it doesn't reference stale indices.
@@ -3344,7 +3401,7 @@ impl App {
             if let Some(col_idx) = self.cur_cols().iter().position(|c| c.id == col_id) {
                 let len = self.col_sub_cat_list(col_idx).len();
                 if len > 0 {
-                    self.col_cursor = col_idx + 1;
+                    self.set_col_cursor(col_idx + 1);
                     self.col_mode   = ColMode::SubPick {
                         col_idx,
                         picker_cursor: cursor.min(len - 1),
@@ -4155,9 +4212,9 @@ impl App {
             }
         }
         self.cursor = new_cursor;
-        // Sections can show different numbers of columns, so a row move that
-        // lands in another section can leave the column cursor past its end.
-        self.clamp_col_cursor();
+        // Sections can show different column lists, so a row move that lands
+        // in another section has to re-read which column its slot names.
+        self.carry_col_cursor();
     }
 
     pub fn cursor_down(&mut self) {
@@ -4219,9 +4276,9 @@ impl App {
             }
         }
         self.cursor = new_cursor;
-        // Sections can show different numbers of columns, so a row move that
-        // lands in another section can leave the column cursor past its end.
-        self.clamp_col_cursor();
+        // Sections can show different column lists, so a row move that lands
+        // in another section has to re-read which column its slot names.
+        self.carry_col_cursor();
     }
 
     /// PgUp/PgDn and Ctrl+B/Ctrl+F on the View screen -- one window, measured in
@@ -4568,7 +4625,7 @@ impl App {
     /// column, so focus moves there: otherwise ENTER and TAB would act on whichever
     /// column the cursor happened to be in when the item was started.
     fn enter_create_mode(&mut self, buffer: String, cursor: usize) {
-        self.col_cursor = 0;
+        self.set_col_cursor(0);
         self.sub_row    = 0;
         self.create_origin = None;
         self.mode = Mode::Create { buffer, cursor };
@@ -4943,7 +5000,7 @@ impl App {
 
     /// The index `anchor` resolves to in the cursor's own section.
     fn col_add_pos_here(&self, anchor: ColAnchor) -> usize {
-        self.view.sections.get(self.cur_sec()).map(|s| anchor_in(s, anchor)).unwrap_or(0)
+        self.view.sections.get(self.cur_sec()).map(|s| anchor_in(s, anchor).0).unwrap_or(0)
     }
 
     /// Put `col` in every section of the view: Agenda's `Insert in: All
@@ -4991,13 +5048,48 @@ impl App {
         }
     }
 
-    /// Pull `col_cursor` back inside the section it is now in.
+    /// Carry the column cursor into the section the row cursor is now in.
     ///
-    /// Sections can show different numbers of columns, so moving the row
-    /// cursor from one to another can leave the column cursor past the end.
+    /// Agenda carries the column *slot counted from the right*, not the
+    /// column itself and not the index from the left.  With
+    /// `When Done | item | Entry` above `| item | Done Entry` it moves down
+    /// from `When` and from `Done` to the item column, from the item column
+    /// to `Done`, and from `Entry` to `Entry` -- all four of which fall out
+    /// of keeping the right-hand slot and clamping at the left end.
+    ///
+    /// The clamp is why `col_goal` exists.  Moving down from `When` shows the
+    /// item column, because the narrower section has no fourth slot; moving
+    /// back up returns to `When`, not to `Done`, so the slot survived a
+    /// section that could not show it.  That is the ragged-line problem, and
+    /// Agenda solves it the way a text editor solves it: with a remembered
+    /// goal that only a deliberate move rewrites.  `set_col_cursor` is that
+    /// deliberate move; this is not.
+    pub fn carry_col_cursor(&mut self) {
+        let sec = self.cur_sec();
+        if let Some(section) = self.view.sections.get(sec) {
+            self.col_cursor = col_cursor_at_slot(section, self.col_goal);
+        }
+    }
+
+    /// Put the column cursor at `c`, and make that slot the goal.
+    ///
+    /// Every deliberate move of the cursor goes through here -- the arrow
+    /// keys, an add, a delete, loading a view.  A row move is the one thing
+    /// that does not, because it must not overwrite the goal.
+    pub fn set_col_cursor(&mut self, c: usize) {
+        self.col_cursor = c;
+        let sec = self.cur_sec();
+        if let Some(section) = self.view.sections.get(sec) {
+            self.col_goal = col_slot_from_right(section, c);
+        }
+    }
+
+    /// Pull the column cursor back inside the current section, keeping the
+    /// goal in step.  For use after the section's own column list changes.
     pub fn clamp_col_cursor(&mut self) {
         let n = self.cur_col_count();
-        if self.col_cursor > n { self.col_cursor = n; }
+        let c = self.col_cursor.min(n);
+        self.set_col_cursor(c);
     }
 
     // ── Column management ─────────────────────────────────────────────────────
@@ -5596,7 +5688,7 @@ impl App {
                         if let Some(col_idx) = self.cur_cols().iter().position(|c| c.cat_id == *cat_id) {
                             self.item_props_start = None;   // handed to the calendar
                             self.mode = Mode::Normal;
-                            self.col_cursor = col_idx + 1;
+                            self.set_col_cursor(col_idx + 1);
                             self.col_open_calendar();
                         }
                     }
@@ -5968,7 +6060,7 @@ impl App {
         let date_fmt = if kind == CategoryKind::Date { Some(DateFmt::default()) } else { None };
         self.insert_col_all_sections(anchor,
             Column { id, name, cat_id, width, format: ColFormat::NameOnly, date_fmt, linked: true });
-        self.col_cursor = at + 1;
+        self.set_col_cursor(at + 1);
     }
 
     pub fn col_quick_add_cancel(&mut self) {
@@ -6060,7 +6152,7 @@ impl App {
                     ColScope::AllSections    => self.insert_col_all_sections(anchor, col),
                     ColScope::CurrentSection => self.insert_col_current_section(anchor, col),
                 }
-                self.col_cursor = at + 1;  // +1: 0=items column, 1..n=added columns
+                self.set_col_cursor(at + 1);  // +1: 0=items column, 1..n=added columns
             }
         }
     }
@@ -6828,7 +6920,7 @@ impl App {
         if !matches!(self.mode, Mode::Normal) { return; }
         self.sub_row = 0;
         let lc = self.cur_left_count();
-        self.col_cursor = match self.col_cursor {
+        let c = match self.col_cursor {
             0 if lc > 0 => lc,      // main → last left col
             0           => 0,       // no left cols, stay
             1 if lc > 0 => 1,       // first left col → stay (already leftmost)
@@ -6836,6 +6928,7 @@ impl App {
             c if c == lc + 1 => 0,  // first right col → main
             c           => c - 1,   // within left or within right
         };
+        self.set_col_cursor(c);
     }
 
     pub fn cursor_col_right(&mut self) {
@@ -6843,12 +6936,13 @@ impl App {
         self.sub_row = 0;
         let n  = self.cur_col_count();
         let lc = self.cur_left_count();
-        self.col_cursor = match self.col_cursor {
+        let c = match self.col_cursor {
             0           => if lc + 1 <= n { lc + 1 } else { 0 },  // main → first right
             c if c == lc && lc > 0 => 0,  // last left col → main
             c if c < n  => c + 1,          // within left or within right
             _           => self.col_cursor, // already rightmost
         };
+        self.set_col_cursor(c);
     }
 
     // ── Assignment Profile ────────────────────────────────────────────────────
@@ -7186,7 +7280,7 @@ impl App {
             };
             if re.is_match(text) {
                 self.cursor = *pos;
-                self.col_cursor = 0;
+                self.set_col_cursor(0);
                 self.sub_row = 0;
                 return;
             }
@@ -11236,7 +11330,8 @@ impl App {
                 }
             }
         };
-        self.col_cursor = self.view.cursor_col;
+        let cc = self.view.cursor_col;
+        self.set_col_cursor(cc);
     }
 
     /// Map an ordered display index to an `inactive_views` index.
@@ -12288,7 +12383,7 @@ impl App {
             let new_view = self.inactive_views.remove(promote_inact);
             self.view = new_view;
             self.cursor     = CursorPos::SectionHead(0);
-            self.col_cursor = 0;
+            self.set_col_cursor(0);
             self.mode       = Mode::Normal;
             self.col_mode   = ColMode::Normal;
             self.sec_mode   = SectionMode::Normal;
@@ -13262,13 +13357,123 @@ mod tests {
         assert_eq!(app.view.sections[0].left_count, 1, "its own split, unchanged");
         assert_eq!(app.view.sections[1].left_count, 0, "not given section 0's count");
 
-        // And a left-side add raises each section's own count by one.
+        // And a left-side add raises the count only where the head is found.
+        // Section 1 has no `Lft`, so it gets the column against its item
+        // column on the right and its split is left alone -- see
+        // `an_all_sections_add_does_not_push_a_section_that_lacks_the_head`.
         app.col_cursor = 1;                       // Lft, on section 0's left side
         let anchor = app.col_add_anchor(ColPos::Right);
         assert!(anchor.left_side, "a neighbour on the left puts it on the left");
         app.insert_col_all_sections(anchor, col_named(10, "New2", 90));
-        assert_eq!(app.view.sections[0].left_count, 2);
-        assert_eq!(app.view.sections[1].left_count, 1);
+        assert_eq!(app.view.sections[0].left_count, 2, "the head was here");
+        assert_eq!(app.view.sections[1].left_count, 0, "and not here");
+    }
+
+    /// The side carries only as far as the head does.
+    ///
+    /// Agenda, verified: a view with `When Done | item | Entry` in one section
+    /// and nothing left of the item column in the other put a column added
+    /// beside `When` at `| item | Done Entry` in the second -- against the
+    /// item column on its *right*, leaving that section's split alone. An
+    /// earlier reading carried the side regardless, which pushed a column
+    /// across the item text in a section the user had never touched.
+    #[test]
+    fn an_all_sections_add_does_not_push_a_section_that_lacks_the_head() {
+        let mut app = App::new();
+        app.view.sections.push(app.view.sections[0].clone());
+        app.view.sections[0].columns = vec![col_named(1, "When", 80),
+                                            col_named(2, "Entry", 50)];
+        app.view.sections[0].left_count = 1;      // When is left of the items
+        app.view.sections[1].columns = vec![col_named(3, "Entry", 50)];
+        app.view.sections[1].left_count = 0;      // and section 1 has nothing there
+
+        app.cursor     = CursorPos::SectionHead(0);
+        app.col_cursor = 1;                       // When
+        let anchor = app.col_add_anchor(ColPos::Right);
+        assert!(anchor.left_side);
+        app.insert_col_all_sections(anchor, col_named(9, "Done", 70));
+
+        assert_eq!((heads(&app.view.sections[0]), app.view.sections[0].left_count),
+                   (vec!["When", "Done", "Entry"], 2), "beside When, on the left");
+        assert_eq!((heads(&app.view.sections[1]), app.view.sections[1].left_count),
+                   (vec!["Done", "Entry"], 0), "against the item column, on the right");
+    }
+
+    /// The column cursor is a slot counted from the right, and a row move
+    /// carries that slot.
+    ///
+    /// Agenda, verified on the same pair of sections. Counting from the left
+    /// would send the item column to `Entry` and `Done` to `Done`; counting
+    /// from the right sends them to `Done` and to the item column, which is
+    /// what Agenda does. The two agree whenever the sections are the same
+    /// width, which is how a first test missed the difference entirely.
+    #[test]
+    fn a_row_move_carries_the_column_slot_counted_from_the_right() {
+        let mut app = App::new();
+        app.view.sections.push(app.view.sections[0].clone());
+        app.view.sections[0].columns = vec![col_named(1, "When", 80),
+                                            col_named(2, "Done", 70),
+                                            col_named(3, "Entry", 50)];
+        app.view.sections[0].left_count = 2;      // When Done | item | Entry
+        app.view.sections[1].columns = vec![col_named(4, "Done", 70),
+                                            col_named(5, "Entry", 50)];
+        app.view.sections[1].left_count = 0;      // item | Done Entry
+
+        let wide   = app.view.sections[0].clone();
+        let narrow = app.view.sections[1].clone();
+        // col_cursor: 0 = item column, 1..=n = columns[c-1].
+        let slot = |c| col_slot_from_right(&wide, c);
+        assert_eq!((slot(1), slot(2), slot(0), slot(3)), (3, 2, 1, 0),
+                   "When, Done, item, Entry");
+
+        // What each of those slots names in the narrower section.
+        let at = |s| col_cursor_at_slot(&narrow, s);
+        assert_eq!(at(3), 0, "no fourth slot: clamps to the item column");
+        assert_eq!(at(2), 0, "the item column");
+        assert_eq!(at(1), 1, "Done");
+        assert_eq!(at(0), 2, "Entry");
+    }
+
+    /// A slot the narrower section cannot show survives the trip through it.
+    ///
+    /// Agenda, verified: down from `When` shows the item column, and back up
+    /// returns to `When` rather than to `Done`. A deliberate move rewrites the
+    /// goal, so after stepping sideways the same screen position goes back up
+    /// to `Done` instead.
+    #[test]
+    fn a_clamped_column_slot_is_remembered_until_a_deliberate_move() {
+        let mut app = App::new();
+        app.view.sections.push(app.view.sections[0].clone());
+        app.view.sections[0].columns = vec![col_named(1, "When", 80),
+                                            col_named(2, "Done", 70),
+                                            col_named(3, "Entry", 50)];
+        app.view.sections[0].left_count = 2;
+        app.view.sections[1].columns = vec![col_named(4, "Done", 70),
+                                            col_named(5, "Entry", 50)];
+        app.view.sections[1].left_count = 0;
+
+        app.cursor = CursorPos::SectionHead(0);
+        app.set_col_cursor(1);                    // When, slot 3
+        assert_eq!(app.col_goal, 3);
+
+        app.cursor = CursorPos::SectionHead(1);   // a row move, so: carry
+        app.carry_col_cursor();
+        assert_eq!(app.col_cursor, 0, "clamped to the item column");
+        assert_eq!(app.col_goal, 3, "but the slot is still wanted");
+
+        app.cursor = CursorPos::SectionHead(0);
+        app.carry_col_cursor();
+        assert_eq!(app.col_cursor, 1, "back on When, not on Done");
+
+        // A deliberate sideways move rewrites the goal, and then the same
+        // position in the narrow section goes back up somewhere else.
+        app.cursor = CursorPos::SectionHead(1);
+        app.carry_col_cursor();
+        app.set_col_cursor(0);                    // step onto the item column
+        assert_eq!(app.col_goal, 2);
+        app.cursor = CursorPos::SectionHead(0);
+        app.carry_col_cursor();
+        assert_eq!(app.col_cursor, 2, "slot 2 is Done now, not When");
     }
 
     /// A head the other section hasn't got leaves nothing to sit beside.

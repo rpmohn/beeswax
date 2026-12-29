@@ -2299,9 +2299,13 @@ def main():
     # left, so the shared head sits at index 0 in one section and index 1 in
     # the other.  That offset is the whole point: it is what makes carrying an
     # index and carrying a head give different answers.
+    # The trailing `l` is the slot rule at work: coming back up from `When`,
+    # which is section 2's slot 1, lands on section 1's slot 1 -- its item
+    # column, section 1 being one slot narrower.  One step right is `Entry`,
+    # which is where this wants to add from.
     DIVERGE = ([alt("l"), "j", ENTER]
                + ["j", "j"] + ADD + WHEN + TO_INS + [" "] + [DOWN, " "] + [ENTER]
-               + ["k", "k"])
+               + ["k", "k"] + ["l"])
 
     checks.check("the lists really do diverge first",
                  [cols for cols, _ in sec_layout(DIVERGE, "anc1.bwx")],
@@ -2332,13 +2336,80 @@ def main():
     # dragged its `Entry` across the item column -- a section the user never
     # touched, which is the bug this replaced.
 
-    # Added beside a left-band column instead: the new column takes its
-    # neighbour's side, so every section's own count goes up by one.  Section
-    # 1 has no `When` to sit beside, so it also exercises the fallback --
-    # against the item column, on the side that was verified.
-    checks.check("while a left-side add raises each section's own count",
+    # Added beside a left-band column instead.  Section 0 has `When` to sit
+    # beside and the new column joins its left band; section 1 has no `When`,
+    # so there is nothing to sit beside and it goes against the item column on
+    # the *right*, with that section's split untouched.  Agenda does exactly
+    # this -- the side is carried only as far as the head is.  Reading it as
+    # "the side always carries" put the column on section 1's left instead,
+    # pushing a column across the item text in a section nobody had touched.
+    checks.check("while a left-side add leaves a headless section alone",
                  sec_layout(SPLIT + ADD + DONE + [ENTER], "anc5.bwx"),
-                 [(["When", "Done", "Entry"], 2), (["Done", "Entry"], 1)])
+                 [(["When", "Done", "Entry"], 2), (["Done", "Entry"], 0)])
+
+    checks.section("A row move carries the column slot, counted from the right")
+
+    # `col_cursor` is one number over a banded space: 0 is the item column,
+    # 1..=left_count the left band, left_count+1..=n the right band.  A row
+    # move does not carry *that* number -- it carries the visual slot counted
+    # from the right edge, the item column being one of the slots.
+    #
+    # Agenda's, and tested there rather than inferred.  The two sections below
+    # are `When Done | item | Entry` and `| item | Done Entry`, four slots
+    # against three:
+    #
+    #     slot      3       2       1        0
+    #     sec 1   When    Done    item    Entry
+    #     sec 2      -    item    Done    Entry
+    #
+    # Counting from the left would send the item column to `Entry` and `Done`
+    # to `Done`.  Counting from the right sends them to `Done` and to the item
+    # column, which is what Agenda does.  The two agree whenever the sections
+    # are equally wide, which is why a first test built from two equal-width
+    # sections could not tell them apart and wrongly cleared the old
+    # behaviour.
+    def cur_head(keys, name):
+        """Which column the cursor is on, read off its Properties box."""
+        target = path(name)
+        fixtures.sections(target, 2, 1)
+        text = screen(app.run(target, keys + [F6], keep=True, rows=28), rows=28)
+        for line in text.split("\n"):
+            if "Column head:" in line:
+                body = line.strip().strip("\u2551").strip()[len("Column head:"):]
+                return body.split("Category type:")[0].strip()
+        return "items"          # the item column has no properties box
+
+    # Scenario C: `When` into section 1 alone and to the left, then `Done`
+    # beside it for all sections.
+    C = SPLIT + ADD + DONE + [ENTER]
+    # Where the add leaves the cursor is `Done`; the rest are a step away.
+    AT = {"When": ["h"], "Done": [], "items": ["l"], "Entry": ["l", "l"]}
+
+    checks.check("the cursor lands on each of section 1's four slots",
+                 tuple(cur_head(C + AT[k], "cs%d.bwx" % n)
+                       for n, k in enumerate(["When", "Done", "items", "Entry"])),
+                 ("When", "Done", "items", "Entry"))
+    checks.check("and a row move carries the slot, not the column",
+                 tuple(cur_head(C + AT[k] + ["j", "j"], "cd%d.bwx" % n)
+                       for n, k in enumerate(["When", "Done", "items", "Entry"])),
+                 ("items", "items", "Done", "Entry"))
+
+    # Two slots of section 1 collapse onto section 2's item column, so the
+    # move cannot be undone by reading the screen -- which is why the slot is
+    # remembered rather than recomputed.  Down from `When` and back up returns
+    # to `When`, not to `Done`.
+    checks.check("a slot too far left is kept while out of sight",
+                 cur_head(C + AT["When"] + ["j", "j", "k", "k"], "cg1.bwx"),
+                 "When")
+    checks.check("and an unclamped one round-trips as well",
+                 cur_head(C + AT["Done"] + ["j", "j", "k", "k"], "cg2.bwx"),
+                 "Done")
+    # A deliberate sideways move rewrites the goal, so the same screen
+    # position now goes back up to a different column.
+    checks.check("while stepping sideways rewrites what is wanted",
+                 cur_head(C + AT["Entry"] + ["j", "j"] + ["h", "h"] + ["k", "k"],
+                          "cg3.bwx"),
+                 "Done")
 
     checks.section("Quit")
 

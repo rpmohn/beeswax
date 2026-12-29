@@ -1043,11 +1043,43 @@ by testing the real program. A view holding `Shared` in one section and
 `Only2 Shared` in another, with the head deliberately at a different index in
 each, put a column added right of `Shared` right of `Shared` in both.
 
-When a section has not got the head at all — which needs an unlinked column or
-one added with `Current section` — there is nothing to sit beside, and the
-column goes against the item column on its own side. That case was not tested
-in Agenda; keeping the side is what was verified, and the rest is a guess the
-code says is a guess.
+The side is carried only as far as the head is. When a section has not got the
+head at all, there is nothing to sit beside, so the column goes against the
+item column **on its right** and that section's split is left alone. Agenda
+again: a view with `When Done | item | Entry` in one section and no left-hand
+column in the other put a column added beside `When` at `| item | Done Entry`
+in the second. Reading it as "the side always carries" instead put the column
+on that section's left, pushing one of its columns across the item text —
+a section the user had never touched.
+
+#### A row move carries the column slot, counted from the right
+
+`col_cursor` is a single number over a banded space: `0` is the item column,
+`1 ..= left_count` the left band, and `left_count+1 ..= n` the right band. A row
+move does not carry that number. It carries the **visual slot counted from the
+right edge**, with the item column as one of the slots:
+
+```
+slot      3       2       1        0
+sec 1   When    Done    item    Entry
+sec 2      -    item    Done    Entry
+```
+
+Moving down from `Done` lands on the item column, and from the item column onto
+`Done`. Counting from the left would give the opposite. This is Agenda's, and
+was tested there rather than reasoned about — and note that the two counts agree
+whenever the sections are equally wide, which is exactly why a first test built
+from two equal-width sections could not tell them apart.
+
+A slot further left than a section reaches clamps to its leftmost, so two of
+section 1's slots collapse onto section 2's item column. The slot is therefore
+**remembered rather than recomputed**: moving down from `When` shows the item
+column, and moving back up returns to `When`, not to `Done`. Only a deliberate
+move — an arrow key, an add, a delete — rewrites what is wanted, which is why
+stepping sideways first and then back up lands on `Done` instead. That is the
+ragged-line problem, and Agenda solves it the way a text editor solves it, with
+a goal position; `col_goal` is that goal and `set_col_cursor` is what rewrites
+it.
 
 What is still missing is `Link with other sections` on Column Properties, which
 is the setting that would let a column's width, format and head go their own
