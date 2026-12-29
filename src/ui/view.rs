@@ -905,8 +905,10 @@ pub fn render(frame: &mut Frame, app: &App) {
 
     // ── Column Properties modal ───────────────────────────────────────────────
     if let ColMode::Props { head_buf, head_cur, head_scroll, width_buf, width_cur, width_scroll,
-                            format, date_fmt, active_field, is_date, editing, .. } = &app.col_mode {
-        let modal_h = if *is_date { 17u16 } else { 9u16 };
+                            format, date_fmt, active_field, is_date, editing, linked, .. } = &app.col_mode {
+        // One row taller than it was: `Link with other sections` sits between
+        // Width and Format, where the manual puts it.
+        let modal_h = if *is_date { 18u16 } else { 10u16 };
         let modal_rect = centered_rect(66, modal_h, area);
         frame.render_widget(Clear, modal_rect);
 
@@ -970,6 +972,17 @@ pub fn render(frame: &mut Frame, app: &App) {
             }
         };
 
+        // Link with other sections -- on Properties only, the Add box having
+        // `Insert in` and `Position` in its place.  Agenda's own wording, so
+        // the label is wider than the two above it; the date rows below are
+        // wider still.
+        let link_line = {
+            let spans = field_span(" Link with other sections:  ",
+                                   if *linked { "Yes" } else { "No" }.to_string(),
+                                   *active_field, PropsField::Link);
+            Line::from(spans)
+        };
+
         // Format field (Standard columns only)
         let format_line = if !*is_date {
             let fmt_label = match format {
@@ -991,6 +1004,7 @@ pub fn render(frame: &mut Frame, app: &App) {
             Line::from(""),
             head_line,
             width_line,
+            link_line,
         ];
         if let Some(fl) = format_line {
             form_lines.push(fl);

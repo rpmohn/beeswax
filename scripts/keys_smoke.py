@@ -1633,20 +1633,21 @@ def main():
                  "  jkEntry")
 
     # Width takes digits only, so a letter is not text there either and j has
-    # to navigate out of it.  The quick add picks a Date category, so the field
-    # below Width is "Display date and/or time", whose value Right cycles from
-    # "Date and time" to "Date".  Head, above Width, IS a live text field, so
-    # the arrow gets us to Width and j has to carry on from there.
+    # to navigate out of it.  The field below Width is "Link with other
+    # sections", which Right turns from Yes to No.  Head, above Width, IS a
+    # live text field, so the arrow gets us to Width and j has to carry on
+    # from there.  (This read the date display setting until `Link` was added
+    # between the two, which is the same test one step further down.)
     def col_props(keys):
         return screen(app.run(path("cols.bwx"), [alt("l"), "j", ENTER, F6] + keys))
 
     RIGHT = "\x1b[C"
     checks.check("Down,Down,Right cycles the field below Width",
-                 "and/or time:  Date  " in col_props([DOWN, DOWN, RIGHT]), True)
+                 "sections:  No" in col_props([DOWN, DOWN, RIGHT]), True)
     checks.check("Down,j,Right does the same -- Width no longer eats j",
-                 "and/or time:  Date  " in col_props([DOWN, "j", RIGHT]), True)
+                 "sections:  No" in col_props([DOWN, "j", RIGHT]), True)
     checks.check("without the j it stays on Width and cycles nothing",
-                 "and/or time:  Date and time" in col_props([DOWN, RIGHT]), True)
+                 "sections:  Yes" in col_props([DOWN, RIGHT]), True)
 
     # The Calendar overlay shares one key table (cal_step_for) between the
     # column date picker and both Date Filter dialogs, so h/j/k/l reach all
@@ -2410,6 +2411,112 @@ def main():
                  cur_head(C + AT["Entry"] + ["j", "j"] + ["h", "h"] + ["k", "k"],
                           "cg3.bwx"),
                  "Done")
+
+    checks.section("Link with other sections")
+
+    # Agenda's `Link with other sections`, "(Only for Column Properties)":
+    # Yes "link this column to columns in other sections with same head.
+    # Linked columns are treated as a unit"; No "unlink this column so changes
+    # to it won't affect other columns."  The flag and both ends of its effect
+    # were already in the model -- this is the setting that makes it
+    # reachable, so until now every column was linked and nothing could prove
+    # the unlinked paths were ever taken.
+    #
+    # It sits between Width and Format, which is the manual's order.  `Insert
+    # in` and `Position` occupy that gap on the Add box and are absent here,
+    # the two boxes being Add-only and Properties-only respectively.
+    LINK_ADD = [alt("l"), "j", ENTER]              # Entry, a Date category
+    STD_ADD  = [alt("l")] + ["j"] * 4 + [ENTER]    # Initial Section, a Standard one
+    TO_LINK  = [DOWN, DOWN]                        # Head -> Width -> Link
+    UNLINK   = [F6] + TO_LINK + [" ", ENTER]
+    # The fixture leaves the cursor on section 1's item row.  Remove answers
+    # from a column head only, so the heads are a step away in each direction.
+    HEAD0, HEAD1 = ["k"], ["j"]
+
+    def props_rows(keys, name, add=None):
+        """The Column Properties box's setting rows, label and value."""
+        target = path(name)
+        fixtures.sections(target, 3, 1)
+        text = screen(app.run(target, (add or LINK_ADD) + keys, keep=True, rows=28),
+                      rows=28)
+        out = []
+        for line in text.split("\n"):
+            # The box is drawn over the view, so each row carries the section
+            # text too: take what lies between its own verticals.
+            if line.count("\u2551") < 2:
+                continue
+            body = line.split("\u2551")[1].strip()
+            for lab in ("Column head:", "Width:", "Link with other sections:",
+                        "Format:", "Display date and/or time:"):
+                if body.startswith(lab):
+                    out.append((lab, body[len(lab):].strip()))
+        return out
+
+    checks.check("a Standard column lists it between Width and Format",
+                 [l for l, _ in props_rows([F6], "lk1.bwx", add=STD_ADD)],
+                 ["Column head:", "Width:", "Link with other sections:", "Format:"])
+    checks.check("and a Date column puts it above the date settings",
+                 [l for l, _ in props_rows([F6], "lk2.bwx")],
+                 ["Column head:", "Width:", "Link with other sections:",
+                  "Display date and/or time:"])
+
+    link_of = lambda keys, name: dict(props_rows(keys, name))["Link with other sections:"]
+    checks.check("it opens on Yes, which is what a new column is",
+                 link_of([F6], "lk3.bwx"), "Yes")
+    checks.check("Space turns it over, and back",
+                 (link_of([F6] + TO_LINK + [" "], "lk4.bwx"),
+                  link_of([F6] + TO_LINK + [" ", " "], "lk5.bwx")),
+                 ("No", "Yes"))
+    # Two values, so either arrow does what Space does -- as on the box's
+    # other two-value settings.  Agenda gives none of them a Choices list.
+    checks.check("and so does an arrow, in either direction",
+                 (link_of([F6] + TO_LINK + ["h"], "lk6.bwx"),
+                  link_of([F6] + TO_LINK + ["l"], "lk7.bwx")),
+                 ("No", "No"))
+    checks.check("F8 puts Yes back, that being the default",
+                 link_of([F6] + TO_LINK + [" ", F8], "lk8.bwx"), "Yes")
+
+    def linkage(keys, name):
+        """Each section's one column, as (linked, width)."""
+        target = path(name)
+        fixtures.sections(target, 3, 1)
+        app.run(target, LINK_ADD + keys, keep=True)
+        return [(s["columns"][0]["linked"], s["columns"][0]["width"])
+                if s["columns"] else None
+                for s in read_save(target)["views"][0]["sections"]]
+
+    checks.check("ENTER writes the setting, and Esc does not",
+                 (linkage([F6] + TO_LINK + [" ", ENTER], "lk9.bwx")[0],
+                  linkage([F6] + TO_LINK + [" ", ESC], "lk10.bwx")[0]),
+                 ((False, 12), (True, 12)))
+
+    # The point of the setting.  `propagate_linked` reads the flag at both
+    # ends: an unlinked column is not reached, and nothing reaches out of one.
+    def WIDTH(n):
+        return [F6, DOWN, DEL, F2] + list(str(n)) + [ENTER, ENTER]
+
+    checks.check("an edit elsewhere no longer reaches an unlinked column",
+                 linkage(HEAD1 + UNLINK + ["k", "k"] + WIDTH(40), "lk11.bwx"),
+                 [(True, 40), (False, 12), (True, 40)])
+    checks.check("and an edit to it reaches nobody else",
+                 linkage(HEAD1 + UNLINK + WIDTH(33), "lk12.bwx"),
+                 [(True, 12), (False, 33), (True, 12)])
+    checks.check("while relinking lets both travel again",
+                 linkage(HEAD1 + UNLINK + UNLINK + ["k", "k"] + WIDTH(40), "lk13.bwx"),
+                 [(True, 40), (True, 40), (True, 40)])
+
+    # Agenda says the same of Remove: "if the column in a section is unlinked,
+    # it won't be removed either."  `col_delete` already carried the
+    # exception; nothing could reach it before.
+    RM = [DEL, ENTER]
+    checks.check("removing a linked column takes the whole group",
+                 linkage(HEAD0 + RM, "lk14.bwx"), [None, None, None])
+    checks.check("but leaves an unlinked one standing",
+                 linkage(HEAD1 + UNLINK + ["k", "k"] + RM, "lk15.bwx"),
+                 [None, (False, 12), None])
+    checks.check("and removing the unlinked one takes only it",
+                 linkage(HEAD1 + UNLINK + RM, "lk16.bwx"),
+                 [(True, 12), None, (True, 12)])
 
     checks.section("Quit")
 
@@ -4478,12 +4585,14 @@ def main():
             if label in r: return " ".join(r.split("\u2551")[1].split())
         return ""
     # Non-vacuous on two settings of different kinds: a number typed into a
-    # text buffer and a fixed option stepped with Space.
+    # text buffer and a fixed option stepped with Space.  Five Downs to reach
+    # Clock, not four: `Link with other sections` sits between Width and the
+    # date block.
     checks.check("and restores a width and a clock alike",
                  (crow(CP + [DOWN, F2, "3", "0"], "Width:"),
                   crow(CP + [DOWN, F2, "3", "0", F8], "Width:"),
-                  "24 hr" in "".join(panel(CP + [DOWN] * 4 + [" "])),
-                  "24 hr" in "".join(panel(CP + [DOWN] * 4 + [" ", F8]))),
+                  "24 hr" in "".join(panel(CP + [DOWN] * 5 + [" "])),
+                  "24 hr" in "".join(panel(CP + [DOWN] * 5 + [" ", F8]))),
                  ("Width: 3012", "Width: 12", True, False))
 
     # The Add form: F3 on the head and the position, F8 on the width and the

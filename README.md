@@ -1081,11 +1081,30 @@ ragged-line problem, and Agenda solves it the way a text editor solves it, with
 a goal position; `col_goal` is that goal and `set_col_cursor` is what rewrites
 it.
 
-What is still missing is `Link with other sections` on Column Properties, which
-is the setting that would let a column's width, format and head go their own
-way in one section. Until it exists nothing can be unlinked, so every group is
-whole, and Remove's Agenda exception — "if the column in a section is unlinked,
-it won't be removed either" — never fires.
+#### `Link with other sections`
+
+On Column Properties, between Width and Format, where the manual puts it.
+`Insert in` and `Position` occupy that gap on the Add box and are absent here:
+Agenda marks the first two "(Only for Column Add)" and this one "(Only for
+Column Properties)", and beeswax now matches on both counts.
+
+`Yes` is the default, and what a new column is. `No` unlinks the column in the
+section it is in, so its width, format and head go their own way there. Space
+and either arrow turn it over; F8 puts `Yes` back. It gets no F3 Choices list,
+matching the box's other two-value settings.
+
+The flag and both ends of its effect were already in the model — this is the
+setting that makes them reachable. `propagate_linked` reads it at both ends, so
+an unlinked column is not reached by an edit elsewhere and nothing travels out
+of one; the flag is written before propagation runs, so unlinking and editing
+in the same confirm does not let that last edit escape. Remove carries Agenda's
+exception too — "if the column in a section is unlinked, it won't be removed
+either" — so removing a linked column takes its group and leaves the unlinked
+one standing, and removing the unlinked one takes only it.
+
+Until this existed every column was linked, so none of those paths could be
+reached, let alone shown to work.
+
 
 ### Category Manager (F9)
 

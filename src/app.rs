@@ -268,7 +268,7 @@ pub enum ColFormField { Head, Width, InsertIn, Position }
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum PropsField {
-    Head, Width, Format,
+    Head, Width, Link, Format,
     DateDisplay, ShowDow, Clock, DateFmtCode, ShowAmPm, DateSep, TimeSep,
 }
 
@@ -479,6 +479,10 @@ pub enum ColMode {
         date_fmt:      Option<DateFmt>,
         active_field:  PropsField,
         is_date:       bool,
+        /// Agenda's `Link with other sections`, "(Only for Column
+        /// Properties)": whether edits to this column reach the same-headed
+        /// columns in the view's other sections, and theirs reach it.
+        linked:        bool,
     },
     /// F3 Calendar date picker for date-type columns.
     Calendar {
@@ -6523,13 +6527,15 @@ impl App {
             head_buf, head_cur, head_scroll: head_cur.saturating_sub(8),
             width_buf, width_cur, width_scroll: width_cur.saturating_sub(34),
             format, date_fmt, active_field: PropsField::Head, is_date,
+            linked: col.linked,
         };
     }
 
     pub fn col_props_confirm(&mut self) {
         self.push_undo();
         let old = std::mem::replace(&mut self.col_mode, ColMode::Normal);
-        if let ColMode::Props { head_buf, head_picked, width_buf, format, date_fmt, .. } = old {
+        if let ColMode::Props { head_buf, head_picked, width_buf, format, date_fmt,
+                                linked, .. } = old {
             let sec = self.cur_sec();
             let Some(idx) = self.col_cursor.checked_sub(1) else { return };
             // The head the column had on the way in: a linked edit travels to
@@ -6560,7 +6566,13 @@ impl App {
                     }
                     c.width  = width;
                     c.format = format;
+                    c.linked = linked;
                 }
+                // After the flag is written, so unlinking in the same confirm
+                // stops this edit travelling -- `propagate_linked` reads the
+                // source column's flag and gives up when it is clear.  The
+                // other way round, the last edit of a column being unlinked
+                // would escape it.
                 self.propagate_linked(sec, idx, old_head);
                 return;
             }
@@ -6576,6 +6588,7 @@ impl App {
                 c.width    = width;
                 c.format   = format;
                 c.date_fmt = date_fmt;
+                c.linked   = linked;
             }
             self.propagate_linked(sec, idx, old_head);
         }
@@ -6763,7 +6776,11 @@ impl App {
         if let ColMode::Props { ref mut active_field, is_date, .. } = self.col_mode {
             *active_field = match active_field {
                 PropsField::Head        => PropsField::Width,
-                PropsField::Width       => if is_date { PropsField::DateDisplay } else { PropsField::Format },
+                // The manual's order: Width, then Link, then Format.  `Insert
+                // in` and `Position` sit between them on the Add box, which
+                // is why this is not the same walk.
+                PropsField::Width       => PropsField::Link,
+                PropsField::Link        => if is_date { PropsField::DateDisplay } else { PropsField::Format },
                 PropsField::Format      => PropsField::Head,
                 PropsField::DateDisplay => PropsField::ShowDow,
                 PropsField::ShowDow     => PropsField::Clock,
@@ -6782,8 +6799,9 @@ impl App {
             *active_field = match active_field {
                 PropsField::Head        => if is_date { PropsField::TimeSep } else { PropsField::Format },
                 PropsField::Width       => PropsField::Head,
-                PropsField::Format      => PropsField::Width,
-                PropsField::DateDisplay => PropsField::Width,
+                PropsField::Link        => PropsField::Width,
+                PropsField::Format      => PropsField::Link,
+                PropsField::DateDisplay => PropsField::Link,
                 PropsField::ShowDow     => PropsField::DateDisplay,
                 PropsField::Clock       => PropsField::ShowDow,
                 PropsField::DateFmtCode => PropsField::Clock,
@@ -6797,7 +6815,8 @@ impl App {
     pub fn col_props_left(&mut self) {
         if let ColMode::Props { ref active_field, ref mut head_cur, ref mut head_scroll,
                                 ref mut width_cur, ref mut width_scroll,
-                                ref mut format, ref mut date_fmt, editing, .. } = self.col_mode {
+                                ref mut format, ref mut date_fmt, ref mut linked,
+                                editing, .. } = self.col_mode {
             match active_field {
                 // Nothing to move while the setting is closed; see the twin
                 // in `col_props_right`.
@@ -6805,6 +6824,10 @@ impl App {
                 PropsField::Width if !editing => {}
                 PropsField::Head   => { if *head_cur > 0 { *head_cur -= 1; *head_scroll = (*head_scroll).min(*head_cur); } }
                 PropsField::Width  => { if *width_cur > 0 { *width_cur -= 1; *width_scroll = (*width_scroll).min(*width_cur); } }
+                // Two values, so either direction turns it over -- as with
+                // Show day of week and Clock, the box's other two-value
+                // settings.  Agenda gives it no Choices list either.
+                PropsField::Link => { *linked = !*linked; }
                 PropsField::Format => { *format = col_format_prev(*format); }
                 PropsField::DateDisplay => {
                     if let Some(fmt) = date_fmt {
@@ -6855,7 +6878,8 @@ impl App {
     pub fn col_props_right(&mut self) {
         if let ColMode::Props { ref active_field, ref mut head_cur, ref mut head_scroll, ref head_buf,
                                 ref mut width_cur, ref mut width_scroll, ref width_buf,
-                                ref mut format, ref mut date_fmt, editing, .. } = self.col_mode {
+                                ref mut format, ref mut date_fmt, ref mut linked,
+                                editing, .. } = self.col_mode {
             match active_field {
                 // A caret only means something while the setting is open for
                 // text; closed, these two keys have nothing to move.
@@ -6869,6 +6893,10 @@ impl App {
                     let len = width_buf.chars().count();
                     if *width_cur < len { *width_cur += 1; *width_scroll = (*width_cur).saturating_sub(34); }
                 }
+                // Two values, so either direction turns it over -- as with
+                // Show day of week and Clock, the box's other two-value
+                // settings.  Agenda gives it no Choices list either.
+                PropsField::Link => { *linked = !*linked; }
                 PropsField::Format => { *format = col_format_next(*format); }
                 PropsField::DateDisplay => {
                     if let Some(fmt) = date_fmt {
@@ -12692,7 +12720,7 @@ impl App {
     pub fn col_props_default_field(&mut self) -> bool {
         use crate::model::{ColFormat, DateFmt};
         let ColMode::Props { active_field, width_buf, width_cur, width_scroll,
-                             format, date_fmt, .. } = &mut self.col_mode else { return false };
+                             format, date_fmt, linked, .. } = &mut self.col_mode else { return false };
         let d = DateFmt::default();
         match active_field {
             PropsField::Head => return false,
@@ -12702,6 +12730,9 @@ impl App {
                 *width_scroll = 0;
             }
             PropsField::Format => *format = ColFormat::default(),
+            // Agenda's default, and `Column::linked`'s serde default: a new
+            // column is linked, and unlinking is the deliberate act.
+            PropsField::Link   => *linked = true,
             other => {
                 let Some(f) = date_fmt.as_mut() else { return false };
                 match other {
@@ -12809,7 +12840,7 @@ impl App {
         match (&self.col_mode, &self.cat_state.mode, &self.vmgr_state.mode) {
             (ColMode::Props { active_field, date_fmt, .. }, _, _) => match active_field {
                 PropsField::Head   => false,
-                PropsField::Width | PropsField::Format => true,
+                PropsField::Width | PropsField::Format | PropsField::Link => true,
                 _ => date_fmt.is_some(),
             },
             (ColMode::Form { active_field, .. }, _, _) =>
