@@ -772,7 +772,31 @@ pub enum MenuState {
 pub enum AskChoice { Yes, No }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum FilePropsField { Description, Password }
+pub enum FilePropsField { Description, Password, GlobalDates }
+
+/// The Global Date Settings box: the file's own date settings.
+///
+/// The same seven settings a Date column has, which is the point -- these
+/// are what a column's `(Global defaults)` is measured against and what a
+/// new Date column starts from.  It reuses `PropsField` and the Choices
+/// tables rather than restating them, so the two boxes cannot drift.
+///
+/// Agenda reaches these through two boxes, Global date settings then
+/// Display format, because its Global Date Settings box holds seven other
+/// things: Input format, the Morning / Afternoon / Evening times, the week
+/// and year boundaries, what a month alone means, and what becomes of done
+/// items.  None of those are here, so the box standing between would have
+/// held one row reading "press ENTER again".  When they arrive it comes
+/// back and these seven move behind a Display format row of their own.
+pub struct GlobalDatesSub {
+    pub fmt:          DateFmt,
+    pub active_field: PropsField,
+    pub set_pick:     Option<SetPick>,
+    pub pattern_buf:  String,
+    pub pattern_cur:  usize,
+    pub editing:      bool,
+    pub pre_edit:     Option<String>,
+}
 
 pub struct FilePropsPasswordSub {
     pub has_current: bool,   // true when file currently has a session password
@@ -804,6 +828,8 @@ pub enum SaveState {
         desc_pre_edit: Option<String>,
         active_field: FilePropsField,
         password_sub: Option<FilePropsPasswordSub>,
+        /// Some while the Global Date Settings box is open over this one.
+        dates_sub:    Option<GlobalDatesSub>,
     },
 }
 
@@ -1110,6 +1136,11 @@ pub fn props_choice_apply(field: PropsField, idx: usize,
 /// Step a setting one entry along its list, the arrows' and Space's job.
 ///
 /// Wraps, as the hand-written cyclers it replaces did.
+pub fn props_choice_step_pub(field: PropsField, forward: bool,
+                             linked: &mut bool, fmt: Option<&mut DateFmt>) {
+    props_choice_step(field, forward, linked, fmt)
+}
+
 fn props_choice_step(field: PropsField, forward: bool,
                      linked: &mut bool, fmt: Option<&mut DateFmt>) {
     let list_len = props_choice_list(field, fmt.as_deref()).len();
@@ -1253,6 +1284,10 @@ pub struct App {
     pub file_path:        Option<PathBuf>,
     pub session_password: Option<String>,
     pub file_description: String,
+    /// The file's date settings, from File Properties > Global date
+    /// settings > Display format.  What `(Global defaults)` is about, and
+    /// what a new Date column starts from.
+    pub date_defaults: DateFmt,
     pub dirty:            bool,
     /// Undo-stack depth at the time of the last successful save.
     /// `None` means the file has never been saved (new file) or the save point
@@ -3557,6 +3592,7 @@ impl App {
             file_path:        None,
             session_password: None,
             file_description: String::new(),
+            date_defaults: DateFmt::default(),
             dirty:            false,
             save_depth:       None,
             save_state:       SaveState::Idle,
@@ -3621,6 +3657,7 @@ impl App {
             file_path:        path,
             session_password: password,
             file_description: data.file_description,
+            date_defaults: data.date_defaults,
             dirty:            false,
             save_depth:       Some(0),  // undo stack is empty; current state matches disk
             save_state:       SaveState::Idle,
@@ -6424,7 +6461,7 @@ impl App {
         let id     = self.alloc_id();
         let anchor = self.col_add_anchor(position);
         let at     = self.col_add_pos_here(anchor);
-        let date_fmt = if kind == CategoryKind::Date { Some(DateFmt::default()) } else { None };
+        let date_fmt = if kind == CategoryKind::Date { Some(self.date_defaults.clone()) } else { None };
         self.insert_col_all_sections(anchor,
             Column { id, name, cat_id, width, format: ColFormat::NameOnly, date_fmt, linked: true });
         self.set_col_cursor(at + 1);
@@ -6507,7 +6544,7 @@ impl App {
                 let id = self.alloc_id();
                 let anchor = self.col_add_anchor(position);
                 let at     = self.col_add_pos_here(anchor);
-                let date_fmt = if kind == CategoryKind::Date { Some(DateFmt::default()) } else { None };
+                let date_fmt = if kind == CategoryKind::Date { Some(self.date_defaults.clone()) } else { None };
                 // `linked: true` whichever scope this is.  The two settings are
                 // not alternatives: `Insert in` says where the column appears
                 // now, `linked` whether later edits travel.  A column added to
@@ -6928,6 +6965,8 @@ impl App {
             // point at.
             let repoint = head_picked.filter(|id| *id != old_head);
             let width = width_buf.trim().parse::<usize>().unwrap_or(12).max(1);
+            // Read before the column is borrowed below.
+            let defaults = self.date_defaults.clone();
             if let Some(cat_id) = repoint {
                 let flat = flatten_cats(&self.categories);
                 let kind = flat.iter().find(|c| c.id == cat_id)
@@ -6938,7 +6977,7 @@ impl App {
                     // The box was showing the old category's date settings, so
                     // the format follows the new category's kind, as on Add.
                     if kind == CategoryKind::Date {
-                        if c.date_fmt.is_none() { c.date_fmt = Some(DateFmt::default()); }
+                        if c.date_fmt.is_none() { c.date_fmt = Some(defaults.clone()); }
                     } else {
                         c.date_fmt = None;
                     }
@@ -7222,12 +7261,14 @@ impl App {
 
     /// Whether the box's date settings still match the file's defaults.
     ///
-    /// What the heading's parenthetical reports.  "The file's defaults" is
-    /// `DateFmt::default()` for now, because File Properties has no global
-    /// date settings to hold them yet.
+    /// What the heading's parenthetical reports.  Those defaults are the
+    /// file's own now -- File Properties > Global date settings > Display
+    /// format -- where before they could only be `DateFmt::default()`,
+    /// which nothing could change, so the heading reported against a
+    /// constant.
     pub fn col_props_on_defaults(&self) -> bool {
         match &self.col_mode {
-            ColMode::Props { date_fmt: Some(f), .. } => *f == DateFmt::default(),
+            ColMode::Props { date_fmt: Some(f), .. } => *f == self.date_defaults,
             _ => true,
         }
     }
@@ -11014,9 +11055,9 @@ impl App {
         self.sync_cursor_to_view();
         let desc = self.file_description.clone();
         let result = if let Some(pw) = &self.session_password.clone() {
-            persist::save_encrypted(&path, pw, &self.categories, &self.items, &self.view, &self.inactive_views, self.view_order_idx, self.next_id, &desc)
+            persist::save_encrypted(&path, pw, &self.categories, &self.items, &self.view, &self.inactive_views, self.view_order_idx, self.next_id, &desc, &self.date_defaults)
         } else {
-            persist::save_plain(&path, &self.categories, &self.items, &self.view, &self.inactive_views, self.view_order_idx, self.next_id, &desc)
+            persist::save_plain(&path, &self.categories, &self.items, &self.view, &self.inactive_views, self.view_order_idx, self.next_id, &desc, &self.date_defaults)
         };
         if result.is_ok() {
             self.dirty = false;
@@ -11433,6 +11474,7 @@ impl App {
             desc_editing:  false,
             desc_pre_edit: None,
             active_field:  FilePropsField::Description,
+            dates_sub:     None,
             password_sub:  None,
         };
     }
@@ -11446,7 +11488,8 @@ impl App {
             }
             *active_field = match *active_field {
                 FilePropsField::Description => FilePropsField::Password,
-                FilePropsField::Password    => FilePropsField::Description,
+                FilePropsField::Password    => FilePropsField::GlobalDates,
+                FilePropsField::GlobalDates => FilePropsField::Description,
             };
         }
     }
@@ -11474,6 +11517,169 @@ impl App {
         if let SaveState::FileProps { desc_editing, desc_pre_edit, .. } = &mut self.save_state {
             *desc_editing  = false;
             *desc_pre_edit = None;
+        }
+    }
+
+    // ── Global date settings ──────────────────────────────────────────────
+    //
+    // File Properties > Global date settings > Display format, which is
+    // where a file's own date settings live.  Agenda's `(Global defaults)`
+    // on a Date column is about these.
+
+    pub fn file_props_dates_open_p(&self) -> bool {
+        matches!(&self.save_state, SaveState::FileProps { dates_sub: Some(_), .. })
+    }
+
+    /// Open the box on the file's current settings.
+    ///
+    /// Buffered, like every other box here: it edits a copy, and ENTER is
+    /// what writes it back.
+    pub fn file_props_dates_open(&mut self) {
+        let fmt = self.date_defaults.clone();
+        let pattern_buf = custom_pattern(Some(&fmt)).unwrap_or("").to_string();
+        if let SaveState::FileProps { active_field: FilePropsField::GlobalDates, dates_sub, .. }
+            = &mut self.save_state
+        {
+            *dates_sub = Some(GlobalDatesSub {
+                pattern_cur: pattern_buf.chars().count(),
+                fmt, pattern_buf,
+                active_field: PropsField::DateDisplay,
+                set_pick: None, editing: false, pre_edit: None,
+            });
+        }
+    }
+
+    pub fn file_props_dates_cancel(&mut self) {
+        if let SaveState::FileProps { dates_sub, .. } = &mut self.save_state { *dates_sub = None; }
+    }
+
+    /// ENTER: the file's settings become what the box holds.
+    pub fn file_props_dates_confirm(&mut self) {
+        let Some(mut fmt) = (match &self.save_state {
+            SaveState::FileProps { dates_sub: Some(d), .. } =>
+                Some((d.fmt.clone(), d.pattern_buf.clone())),
+            _ => None,
+        }).map(|(mut f, buf)| {
+            if let DateDisplay::Custom(_) = f.display {
+                let p = buf.trim();
+                f.display = DateDisplay::Custom(
+                    if p.is_empty() { DEFAULT_PATTERN.to_string() } else { p.to_string() });
+            }
+            f
+        }) else { return };
+        std::mem::swap(&mut self.date_defaults, &mut fmt);
+        self.dirty = true;
+        self.file_props_dates_cancel();
+    }
+
+    /// The box's own field walk, which is the column's minus the settings a
+    /// file has no business holding: no head, no width, no link.
+    pub fn file_props_dates_step_field(&mut self, forward: bool) {
+        let custom = matches!(self.file_props_dates_fmt().map(|f| &f.display),
+                              Some(DateDisplay::Custom(_)));
+        let ampm = self.file_props_dates_fmt()
+                       .is_some_and(|f| f.clock == Clock::Hr12);
+        let Some(d) = self.file_props_dates_mut() else { return };
+        d.editing = false;
+        let order: Vec<PropsField> = if custom {
+            vec![PropsField::DateDisplay, PropsField::Pattern]
+        } else {
+            let mut v = vec![PropsField::DateDisplay, PropsField::ShowDow, PropsField::Clock,
+                             PropsField::DateFmtCode];
+            if ampm { v.push(PropsField::ShowAmPm); }
+            v.push(PropsField::DateSep);
+            v.push(PropsField::TimeSep);
+            v
+        };
+        let at = order.iter().position(|f| *f == d.active_field).unwrap_or(0);
+        let n  = order.len();
+        d.active_field = order[if forward { (at + 1) % n } else { (at + n - 1) % n }];
+    }
+
+    pub fn file_props_dates_fmt(&self) -> Option<&DateFmt> {
+        match &self.save_state {
+            SaveState::FileProps { dates_sub: Some(d), .. } => Some(&d.fmt),
+            _ => None,
+        }
+    }
+
+    pub fn file_props_dates_mut(&mut self) -> Option<&mut GlobalDatesSub> {
+        match &mut self.save_state {
+            SaveState::FileProps { dates_sub, .. } => dates_sub.as_mut(),
+            _ => None,
+        }
+    }
+
+    /// Left/Right/Space on a setting, and F3's list, both through the same
+    /// tables the column box uses.
+    pub fn file_props_dates_step(&mut self, forward: bool) {
+        let Some(d) = self.file_props_dates_mut() else { return };
+        let (field, mut linked) = (d.active_field, true);
+        if matches!(field, PropsField::Pattern) { return; }
+        props_choice_step_pub(field, forward, &mut linked, Some(&mut d.fmt));
+        let seeded = custom_pattern(Some(&d.fmt)).map(str::to_string);
+        if let Some(p) = seeded {
+            if d.pattern_buf.is_empty() { d.pattern_cur = p.chars().count(); d.pattern_buf = p; }
+        }
+    }
+
+    pub fn file_props_dates_choices_open(&mut self) {
+        let Some(d) = self.file_props_dates_mut() else { return };
+        let field = d.active_field;
+        if props_choice_list(field, Some(&d.fmt)).is_empty() { return; }
+        let cursor = props_choice_current(field, true, Some(&d.fmt));
+        d.set_pick = Some(SetPick { field, cursor });
+    }
+
+    pub fn file_props_dates_choices_move(&mut self, down: bool) {
+        let Some(d) = self.file_props_dates_mut() else { return };
+        let Some(p) = d.set_pick else { return };
+        let n = props_choice_list(p.field, Some(&d.fmt)).len();
+        if n == 0 { return; }
+        if let Some(q) = d.set_pick.as_mut() {
+            q.cursor = if down { (q.cursor + 1).min(n - 1) } else { q.cursor.saturating_sub(1) };
+        }
+    }
+
+    pub fn file_props_dates_choices_confirm(&mut self) {
+        let Some(d) = self.file_props_dates_mut() else { return };
+        let Some(p) = d.set_pick else { return };
+        let was_custom = matches!(d.fmt.display, DateDisplay::Custom(_));
+        let mut linked = true;
+        props_choice_apply(p.field, p.cursor, &mut linked, Some(&mut d.fmt));
+        d.set_pick = None;
+        if !was_custom {
+            if let Some(q) = custom_pattern(Some(&d.fmt)).map(str::to_string) {
+                d.pattern_cur = q.chars().count();
+                d.pattern_buf = q;
+            }
+        }
+    }
+
+    pub fn file_props_dates_choices_cancel(&mut self) {
+        if let Some(d) = self.file_props_dates_mut() { d.set_pick = None; }
+    }
+
+    pub fn file_props_dates_choices_open_p(&self) -> bool {
+        match &self.save_state {
+            SaveState::FileProps { dates_sub: Some(d), .. } => d.set_pick.is_some(),
+            _ => false,
+        }
+    }
+
+    /// F8: put one setting back to what a new file would have.
+    pub fn file_props_dates_default_field(&mut self) {
+        let def = DateFmt::default();
+        let Some(d) = self.file_props_dates_mut() else { return };
+        match d.active_field {
+            PropsField::DateDisplay => d.fmt.display   = def.display,
+            PropsField::ShowDow     => d.fmt.show_dow  = def.show_dow,
+            PropsField::Clock       => d.fmt.clock     = def.clock,
+            PropsField::DateFmtCode => d.fmt.code      = def.code,
+            PropsField::ShowAmPm    => d.fmt.show_ampm = def.show_ampm,
+            PropsField::DateSep     => d.fmt.date_sep  = def.date_sep,
+            PropsField::TimeSep     => d.fmt.time_sep  = def.time_sep,
+            _ => {}
         }
     }
 
@@ -13126,10 +13332,12 @@ impl App {
     /// Column Properties: Width, Format, and the seven date-format settings
     /// have defaults; the column head is a category name and does not.
     pub fn col_props_default_field(&mut self) -> bool {
-        use crate::model::{ColFormat, DateFmt};
+        use crate::model::ColFormat;
+        // Read before the box is borrowed: F8 puts back the file's defaults,
+        // not the compiled-in ones.
+        let d = self.date_defaults.clone();
         let ColMode::Props { active_field, width_buf, width_cur, width_scroll,
                              format, date_fmt, linked, .. } = &mut self.col_mode else { return false };
-        let d = DateFmt::default();
         match active_field {
             PropsField::Head => return false,
             PropsField::Width => {

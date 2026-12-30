@@ -2765,6 +2765,107 @@ def main():
     checks.check("and a pattern always reads as a local setting",
                  paren(PICK_CUS, "cu11.bwx"), "(Local settings)")
 
+    checks.section("Global date settings")
+
+    # Agenda: File Properties > Global date settings > Display format.
+    # These are the settings a Date column's `(Global defaults)` heading is
+    # measured against, and what a new Date column starts from.  Until they
+    # existed the heading could only mean DateFmt::default(), which nothing
+    # could change, so it was reporting against a constant.
+    FP        = [alt("f"), "i"]
+    TO_DATES  = FP + [DOWN, DOWN]
+    IN_DATES  = TO_DATES + [" "]
+    GD_PAIRED = ("Category type:", "Link with other sections:", "Clock:",
+                 "Show am/pm:", "Time separator:")
+
+    def gd_rows(keys, name, rows=34):
+        target = path(name)
+        fixtures.sections(target, 3, 1)
+        text = screen(app.run(target, keys, keep=True, rows=rows), rows=rows)
+        return [l.split("\u2551")[1].rstrip() for l in text.split("\n")
+                if l.count("\u2551") >= 2]
+
+    def gd_val(keys, name, lab, rows=34):
+        row = next((r for r in gd_rows(keys, name, rows) if lab in r), None)
+        if row is None:
+            return None
+        val = row.split(lab, 1)[1]
+        for other in GD_PAIRED:
+            val = val.split(other)[0]
+        return val.strip()
+
+    def gd_paren(keys, name, rows=34):
+        return next((r.strip() for r in gd_rows(keys, name, rows)
+                     if r.strip().startswith("(")), None)
+
+    def gd_title(keys, name, rows=34):
+        target = path(name)
+        fixtures.sections(target, 3, 1)
+        text = screen(app.run(target, keys, keep=True, rows=rows), rows=rows)
+        return [t for t in ("File Properties", "Global Date Settings", "Display Format")
+                if t in text]
+
+    checks.check("File Properties offers a way to them",
+                 gd_val(FP, "gd1.bwx", "Global date settings:"), "...")
+    # Agenda takes two boxes to reach these -- Global date settings, then a
+    # Display format row inside it.  That row is the only one of the eight
+    # beeswax has, so the box between would have said nothing but "press
+    # ENTER again"; Space opens the settings themselves.
+    # It covers File Properties rather than nesting inside it, as the
+    # password box does: this one is the column box's width, 66, and File
+    # Properties is 62.  Matching the column box matters more -- they are
+    # the same settings and are drawn off the same tables -- than framing
+    # this one inside its parent would.
+    checks.check("which opens the settings themselves, not a box holding one row",
+                 gd_title(IN_DATES, "gd2.bwx"),
+                 ["Global Date Settings"])
+    # The same seven a column has, and none of the three it has that a file
+    # has no business holding.
+    checks.check("holding the seven date settings and no column ones",
+                 ([lab for lab in ("Display date and/or time:", "Show day of week:",
+                                   "Clock:", "Date format:", "Show am/pm:",
+                                   "Date separator:", "Time separator:")
+                   if lab in " ".join(gd_rows(IN_DATES, "gd4.bwx"))],
+                  [lab for lab in ("Column head:", "Width:", "Link with other sections:")
+                   if lab in " ".join(gd_rows(IN_DATES, "gd5.bwx"))]),
+                 (["Display date and/or time:", "Show day of week:", "Clock:",
+                   "Date format:", "Show am/pm:", "Date separator:",
+                   "Time separator:"], []))
+
+    # Setting one there, then confirming out through all three boxes.
+    SET_24 = IN_DATES + [DOWN, DOWN, F3, UP, ENTER] + [ENTER, ENTER]
+    ADD_DATE = [alt("l"), "j", ENTER]
+
+    checks.check("a setting changed there reaches a new Date column",
+                 gd_val(SET_24 + ADD_DATE + [F6], "gd6.bwx", "Clock:"), "24 hr")
+    checks.check("and that column reads as on the defaults, not off them",
+                 gd_paren(SET_24 + ADD_DATE + [F6], "gd7.bwx"), "(Global defaults)")
+    # F8 in a column now means the file's default, where it used to mean the
+    # compiled-in one -- which is the whole point of the setting existing.
+    OFF = ADD_DATE + [F6] + [DOWN] * 5 + [F3, DOWN, ENTER]
+    checks.check("a column moved off them says so",
+                 (gd_val(SET_24 + OFF, "gd8.bwx", "Clock:"),
+                  gd_paren(SET_24 + OFF, "gd9.bwx")),
+                 ("12 hr", "(Local settings)"))
+    checks.check("and F8 puts the file's default back, not the built-in one",
+                 (gd_val(SET_24 + OFF + [F8], "gd10.bwx", "Clock:"),
+                  gd_paren(SET_24 + OFF + [F8], "gd11.bwx")),
+                 ("24 hr", "(Global defaults)"))
+    checks.check("Esc keeps the file's settings as they were",
+                 gd_val(IN_DATES + [DOWN, DOWN, F3, UP, ENTER] + [ESC, ENTER]
+                        + ADD_DATE + [F6], "gd12.bwx", "Clock:"),
+                 "12 hr")
+
+    # And they are the file's, so they are written to it.
+    def gd_saved(keys, name):
+        target = path(name)
+        fixtures.sections(target, 3, 1)
+        app.run(target, keys, keep=True)
+        return read_save(target).get("date_defaults", {}).get("clock")
+
+    checks.check("the settings are saved with the file",
+                 gd_saved(SET_24, "gd13.bwx"), "Hr24")
+
     checks.section("Quit")
 
     ASK = "Save changes before quitting?"

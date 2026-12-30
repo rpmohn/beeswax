@@ -5,7 +5,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph},
 };
-use crate::app::{App, AskChoice, AssignMode, CatInsert, CatMode, ChoicesKind, ColFormField, ColMode, ColPos, ColScope, props_choice_list, date_code_label, DISPLAYS, TIME_SEPS, DATE_SEPS,
+use crate::app::{App, AskChoice, AssignMode, CatInsert, CatMode, ChoicesKind, ColFormField, ColMode, ColPos, ColScope, props_choice_list, date_code_label, DISPLAYS, TIME_SEPS, DATE_SEPS, SetPick, GlobalDatesSub,
                  CursorPos, FilePropsField, FilePropsPasswordSub, FilterState, Mode,
                  PropsField, SUB_PICK_ROWS, SaveState, SecPropsField, SectionFormField, SectionInsert,
                  SectionMode, SortField, SortState, TimeField, cat_is_date,
@@ -917,7 +917,10 @@ pub fn render(frame: &mut Frame, app: &App) {
         // paired rows, a blank and Format for a Standard column; the same top
         // plus a rule, the date block's heading, its four rows and the sample
         // for a Date one.
-        let modal_h = if !*is_date { 8u16 } else if app.col_props_custom_p() { 14u16 } else { 17u16 };
+        // One height for a Date column whether or not a pattern is on: the
+        // settings a pattern replaces leave blank space behind rather than
+        // shrinking the box under the cursor.
+        let modal_h = if *is_date { 17u16 } else { 8u16 };
         let modal_rect = centered_rect(66, modal_h, area);
         frame.render_widget(Clear, modal_rect);
 
@@ -1108,9 +1111,13 @@ pub fn render(frame: &mut Frame, app: &App) {
                         ..fmt.clone()
                     };
                     let live_sample = format_date_value("2026-03-04 15:16:00", &live);
-                    form_lines.push(Line::from(""));
+                    // The three setting rows the pattern stands in for are
+                    // left blank, so the sample keeps the row it has on the
+                    // other version of this box instead of jumping up it.
+                    for _ in 0..3 { form_lines.push(Line::from("")); }
                     form_lines.push(centred("Formatted Sample", inner_w));
                     form_lines.push(centred(&live_sample, inner_w));
+                    form_lines.push(Line::from(""));
                     frame.render_widget(Paragraph::new(form_lines).style(app.theme.dialog), inner);
                     return;
                 }
@@ -2796,7 +2803,8 @@ pub fn render_sort_dialog(
 // ── File Properties dialog ────────────────────────────────────────────────────
 
 pub fn render_file_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
-    let SaveState::FileProps { desc_buf, desc_cursor, desc_editing, active_field, password_sub, .. } = &app.save_state
+    let SaveState::FileProps { desc_buf, desc_cursor, desc_editing, active_field,
+                               password_sub, dates_sub, .. } = &app.save_state
     else { return };
 
     let dlg = centered_rect(62, 9, area);
@@ -2844,13 +2852,24 @@ pub fn render_file_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
         Span::styled(pw_indicator, if pw_active { rev } else { Style::default() }),
     ]);
 
+    // Global date settings -- a door to another box, like the password
+    // above it.  These are the settings a Date column's `(Global defaults)`
+    // is measured against.
+    let gd_active = *active_field == FilePropsField::GlobalDates;
+    let gd_line = Line::from(vec![
+        Span::styled(format!("{:<w$}", "  Global date settings:", w = label_w),
+                     if gd_active { dlabel_sel } else { dlabel }),
+        Span::raw(" "),
+        Span::styled("...", if gd_active { rev } else { Style::default() }),
+    ]);
+
     let lines = vec![
         Line::from(""),
         desc_line,
         Line::from(""),
         pw_line,
         Line::from(""),
-        Line::from(""),
+        gd_line,
         Line::from(""),
     ];
     frame.render_widget(Paragraph::new(lines).style(app.theme.dialog), inner);
@@ -2858,6 +2877,118 @@ pub fn render_file_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
     // Overlay password sub-window if open
     if let Some(sub) = password_sub {
         render_file_props_password_sub(frame, app, area, sub);
+    }
+    if let Some(g) = dates_sub {
+        render_global_dates_sub(frame, app, area, g);
+    }
+}
+
+/// The Global Date Settings box: the file's own date settings.
+///
+/// The same seven a Date column has, drawn the same way and off the same
+/// tables, because they are the same settings -- these are the ones a
+/// column's are measured against.
+///
+/// Agenda keeps these one box further in, behind a Display format row, but
+/// the other seven rows that box holds are not here, so the box standing
+/// between would have held one row reading "press ENTER again".
+fn render_global_dates_sub(frame: &mut Frame, app: &App, area: Rect, d: &GlobalDatesSub) {
+    let dlg = centered_rect(66, 12, area);
+    frame.render_widget(Clear, dlg);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Double)
+        .title_top(Line::from(" Global Date Settings ").alignment(Alignment::Center))
+        .title_bottom(super::box_footer(app, true, "ENTER when done, ESC to cancel", dlg.width)
+                          .alignment(Alignment::Center))
+        .style(app.theme.dialog_border);
+    frame.render_widget(block.clone(), dlg);
+    let inner = block.inner(dlg);
+    let inner_w = inner.width as usize;
+
+    let rev        = app.theme.item_selected_field;
+    let dlabel     = app.theme.dialog_label;
+    let dlabel_sel = app.theme.dialog_label_sel;
+    const LVAL: usize = 28;
+    const RLAB: usize = 38;
+    let rval = inner_w.saturating_sub(9);
+
+    let fs = |label: String, val: String, target: PropsField| -> Vec<Span<'static>> {
+        if d.active_field == target {
+            vec![Span::styled(label, dlabel_sel), Span::styled(val, rev)]
+        } else {
+            vec![Span::styled(label, dlabel), Span::raw(val)]
+        }
+    };
+    let left  = |l: &str| pad_label(l, LVAL);
+    let right = |l: &str| pad_label(l, rval.saturating_sub(RLAB));
+    let f = &d.fmt;
+
+    let disp_label = match &f.display {
+        DateDisplay::Custom(_) => "Custom".to_string(),
+        x => DISPLAYS.iter().find(|(_, y)| y == x)
+                     .map_or("?".to_string(), |(l, _)| l.to_string()),
+    };
+    let mut lines = vec![
+        Line::from(""),
+        Line::from(fs(left(" Display date and/or time:"), disp_label, PropsField::DateDisplay)),
+    ];
+
+    if matches!(f.display, DateDisplay::Custom(_)) {
+        let on = d.active_field == PropsField::Pattern;
+        let mut spans = vec![Span::styled(pad_label(" Pattern:", LVAL),
+                                          if on { dlabel_sel } else { dlabel })];
+        let w = inner_w.saturating_sub(LVAL + 1);
+        if on {
+            spans.extend(super::setting_value_spans(&d.pattern_buf, d.pattern_cur, 0, w,
+                                                    d.editing, rev));
+        } else {
+            spans.push(Span::raw(d.pattern_buf.clone()));
+        }
+        lines.push(Line::from(spans));
+        for _ in 0..3 { lines.push(Line::from("")); }
+    } else {
+        let ampm_shown = f.clock == Clock::Hr12;
+        let dow   = if f.show_dow  { "Yes" } else { "No" };
+        let ampm  = if f.show_ampm { "Yes" } else { "No" };
+        let clock = TIME_SEPS.iter(); let _ = clock;
+        for (llab, lval, ltgt, rcell) in [
+            (" Show day of week:", dow.to_string(), PropsField::ShowDow,
+             Some(("Clock:", match f.clock { Clock::Hr24 => "24 hr", Clock::Hr12 => "12 hr" }.to_string(),
+                   PropsField::Clock))),
+            (" Date format:", date_code_label(&f.code), PropsField::DateFmtCode,
+             ampm_shown.then(|| ("Show am/pm:", ampm.to_string(), PropsField::ShowAmPm))),
+            (" Date separator:",
+             DATE_SEPS.iter().find(|(_, c)| *c == f.date_sep).map_or("?", |(l, _)| *l).to_string(),
+             PropsField::DateSep,
+             Some(("Time separator:",
+                   TIME_SEPS.iter().find(|(_, t)| *t == f.time_sep).map_or("?", |(l, _)| *l).to_string(),
+                   PropsField::TimeSep))),
+        ] {
+            let mut spans = fs(left(llab), lval, ltgt);
+            if let Some((rlab, rvl, rtgt)) = rcell {
+                pad_spans_to(&mut spans, RLAB);
+                spans.extend(fs(right(rlab), rvl, rtgt));
+            }
+            lines.push(Line::from(spans));
+        }
+        lines.push(Line::from(""));
+    }
+
+    let live = DateFmt {
+        display: match &f.display {
+            DateDisplay::Custom(_) => DateDisplay::Custom(d.pattern_buf.clone()),
+            x => x.clone(),
+        },
+        ..f.clone()
+    };
+    lines.push(Line::from(""));
+    lines.push(centred("Formatted Sample", inner_w));
+    lines.push(centred(&format_date_value("2026-03-04 15:16:00", &live), inner_w));
+    frame.render_widget(Paragraph::new(lines).style(app.theme.dialog), inner);
+
+    if let Some(p) = d.set_pick {
+        render_choices_list(frame, app, area, p, Some(&d.fmt));
     }
 }
 
@@ -2985,9 +3116,17 @@ pub fn render_head_pick(frame: &mut Frame, app: &App, area: Rect) {
 /// setting can take.  Agenda offers one on every setting in that box, so the
 /// list is short and the box is sized to it rather than to a fixed height.
 pub fn render_props_choices(frame: &mut Frame, app: &App, area: Rect) {
-    let ColMode::Props { set_pick: Some(p), .. } = &app.col_mode else { return };
-    let ColMode::Props { date_fmt, .. } = &app.col_mode else { return };
-    let entries = props_choice_list(p.field, date_fmt.as_ref());
+    let ColMode::Props { set_pick: Some(p), date_fmt, .. } = &app.col_mode else { return };
+    render_choices_list(frame, app, area, *p, date_fmt.as_ref());
+}
+
+/// Draw a setting's Choices list.
+///
+/// Shared by the column's box and the file's Display Format box, which
+/// offer the same lists for the same settings.
+fn render_choices_list(frame: &mut Frame, app: &App, area: Rect,
+                       p: SetPick, fmt: Option<&DateFmt>) {
+    let entries = props_choice_list(p.field, fmt);
     if entries.is_empty() { return; }
 
     let rev = app.theme.item_selected_field;

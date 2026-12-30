@@ -2689,6 +2689,13 @@ fn file_props_desc_field(app: &mut App) -> Option<TextField<'_>> {
 fn handle_file_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     let has_pw_sub = matches!(&app.save_state, SaveState::FileProps { password_sub: Some(_), .. });
 
+    // Global Date Settings sits over this box and takes the keys while it
+    // is up.
+    if app.file_props_dates_open_p() {
+        handle_global_dates(app, code, modifiers);
+        return;
+    }
+
     if has_pw_sub {
         // Password sub-window is open — route all input to it
         match code {
@@ -2704,8 +2711,11 @@ fn handle_file_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         return;
     }
 
-    let desc_active = matches!(&app.save_state,
-        SaveState::FileProps { active_field: FilePropsField::Description, .. });
+    let active = match &app.save_state {
+        SaveState::FileProps { active_field, .. } => *active_field,
+        _ => return,
+    };
+    let desc_active = active == FilePropsField::Description;
     let desc_editing = matches!(&app.save_state,
         SaveState::FileProps { active_field: FilePropsField::Description, desc_editing: true, .. });
 
@@ -2733,12 +2743,94 @@ fn handle_file_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         // The password setting draws "..." and opens a secondary box, so Space
         // is its key.  F3 opened it too, naming Choices over a setting with no
         // list, the same duplicate the two Note rows carried.
-        KeyCode::F(2) => {
-            if !desc_active { app.file_props_open_password(); }
-        }
+        // Two settings draw "..." and open a box of their own, so Space is
+        // the key for both -- but it has to ask which one it is on.  It
+        // reached the password from either row before this one existed.
+        KeyCode::F(2) => match active {
+            FilePropsField::Password    => app.file_props_open_password(),
+            FilePropsField::GlobalDates => app.file_props_dates_open(),
+            FilePropsField::Description => {}
+        },
         KeyCode::Char('i') if desc_active && !desc_editing
                                                           => app.file_props_desc_begin_edit(),
-        KeyCode::Char(' ') if !desc_active => app.file_props_open_password(),
+        KeyCode::Char(' ') => match active {
+            FilePropsField::Password    => app.file_props_open_password(),
+            FilePropsField::GlobalDates => app.file_props_dates_open(),
+            FilePropsField::Description => {}
+        },
         _ => {}
     }
+}
+
+/// The Global Date Settings box: the file's own date settings.
+///
+/// The same seven a Date column has, so the keys are the column box's --
+/// F3 for a list, Space and the arrows to step, F8 for the default, F2 to
+/// open the pattern.
+fn handle_global_dates(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
+    // A Choices list, while it is up, takes the keys first.
+    if app.file_props_dates_choices_open_p() {
+        match code {
+            KeyCode::Up    | KeyCode::Char('k') => app.file_props_dates_choices_move(false),
+            KeyCode::Down  | KeyCode::Char('j') => app.file_props_dates_choices_move(true),
+            KeyCode::Enter | KeyCode::Char(' ') => app.file_props_dates_choices_confirm(),
+            KeyCode::Esc   | KeyCode::F(3)      => app.file_props_dates_choices_cancel(),
+            _ => {}
+        }
+        return;
+    }
+
+    let on_pattern = app.file_props_dates_mut()
+                        .is_some_and(|d| d.active_field == PropsField::Pattern && d.editing);
+    if on_pattern {
+        match edit_text_field(app, code, modifiers, global_dates_pattern_field) {
+            LineEditResult::Confirm => {
+                if let Some(d) = app.file_props_dates_mut() { d.editing = false; }
+                return;
+            }
+            LineEditResult::Cancel => {
+                if let Some(d) = app.file_props_dates_mut() {
+                    if let Some(p) = d.pre_edit.take() {
+                        d.pattern_cur = p.chars().count();
+                        d.pattern_buf = p;
+                    }
+                    d.editing = false;
+                }
+                return;
+            }
+            LineEditResult::Handled   => return,
+            LineEditResult::Unhandled => {}
+        }
+    }
+
+    match code {
+        KeyCode::Esc   => app.file_props_dates_cancel(),
+        KeyCode::Enter => app.file_props_dates_confirm(),
+        KeyCode::Up   | KeyCode::Char('k') | KeyCode::BackTab =>
+            app.file_props_dates_step_field(false),
+        KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab =>
+            app.file_props_dates_step_field(true),
+        KeyCode::Left  | KeyCode::Char('h') => app.file_props_dates_step(false),
+        KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') =>
+            app.file_props_dates_step(true),
+        KeyCode::F(3)  => app.file_props_dates_choices_open(),
+        KeyCode::F(8)  => app.file_props_dates_default_field(),
+        KeyCode::F(2) | KeyCode::Char('i') => {
+            if let Some(d) = app.file_props_dates_mut() {
+                if d.active_field == PropsField::Pattern {
+                    d.pre_edit = Some(d.pattern_buf.clone());
+                    d.pattern_cur = 0;
+                    d.editing = true;
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn global_dates_pattern_field(app: &mut App) -> Option<TextField<'_>> {
+    let d = app.file_props_dates_mut()?;
+    if d.active_field != PropsField::Pattern || !d.editing { return None }
+    let (buf, cur) = (&mut d.pattern_buf, &mut d.pattern_cur);
+    Some(TextField::new(buf, cur))
 }

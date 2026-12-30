@@ -29,6 +29,15 @@ pub struct SaveData {
     pub next_id:          usize,
     #[serde(default)]
     pub file_description: String,
+    /// The file's own date settings: Agenda's Display Format box, reached
+    /// through File Properties > Global date settings.
+    ///
+    /// These are what a Date column's `(Global defaults)` heading is about,
+    /// and what a new Date column starts from.  Before they existed the
+    /// heading could only mean `DateFmt::default()`, which no one could
+    /// change.
+    #[serde(default)]
+    pub date_defaults: crate::model::DateFmt,
 }
 
 // ── Migration ─────────────────────────────────────────────────────────────────
@@ -98,6 +107,9 @@ fn migrate(version: u32, json: &str) -> Result<SaveData, LoadError> {
                 current_view:     0,
                 next_id:          v1.next_id,
                 file_description: String::new(),
+                // Files that predate the setting get the compiled-in one,
+                // which is what their columns were already rendered with.
+                date_defaults:    Default::default(),
             })
         }
         2 => {
@@ -121,6 +133,9 @@ fn migrate(version: u32, json: &str) -> Result<SaveData, LoadError> {
                 current_view:     v2.current_view,
                 next_id:          v2.next_id,
                 file_description: String::new(),
+                // Files that predate the setting get the compiled-in one,
+                // which is what their columns were already rendered with.
+                date_defaults:    Default::default(),
             })
         }
         3 => serde_json::from_str(json).map_err(|_| LoadError::Corrupt),
@@ -193,6 +208,7 @@ pub fn save_plain(
     view_order_idx:   usize,
     next_id:          usize,
     file_description: &str,
+    date_defaults:    &crate::model::DateFmt,
 ) -> io::Result<()> {
     let voi = view_order_idx.min(inactive_views.len());
     let mut views: Vec<View> = Vec::with_capacity(1 + inactive_views.len());
@@ -207,6 +223,7 @@ pub fn save_plain(
         current_view:     voi,
         next_id,
         file_description: file_description.to_string(),
+        date_defaults:    date_defaults.clone(),
     };
     let json = serde_json::to_string(&data).map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
 
@@ -228,6 +245,7 @@ pub fn save_encrypted(
     view_order_idx:   usize,
     next_id:          usize,
     file_description: &str,
+    date_defaults:    &crate::model::DateFmt,
 ) -> io::Result<()> {
     let voi = view_order_idx.min(inactive_views.len());
     let mut views: Vec<View> = Vec::with_capacity(1 + inactive_views.len());
@@ -242,6 +260,7 @@ pub fn save_encrypted(
         current_view:     voi,
         next_id,
         file_description: file_description.to_string(),
+        date_defaults:    date_defaults.clone(),
     };
     let json = serde_json::to_string(&data).map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
 

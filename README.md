@@ -1196,14 +1196,52 @@ two the week of the year, and two a date relative to today, bare or labelled.
 `Date Column Properties / (Global defaults)` is a live indicator, not a
 caption. It reads `(Local settings)` as soon as any setting in the block
 differs from the file's defaults, and F8 puts the defaults back. **Done** —
-the block is compared against `DateFmt::default()` whenever the box is drawn.
+the block is compared against the file's defaults whenever the box is drawn.
 
-That makes it a statement *about* the file's global date settings — which
-beeswax has not got. File Properties needs them, along with other entries it
-is missing. Until then "global" can only mean the compiled-in
-`DateFmt::default()`, which is enough to make the indicator work but is not
-the whole feature: changing the file's globals should move every column still
-on the defaults.
+Those defaults are the file's own, which is what makes the heading mean
+anything. They were `DateFmt::default()` at first, a constant nothing could
+change, so the indicator worked but reported against a fixed point; see
+[Global date settings](#global-date-settings) below for where they live now.
+
+#### Global date settings
+
+Space on **File Properties > Global date settings** opens them. The manual is
+explicit about where they live — *"To select default date settings: F10 File
+Properties."*
+
+The box holds the same seven settings a Date column has, drawn the same way
+and off the same tables, because they *are* the same settings. That is the
+point of them: a column's block is measured against this one.
+
+They do four things:
+
+* a new Date column starts from them rather than from the compiled-in values;
+* a column matching them reads `(Global defaults)`, and one that does not
+  reads `(Local settings)`;
+* **F8** in a *column* now puts back the *file's* value, where before it
+  could only put back the compiled-in one;
+* they are saved with the file, as `date_defaults` in the `.bwx`, serde-
+  defaulted so files written before they existed still load — and such a file
+  gets `DateFmt::default()`, which is what its columns were already being
+  drawn with.
+
+**F8** inside that box means something different, and has to: it puts back
+what a *new file* would have. There is no outer default for the outermost
+defaults to fall back on.
+
+#### One box where Agenda has two
+
+Agenda reaches these settings through two boxes: Global date settings, and
+then a **Display format** row inside it. Its Global Date Settings box holds
+seven other rows — Input format, the Morning / Afternoon / Evening times, the
+week and year boundaries, what a month alone means, and what becomes of done
+items.
+
+None of those seven are here, so the box standing between would have held a
+single row reading, in effect, *press ENTER again* — which is not fidelity to
+Agenda either, since Agenda's box has eight rows. Space opens the settings
+directly instead. When the other seven arrive the middle box comes back and
+these seven move behind a `Display format` row of their own.
 
 #### The three the model could not say
 
