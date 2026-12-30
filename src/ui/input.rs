@@ -1,5 +1,5 @@
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use crate::app::{App, AppScreen, AskChoice, AssignMode, CalStep, ChoicesKind, CatInsert, CatMode, CatPropsField, ColMode, ColFormField, ColPos, CursorPos, CustomizeSubMode, PrintField, PrintMode, DateFilterField, FilePropsField, FilterState, MenuState, Mode, PropsField, SaveState, SecPropsField, SectionInsert, SectionMode, SortState, ViewMgrMode, ViewPropsField};
+use crate::app::{dates_is_door, dates_is_typed, DatesField, App, AppScreen, AskChoice, AssignMode, CalStep, ChoicesKind, CatInsert, CatMode, CatPropsField, ColMode, ColFormField, ColPos, CursorPos, CustomizeSubMode, PrintField, PrintMode, DateFilterField, FilePropsField, FilterState, MenuState, Mode, PropsField, SaveState, SecPropsField, SectionInsert, SectionMode, SortState, ViewMgrMode, ViewPropsField};
 
 // ── Keys with no chord held ──────────────────────────────────────────────────
 
@@ -2689,8 +2689,16 @@ fn file_props_desc_field(app: &mut App) -> Option<TextField<'_>> {
 fn handle_file_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     let has_pw_sub = matches!(&app.save_state, SaveState::FileProps { password_sub: Some(_), .. });
 
-    // Global Date Settings sits over this box and takes the keys while it
-    // is up.
+    // The boxes stack: Display Format or Input Format over Global Date
+    // Settings over this one, each taking the keys while it is the top.
+    if app.file_props_display_open_p() {
+        handle_display_format(app, code, modifiers);
+        return;
+    }
+    if app.file_props_input_open_p() {
+        handle_input_format(app, code);
+        return;
+    }
     if app.file_props_dates_open_p() {
         handle_global_dates(app, code, modifiers);
         return;
@@ -2762,13 +2770,12 @@ fn handle_file_props(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     }
 }
 
-/// The Global Date Settings box: the file's own date settings.
+/// The Global Date Settings box.
 ///
-/// The same seven a Date column has, so the keys are the column box's --
-/// F3 for a list, Space and the arrows to step, F8 for the default, F2 to
-/// open the pattern.
+/// Fifteen rows: two doors, eight typed, five chosen from a list.  F3 opens
+/// a list where there is one, Space and the arrows step it, F2 types into a
+/// typed row, F8 puts one setting back.
 fn handle_global_dates(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
-    // A Choices list, while it is up, takes the keys first.
     if app.file_props_dates_choices_open_p() {
         match code {
             KeyCode::Up    | KeyCode::Char('k') => app.file_props_dates_choices_move(false),
@@ -2780,16 +2787,109 @@ fn handle_global_dates(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         return;
     }
 
-    let on_pattern = app.file_props_dates_mut()
+    let editing = app.file_props_dates_ref().is_some_and(|b| b.editing);
+    if editing {
+        match edit_text_field(app, code, modifiers, global_dates_text_field) {
+            LineEditResult::Confirm   => { app.file_props_dates_end_edit();    return; }
+            LineEditResult::Cancel    => { app.file_props_dates_cancel_edit(); return; }
+            LineEditResult::Handled   => return,
+            LineEditResult::Unhandled => {}
+        }
+    }
+
+    let field = app.file_props_dates_ref().map(|b| b.active_field);
+    let door  = field.is_some_and(dates_is_door);
+    let typed = field.is_some_and(dates_is_typed);
+
+    match code {
+        KeyCode::Esc   => app.file_props_dates_cancel(),
+        // Space and F2 open a door; ENTER always reaches the box, as it
+        // does on File Properties' own password row.  Letting ENTER open a
+        // door instead left no way to accept the box from one of those two
+        // rows -- it just opened the door again.
+        KeyCode::Char(' ') | KeyCode::F(2) | KeyCode::Char('i') if door =>
+            match field {
+                Some(DatesField::DisplayFormat) => app.file_props_display_open(),
+                _                               => app.file_props_input_open(),
+            },
+        KeyCode::Enter => app.file_props_dates_confirm(),
+        KeyCode::Up   | KeyCode::Char('k') | KeyCode::BackTab =>
+            app.file_props_dates_step_field(false),
+        KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab =>
+            app.file_props_dates_step_field(true),
+        KeyCode::Left  | KeyCode::Char('h') if !typed => app.file_props_dates_step(false),
+        KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') if !typed =>
+            app.file_props_dates_step(true),
+        KeyCode::F(3)  => app.file_props_dates_choices_open(),
+        KeyCode::F(8)  => app.file_props_dates_default_field(),
+        KeyCode::F(2) | KeyCode::Char('i') => app.file_props_dates_begin_edit(),
+        _ => {}
+    }
+}
+
+fn global_dates_text_field(app: &mut App) -> Option<TextField<'_>> {
+    let b = app.file_props_dates_mut()?;
+    if !b.editing { return None }
+    let (buf, cur) = (&mut b.text_buf, &mut b.text_cur);
+    Some(TextField::new(buf, cur))
+}
+
+/// The Input Format box: three settings, all chosen from a list.
+fn handle_input_format(app: &mut App, code: KeyCode) {
+    if app.file_props_input_choices_open_p() {
+        match code {
+            KeyCode::Up    | KeyCode::Char('k') => app.file_props_input_choices_move(false),
+            KeyCode::Down  | KeyCode::Char('j') => app.file_props_input_choices_move(true),
+            KeyCode::Enter | KeyCode::Char(' ') => app.file_props_input_choices_confirm(),
+            KeyCode::Esc   | KeyCode::F(3)      => app.file_props_input_choices_cancel(),
+            _ => {}
+        }
+        return;
+    }
+    match code {
+        KeyCode::Esc   => app.file_props_input_cancel(),
+        KeyCode::Enter => app.file_props_input_confirm(),
+        KeyCode::Up   | KeyCode::Char('k') | KeyCode::BackTab =>
+            app.file_props_input_step_field(false),
+        KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab =>
+            app.file_props_input_step_field(true),
+        KeyCode::Left  | KeyCode::Char('h') => app.file_props_input_step(false),
+        KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') =>
+            app.file_props_input_step(true),
+        KeyCode::F(3)  => app.file_props_input_choices_open(),
+        KeyCode::F(8)  => app.file_props_input_default_field(),
+        _ => {}
+    }
+}
+
+/// The Display Format box: the seven the file shares with a Date column.
+///
+/// The same seven a Date column has, so the keys are the column box's --
+/// F3 for a list, Space and the arrows to step, F8 for the default, F2 to
+/// open the pattern.
+fn handle_display_format(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
+    // A Choices list, while it is up, takes the keys first.
+    if app.file_props_display_choices_open_p() {
+        match code {
+            KeyCode::Up    | KeyCode::Char('k') => app.file_props_display_choices_move(false),
+            KeyCode::Down  | KeyCode::Char('j') => app.file_props_display_choices_move(true),
+            KeyCode::Enter | KeyCode::Char(' ') => app.file_props_display_choices_confirm(),
+            KeyCode::Esc   | KeyCode::F(3)      => app.file_props_display_choices_cancel(),
+            _ => {}
+        }
+        return;
+    }
+
+    let on_pattern = app.file_props_display_mut()
                         .is_some_and(|d| d.active_field == PropsField::Pattern && d.editing);
     if on_pattern {
-        match edit_text_field(app, code, modifiers, global_dates_pattern_field) {
+        match edit_text_field(app, code, modifiers, display_format_pattern_field) {
             LineEditResult::Confirm => {
-                if let Some(d) = app.file_props_dates_mut() { d.editing = false; }
+                if let Some(d) = app.file_props_display_mut() { d.editing = false; }
                 return;
             }
             LineEditResult::Cancel => {
-                if let Some(d) = app.file_props_dates_mut() {
+                if let Some(d) = app.file_props_display_mut() {
                     if let Some(p) = d.pre_edit.take() {
                         d.pattern_cur = p.chars().count();
                         d.pattern_buf = p;
@@ -2804,19 +2904,19 @@ fn handle_global_dates(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     }
 
     match code {
-        KeyCode::Esc   => app.file_props_dates_cancel(),
-        KeyCode::Enter => app.file_props_dates_confirm(),
+        KeyCode::Esc   => app.file_props_display_cancel(),
+        KeyCode::Enter => app.file_props_display_confirm(),
         KeyCode::Up   | KeyCode::Char('k') | KeyCode::BackTab =>
-            app.file_props_dates_step_field(false),
+            app.file_props_display_step_field(false),
         KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab =>
-            app.file_props_dates_step_field(true),
-        KeyCode::Left  | KeyCode::Char('h') => app.file_props_dates_step(false),
+            app.file_props_display_step_field(true),
+        KeyCode::Left  | KeyCode::Char('h') => app.file_props_display_step(false),
         KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') =>
-            app.file_props_dates_step(true),
-        KeyCode::F(3)  => app.file_props_dates_choices_open(),
-        KeyCode::F(8)  => app.file_props_dates_default_field(),
+            app.file_props_display_step(true),
+        KeyCode::F(3)  => app.file_props_display_choices_open(),
+        KeyCode::F(8)  => app.file_props_display_default_field(),
         KeyCode::F(2) | KeyCode::Char('i') => {
-            if let Some(d) = app.file_props_dates_mut() {
+            if let Some(d) = app.file_props_display_mut() {
                 if d.active_field == PropsField::Pattern {
                     d.pre_edit = Some(d.pattern_buf.clone());
                     d.pattern_cur = 0;
@@ -2828,8 +2928,8 @@ fn handle_global_dates(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     }
 }
 
-fn global_dates_pattern_field(app: &mut App) -> Option<TextField<'_>> {
-    let d = app.file_props_dates_mut()?;
+fn display_format_pattern_field(app: &mut App) -> Option<TextField<'_>> {
+    let d = app.file_props_display_mut()?;
     if d.active_field != PropsField::Pattern || !d.editing { return None }
     let (buf, cur) = (&mut d.pattern_buf, &mut d.pattern_cur);
     Some(TextField::new(buf, cur))

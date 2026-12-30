@@ -2775,6 +2775,10 @@ def main():
     FP        = [alt("f"), "i"]
     TO_DATES  = FP + [DOWN, DOWN]
     IN_DATES  = TO_DATES + [" "]
+    # The middle box is back now its other rows exist, so the seven display
+    # settings sit one further in, behind a `Display format` row.  Space
+    # opens a door row; ENTER is kept for accepting the box it is on.
+    IN_DISP   = IN_DATES + [" "]
     GD_PAIRED = ("Category type:", "Link with other sections:", "Clock:",
                  "Show am/pm:", "Time separator:")
 
@@ -2784,6 +2788,22 @@ def main():
         text = screen(app.run(target, keys, keep=True, rows=rows), rows=rows)
         return [l.split("\u2551")[1].rstrip() for l in text.split("\n")
                 if l.count("\u2551") >= 2]
+
+    def gd_cells(keys, name, rows=40):
+        """Every box-framed segment of every line, nested boxes included.
+
+        `gd_rows` takes the first segment, which is the outermost box's own
+        content -- it cannot see a box drawn inside that one.
+        """
+        target = path(name)
+        fixtures.sections(target, 3, 1)
+        text = screen(app.run(target, keys, keep=True, rows=rows), rows=rows)
+        out = []
+        for line in text.split("\n"):
+            parts = line.split("\u2551")
+            if len(parts) >= 2:
+                out.extend(p.rstrip() for p in parts[1:])
+        return out
 
     def gd_val(keys, name, lab, rows=34):
         row = next((r for r in gd_rows(keys, name, rows) if lab in r), None)
@@ -2798,11 +2818,18 @@ def main():
         return next((r.strip() for r in gd_rows(keys, name, rows)
                      if r.strip().startswith("(")), None)
 
+    def gd_input_saved(keys, name):
+        target = path(name)
+        fixtures.sections(target, 3, 1)
+        app.run(target, keys, keep=True)
+        return read_save(target).get("date_globals", {}).get("input", {}).get("order")
+
     def gd_title(keys, name, rows=34):
         target = path(name)
         fixtures.sections(target, 3, 1)
         text = screen(app.run(target, keys, keep=True, rows=rows), rows=rows)
-        return [t for t in ("File Properties", "Global Date Settings", "Display Format")
+        return [t for t in ("File Properties", "Global Date Settings",
+                            "Input Format", "Display Format")
                 if t in text]
 
     checks.check("File Properties offers a way to them",
@@ -2816,24 +2843,27 @@ def main():
     # Properties is 62.  Matching the column box matters more -- they are
     # the same settings and are drawn off the same tables -- than framing
     # this one inside its parent would.
-    checks.check("which opens the settings themselves, not a box holding one row",
+    checks.check("which opens Agenda's Global Date Settings box",
                  gd_title(IN_DATES, "gd2.bwx"),
                  ["Global Date Settings"])
+    checks.check("and the seven display settings sit behind its first row",
+                 gd_title(IN_DISP, "gd2b.bwx"),
+                 ["Global Date Settings", "Display Format"])
     # The same seven a column has, and none of the three it has that a file
     # has no business holding.
     checks.check("holding the seven date settings and no column ones",
                  ([lab for lab in ("Display date and/or time:", "Show day of week:",
                                    "Clock:", "Date format:", "Show am/pm:",
                                    "Date separator:", "Time separator:")
-                   if lab in " ".join(gd_rows(IN_DATES, "gd4.bwx"))],
+                   if lab in " ".join(gd_rows(IN_DISP, "gd4.bwx"))],
                   [lab for lab in ("Column head:", "Width:", "Link with other sections:")
-                   if lab in " ".join(gd_rows(IN_DATES, "gd5.bwx"))]),
+                   if lab in " ".join(gd_rows(IN_DISP, "gd5.bwx"))]),
                  (["Display date and/or time:", "Show day of week:", "Clock:",
                    "Date format:", "Show am/pm:", "Date separator:",
                    "Time separator:"], []))
 
     # Setting one there, then confirming out through all three boxes.
-    SET_24 = IN_DATES + [DOWN, DOWN, F3, UP, ENTER] + [ENTER, ENTER]
+    SET_24 = IN_DISP + [DOWN, DOWN, F3, UP, ENTER] + [ENTER, ENTER, ENTER]
     ADD_DATE = [alt("l"), "j", ENTER]
 
     checks.check("a setting changed there reaches a new Date column",
@@ -2852,7 +2882,7 @@ def main():
                   gd_paren(SET_24 + OFF + [F8], "gd11.bwx")),
                  ("24 hr", "(Global defaults)"))
     checks.check("Esc keeps the file's settings as they were",
-                 gd_val(IN_DATES + [DOWN, DOWN, F3, UP, ENTER] + [ESC, ENTER]
+                 gd_val(IN_DISP + [DOWN, DOWN, F3, UP, ENTER] + [ESC, ESC, ENTER]
                         + ADD_DATE + [F6], "gd12.bwx", "Clock:"),
                  "12 hr")
 
@@ -2865,6 +2895,79 @@ def main():
 
     checks.check("the settings are saved with the file",
                  gd_saved(SET_24, "gd13.bwx"), "Hr24")
+
+    # ── The box's other fourteen rows ─────────────────────────────────────
+
+    GD_LABELS = ("Display format:", "Input format:", "Morning:", "Afternoon:",
+                 "Evening:", "Beginning of week:", "End of week:",
+                 "First quarter:", "Beginning of year:", "End of year:",
+                 "Month alone means:", "Process done items:", "Done file:")
+
+    def gd_row(keys, name, lab):
+        row = next((r for r in gd_rows(keys, name, 40) if lab in r), None)
+        return row.split(lab, 1)[1].strip() if row else None
+
+    checks.check("the box carries Agenda's rows",
+                 [l for l in GD_LABELS
+                  if l in "\n".join(gd_rows(IN_DATES, "gdr.bwx", 40))],
+                 list(GD_LABELS))
+    checks.check("with the times Agenda's own example gives",
+                 (gd_row(IN_DATES, "gdt.bwx", "Morning:"),
+                  gd_row(IN_DATES, "gdt2.bwx", "Beginning of week:"),
+                  gd_row(IN_DATES, "gdt3.bwx", "End of year:")),
+                 ("9:15am", "Sun", "Dec 31"))
+
+    # Two rows are conditional, as `Show am/pm` is on the column box.
+    TO_MA = IN_DATES + [DOWN] * 10
+    checks.check("Day # is asked for only once a month alone means the Nth",
+                 ("Day #:" in "\n".join(gd_rows(IN_DATES, "gdc.bwx", 40)),
+                  "Day #:" in "\n".join(gd_rows(TO_MA + [F3, DOWN, DOWN, ENTER],
+                                                "gdc2.bwx", 40))),
+                 (False, True))
+    TO_DA = IN_DATES + [DOWN] * 11
+    checks.check("and When only once done items are going somewhere",
+                 ("When:" in "\n".join(gd_rows(IN_DATES, "gdw.bwx", 40)),
+                  "When:" in "\n".join(gd_rows(TO_DA + [F3, DOWN, ENTER],
+                                               "gdw2.bwx", 40))),
+                 (False, True))
+
+    # Typed rows take the whole value, and keep what was there if it cannot
+    # be read whole -- `9:15amX` used to come back as 9:00.
+    BS = "\x7f"
+    def gd_typed(nd, text, lab, name):
+        return gd_row(IN_DATES + [DOWN] * nd + [F2] + [BS] * 12 + list(text) + [ENTER],
+                      name, lab)
+    checks.check("a time is typed in whole",
+                 (gd_typed(2, "6:30pm", "Morning:", "gdy1.bwx"),
+                  gd_typed(2, "1430",   "Morning:", "gdy2.bwx")),
+                 ("6:30pm", "2:30pm"))
+    checks.check("and one that cannot be read whole leaves the setting alone",
+                 (gd_typed(2, "9:15amX", "Morning:", "gdy3.bwx"),
+                  gd_typed(2, "25:00",   "Morning:", "gdy4.bwx"),
+                  gd_typed(2, "zzz",     "Morning:", "gdy5.bwx")),
+                 ("9:15am", "9:15am", "9:15am"))
+    checks.check("a month and day reads either spelling",
+                 (gd_typed(9, "Mar 31", "End of year:", "gdy6.bwx"),
+                  gd_typed(9, "4/1",    "End of year:", "gdy7.bwx")),
+                 ("Mar 31", "Apr 1"))
+
+    # Input format is a box of its own, as Agenda has it.
+    IN_INPUT = IN_DATES + [DOWN, " "]
+    checks.check("Input format opens a box of its own",
+                 gd_title(IN_INPUT, "gdi.bwx", 40),
+                 ["Global Date Settings", "Input Format"])
+    checks.check("holding the three Agenda asks for",
+                 [l for l in ("Number order:", "Input date separator:", "Input clock:")
+                  if l in "\n".join(gd_cells(IN_INPUT, "gdi2.bwx"))],
+                 ["Number order:", "Input date separator:", "Input clock:"])
+    checks.check("and offering all six number orders",
+                 len([r for r in gd_cells(IN_INPUT + [F3], "gdi3.bwx")
+                      if r.strip() in ("MDY", "MYD", "DMY", "DYM", "YDM", "YMD")]),
+                 6)
+    checks.check("a number order picked there is saved with the file",
+                 gd_input_saved(IN_INPUT + [F3, DOWN, DOWN, ENTER] + [ENTER, ENTER, ENTER],
+                                "gdi4.bwx"),
+                 "DMY")
 
     checks.section("Quit")
 

@@ -5,7 +5,9 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph},
 };
-use crate::app::{App, AskChoice, AssignMode, CatInsert, CatMode, ChoicesKind, ColFormField, ColMode, ColPos, ColScope, props_choice_list, date_code_label, DISPLAYS, TIME_SEPS, DATE_SEPS, SetPick, GlobalDatesSub,
+use crate::app::{App, AskChoice, AssignMode, CatInsert, CatMode, ChoicesKind, ColFormField, ColMode, ColPos, ColScope, props_choice_list, date_code_label, DISPLAYS, TIME_SEPS, DATE_SEPS, SetPick, DisplayFormatSub, DatesBox, DatesField, DatesPick, InputBox, InputField,
+                 dates_label, dates_value, dates_is_typed, dates_choice_list,
+                 input_label, input_value, input_choice_list,
                  CursorPos, FilePropsField, FilePropsPasswordSub, FilterState, Mode,
                  PropsField, SUB_PICK_ROWS, SaveState, SecPropsField, SectionFormField, SectionInsert,
                  SectionMode, SortField, SortState, TimeField, cat_is_date,
@@ -2878,8 +2880,175 @@ pub fn render_file_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
     if let Some(sub) = password_sub {
         render_file_props_password_sub(frame, app, area, sub);
     }
-    if let Some(g) = dates_sub {
-        render_global_dates_sub(frame, app, area, g);
+    if let Some(b) = dates_sub {
+        render_global_dates(frame, app, area, b);
+    }
+}
+
+/// Agenda's Global Date Settings box.
+///
+/// Fifteen rows, two of which are doors to boxes of their own: Display
+/// format, holding the seven settings a Date column also carries, and
+/// Input format.  Two more appear only when another setting asks for them,
+/// the way `Show am/pm` does on the column box.
+fn render_global_dates(frame: &mut Frame, app: &App, area: Rect, b: &DatesBox) {
+    let dlg = centered_rect(66, 22, area);
+    frame.render_widget(Clear, dlg);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Double)
+        .title_top(Line::from(" Global Date Settings ").alignment(Alignment::Center))
+        .title_bottom(super::box_footer(app, true, "ENTER when done, ESC to cancel", dlg.width)
+                          .alignment(Alignment::Center))
+        .style(app.theme.dialog_border);
+    frame.render_widget(block.clone(), dlg);
+    let inner = block.inner(dlg);
+    let inner_w = inner.width as usize;
+
+    let rev        = app.theme.item_selected_field;
+    let dlabel     = app.theme.dialog_label;
+    let dlabel_sel = app.theme.dialog_label_sel;
+    const LVAL: usize = 28;
+
+    let rows = app.file_props_dates_rows();
+    let row_for = |f: DatesField| -> Line<'static> {
+        let on  = b.active_field == f;
+        let lab = pad_label(&format!(" {}", dates_label(f)), LVAL);
+        let mut spans = vec![Span::styled(lab, if on { dlabel_sel } else { dlabel })];
+        if on && b.editing && dates_is_typed(f) {
+            let w = inner_w.saturating_sub(LVAL + 1);
+            spans.extend(super::setting_value_spans(&b.text_buf, b.text_cur, 0, w, true, rev));
+        } else {
+            let val = dates_value(f, &b.globals);
+            if on { spans.push(Span::styled(val, rev)) } else { spans.push(Span::raw(val)) }
+        }
+        Line::from(spans)
+    };
+    // A row that is not on show leaves its line blank rather than closing
+    // up, so the box keeps one height and nothing moves under the cursor.
+    let slot = |f: DatesField| -> Line<'static> {
+        if rows.contains(&f) { row_for(f) } else { Line::from("") }
+    };
+
+    let lines = vec![
+        Line::from(""),
+        row_for(DatesField::DisplayFormat),
+        row_for(DatesField::InputFormat),
+        Line::from(""),
+        row_for(DatesField::Morning),
+        row_for(DatesField::Afternoon),
+        row_for(DatesField::Evening),
+        Line::from(""),
+        row_for(DatesField::WeekBegin),
+        row_for(DatesField::WeekEnd),
+        row_for(DatesField::FirstQuarter),
+        row_for(DatesField::YearBegin),
+        row_for(DatesField::YearEnd),
+        Line::from(""),
+        row_for(DatesField::MonthAlone),
+        slot(DatesField::MonthDay),
+        Line::from(""),
+        row_for(DatesField::DoneAction),
+        slot(DatesField::DoneWhen),
+        row_for(DatesField::DoneFile),
+    ];
+    frame.render_widget(Paragraph::new(lines).style(app.theme.dialog), inner);
+
+    if let Some(p) = b.set_pick {
+        render_dates_choices(frame, app, area, p);
+    }
+    if let Some(i) = &b.input_sub {
+        render_input_format(frame, app, area, i);
+    }
+    if let Some(d) = &b.display_sub {
+        render_display_format_sub(frame, app, area, d);
+    }
+}
+
+/// A Choices list over one of the Global Date Settings rows.
+fn render_dates_choices(frame: &mut Frame, app: &App, area: Rect, p: DatesPick) {
+    let entries = dates_choice_list(p.field);
+    if entries.is_empty() { return }
+    let w = entries.iter().map(|e| e.chars().count()).max().unwrap_or(4).max(12) + 4;
+    let h = entries.len() as u16 + 2;
+    let dlg = centered_rect(w as u16, h, area);
+    frame.render_widget(Clear, dlg);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Double)
+        .title_top(Line::from(format!(" {} ", dates_label(p.field).trim_end_matches(':')))
+                       .alignment(Alignment::Center))
+        .style(app.theme.dialog_border);
+    frame.render_widget(block.clone(), dlg);
+    let inner = block.inner(dlg);
+    let lines: Vec<Line> = entries.iter().enumerate().map(|(i, e)| {
+        let txt = format!(" {:<w$}", e, w = inner.width as usize - 1);
+        if i == p.cursor { Line::from(Span::styled(txt, app.theme.item_selected_field)) }
+        else { Line::from(Span::raw(txt)) }
+    }).collect();
+    frame.render_widget(Paragraph::new(lines).style(app.theme.dialog), inner);
+}
+
+/// Agenda's Input Format box: how a typed date is read back.
+///
+/// Kept apart from the display format on purpose, as Agenda keeps it: how
+/// a date is written down and how it is read are two questions.
+fn render_input_format(frame: &mut Frame, app: &App, area: Rect, i: &InputBox) {
+    let dlg = centered_rect(56, 7, area);
+    frame.render_widget(Clear, dlg);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Double)
+        .title_top(Line::from(" Input Format ").alignment(Alignment::Center))
+        .title_bottom(super::box_footer(app, true, "ENTER when done, ESC to cancel", dlg.width)
+                          .alignment(Alignment::Center))
+        .style(app.theme.dialog_border);
+    frame.render_widget(block.clone(), dlg);
+    let inner = block.inner(dlg);
+
+    let rev        = app.theme.item_selected_field;
+    let dlabel     = app.theme.dialog_label;
+    let dlabel_sel = app.theme.dialog_label_sel;
+    const LVAL: usize = 26;
+
+    let row = |f: InputField| -> Line<'static> {
+        let on  = i.active_field == f;
+        let lab = pad_label(&format!(" {}", input_label(f)), LVAL);
+        let val = input_value(f, &i.fmt);
+        Line::from(vec![
+            Span::styled(lab, if on { dlabel_sel } else { dlabel }),
+            if on { Span::styled(val, rev) } else { Span::raw(val) },
+        ])
+    };
+    let lines = vec![
+        Line::from(""),
+        row(InputField::Order),
+        row(InputField::Sep),
+        row(InputField::Clock),
+        Line::from(""),
+    ];
+    frame.render_widget(Paragraph::new(lines).style(app.theme.dialog), inner);
+
+    if let Some(cur) = i.set_pick {
+        let entries = input_choice_list(i.active_field);
+        let w = entries.iter().map(|e| e.chars().count()).max().unwrap_or(4).max(10) + 4;
+        let h = entries.len() as u16 + 2;
+        let sub = centered_rect(w as u16, h, area);
+        frame.render_widget(Clear, sub);
+        let sb = Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Double)
+            .title_top(Line::from(format!(" {} ", input_label(i.active_field).trim_end_matches(':')))
+                           .alignment(Alignment::Center))
+            .style(app.theme.dialog_border);
+        frame.render_widget(sb.clone(), sub);
+        let si = sb.inner(sub);
+        let ls: Vec<Line> = entries.iter().enumerate().map(|(n, e)| {
+            let txt = format!(" {:<w$}", e, w = si.width as usize - 1);
+            if n == cur { Line::from(Span::styled(txt, app.theme.item_selected_field)) }
+            else { Line::from(Span::raw(txt)) }
+        }).collect();
+        frame.render_widget(Paragraph::new(ls).style(app.theme.dialog), si);
     }
 }
 
@@ -2892,13 +3061,13 @@ pub fn render_file_props_dialog(frame: &mut Frame, app: &App, area: Rect) {
 /// Agenda keeps these one box further in, behind a Display format row, but
 /// the other seven rows that box holds are not here, so the box standing
 /// between would have held one row reading "press ENTER again".
-fn render_global_dates_sub(frame: &mut Frame, app: &App, area: Rect, d: &GlobalDatesSub) {
+fn render_display_format_sub(frame: &mut Frame, app: &App, area: Rect, d: &DisplayFormatSub) {
     let dlg = centered_rect(66, 12, area);
     frame.render_widget(Clear, dlg);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Double)
-        .title_top(Line::from(" Global Date Settings ").alignment(Alignment::Center))
+        .title_top(Line::from(" Display Format ").alignment(Alignment::Center))
         .title_bottom(super::box_footer(app, true, "ENTER when done, ESC to cancel", dlg.width)
                           .alignment(Alignment::Center))
         .style(app.theme.dialog_border);

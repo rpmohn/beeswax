@@ -774,7 +774,59 @@ pub enum AskChoice { Yes, No }
 #[derive(Clone, Copy, PartialEq)]
 pub enum FilePropsField { Description, Password, GlobalDates }
 
-/// The Global Date Settings box: the file's own date settings.
+/// A row of the Global Date Settings box.
+///
+/// Agenda's fifteen, in its own order.  Two are doors to boxes of their own
+/// and two appear only when another setting asks for them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DatesField {
+    DisplayFormat, InputFormat,
+    Morning, Afternoon, Evening,
+    WeekBegin, WeekEnd,
+    FirstQuarter, YearBegin, YearEnd,
+    MonthAlone,
+    /// Only on show while `MonthAlone` is `NthDay`.
+    MonthDay,
+    DoneAction,
+    /// Only on show while `DoneAction` is not `NoAction`.
+    DoneWhen,
+    DoneFile,
+}
+
+/// Which setting a Choices list is open over, and where its cursor is.
+#[derive(Clone, Copy)]
+pub struct DatesPick { pub field: DatesField, pub cursor: usize }
+
+/// Agenda's Global Date Settings box.
+///
+/// Buffered like every other box here: it edits a copy of the file's
+/// settings and ENTER is what writes it back.  The display half is edited
+/// through `display_sub`, which is why this carries a `DateFmt` as well.
+pub struct DatesBox {
+    pub globals:      crate::model::DateGlobals,
+    pub display:      DateFmt,
+    pub active_field: DatesField,
+    pub set_pick:     Option<DatesPick>,
+    /// The typed settings share one buffer: only one is ever being edited.
+    pub text_buf:     String,
+    pub text_cur:     usize,
+    pub editing:      bool,
+    pub pre_edit:     Option<String>,
+    pub display_sub:  Option<DisplayFormatSub>,
+    pub input_sub:    Option<InputBox>,
+}
+
+/// Agenda's Input Format box: how a typed date is read back.
+pub struct InputBox {
+    pub fmt:          crate::model::InputFmt,
+    pub active_field: InputField,
+    pub set_pick:     Option<usize>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum InputField { Order, Sep, Clock }
+
+/// The Display Format box: the file's own date settings.
 ///
 /// The same seven settings a Date column has, which is the point -- these
 /// are what a column's `(Global defaults)` is measured against and what a
@@ -788,7 +840,7 @@ pub enum FilePropsField { Description, Password, GlobalDates }
 /// items.  None of those are here, so the box standing between would have
 /// held one row reading "press ENTER again".  When they arrive it comes
 /// back and these seven move behind a Display format row of their own.
-pub struct GlobalDatesSub {
+pub struct DisplayFormatSub {
     pub fmt:          DateFmt,
     pub active_field: PropsField,
     pub set_pick:     Option<SetPick>,
@@ -829,7 +881,7 @@ pub enum SaveState {
         active_field: FilePropsField,
         password_sub: Option<FilePropsPasswordSub>,
         /// Some while the Global Date Settings box is open over this one.
-        dates_sub:    Option<GlobalDatesSub>,
+        dates_sub:    Option<DatesBox>,
     },
 }
 
@@ -1136,6 +1188,255 @@ pub fn props_choice_apply(field: PropsField, idx: usize,
 /// Step a setting one entry along its list, the arrows' and Space's job.
 ///
 /// Wraps, as the hand-written cyclers it replaces did.
+// ── The Global Date Settings box's own settings ───────────────────────────
+//
+// The seven behind `Display format` run off `props_choice_*`, which the
+// column box shares.  These fifteen are this box's alone, so they have
+// their own table, built the same way: one list drives F3, the arrows and
+// Space alike.
+
+pub const DOW_NAMES: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+pub const MONTH_ALONES: [(&str, crate::model::MonthAlone); 3] = [
+    ("First day", crate::model::MonthAlone::FirstDay),
+    ("Last day",  crate::model::MonthAlone::LastDay),
+    ("Nth day",   crate::model::MonthAlone::NthDay),
+];
+
+pub const DONE_ACTIONS: [(&str, crate::model::DoneAction); 3] = [
+    ("No action",           crate::model::DoneAction::NoAction),
+    ("Discard",             crate::model::DoneAction::Discard),
+    ("Export to done file", crate::model::DoneAction::Export),
+];
+
+pub const DONE_WHENS: [(&str, crate::model::DoneWhen); 3] = [
+    ("Immediately",         crate::model::DoneWhen::Immediately),
+    ("When file is closed", crate::model::DoneWhen::OnClose),
+    ("End of day",          crate::model::DoneWhen::EndOfDay),
+];
+
+/// The label down the left of a row.
+pub fn dates_label(field: DatesField) -> &'static str {
+    match field {
+        DatesField::DisplayFormat => "Display format:",
+        DatesField::InputFormat   => "Input format:",
+        DatesField::Morning       => "Morning:",
+        DatesField::Afternoon     => "Afternoon:",
+        DatesField::Evening       => "Evening:",
+        DatesField::WeekBegin     => "Beginning of week:",
+        DatesField::WeekEnd       => "End of week:",
+        DatesField::FirstQuarter  => "First quarter:",
+        DatesField::YearBegin     => "Beginning of year:",
+        DatesField::YearEnd       => "End of year:",
+        DatesField::MonthAlone    => "Month alone means:",
+        DatesField::MonthDay      => "Day #:",
+        DatesField::DoneAction    => "Process done items:",
+        DatesField::DoneWhen      => "When:",
+        DatesField::DoneFile      => "Done file:",
+    }
+}
+
+/// A time of day written as Agenda writes it in this box: `9:15am`.
+pub fn fmt_hour_min(t: crate::model::HourMin) -> String {
+    let (h, suffix) = match t.hour {
+        0            => (12, "am"),
+        1..=11       => (t.hour, "am"),
+        12           => (12, "pm"),
+        _            => (t.hour - 12, "pm"),
+    };
+    format!("{h}:{:02}{suffix}", t.min)
+}
+
+/// A month and day written as Agenda's example writes it: `Jun 1`.
+pub fn fmt_month_day(md: crate::model::MonthDay) -> String {
+    format!("{} {}", MON_ABBR[(md.month as usize).clamp(1, 12) - 1], md.day)
+}
+
+/// What a row shows to the right of its label.
+pub fn dates_value(field: DatesField, g: &crate::model::DateGlobals) -> String {
+    match field {
+        // Two of the rows are doors, and say so the way the password row does.
+        DatesField::DisplayFormat | DatesField::InputFormat => "...".to_string(),
+        DatesField::Morning      => fmt_hour_min(g.morning),
+        DatesField::Afternoon    => fmt_hour_min(g.afternoon),
+        DatesField::Evening      => fmt_hour_min(g.evening),
+        DatesField::WeekBegin    => DOW_NAMES[(g.week_begin as usize).min(6)].to_string(),
+        DatesField::WeekEnd      => DOW_NAMES[(g.week_end   as usize).min(6)].to_string(),
+        DatesField::FirstQuarter => fmt_month_day(g.first_quarter),
+        DatesField::YearBegin    => fmt_month_day(g.year_begin),
+        DatesField::YearEnd      => fmt_month_day(g.year_end),
+        DatesField::MonthAlone   => MONTH_ALONES.iter().find(|(_, v)| *v == g.month_alone)
+                                        .map_or("?", |(l, _)| *l).to_string(),
+        DatesField::MonthDay     => g.month_day.to_string(),
+        DatesField::DoneAction   => DONE_ACTIONS.iter().find(|(_, v)| *v == g.done_action)
+                                        .map_or("?", |(l, _)| *l).to_string(),
+        DatesField::DoneWhen     => DONE_WHENS.iter().find(|(_, v)| *v == g.done_when)
+                                        .map_or("?", |(l, _)| *l).to_string(),
+        DatesField::DoneFile     => g.done_file.clone(),
+    }
+}
+
+/// Whether a row is typed into rather than chosen from a list.
+pub fn dates_is_typed(field: DatesField) -> bool {
+    matches!(field,
+             DatesField::Morning | DatesField::Afternoon | DatesField::Evening
+             | DatesField::FirstQuarter | DatesField::YearBegin | DatesField::YearEnd
+             | DatesField::MonthDay | DatesField::DoneFile)
+}
+
+/// Whether a row opens a box of its own.
+pub fn dates_is_door(field: DatesField) -> bool {
+    matches!(field, DatesField::DisplayFormat | DatesField::InputFormat)
+}
+
+pub fn dates_choice_list(field: DatesField) -> Vec<String> {
+    let v: Vec<&str> = match field {
+        DatesField::WeekBegin | DatesField::WeekEnd => DOW_NAMES.to_vec(),
+        DatesField::MonthAlone => MONTH_ALONES.iter().map(|(l, _)| *l).collect(),
+        DatesField::DoneAction => DONE_ACTIONS.iter().map(|(l, _)| *l).collect(),
+        DatesField::DoneWhen   => DONE_WHENS.iter().map(|(l, _)| *l).collect(),
+        _ => Vec::new(),
+    };
+    v.into_iter().map(str::to_string).collect()
+}
+
+pub fn dates_choice_current(field: DatesField, g: &crate::model::DateGlobals) -> usize {
+    match field {
+        DatesField::WeekBegin  => g.week_begin as usize,
+        DatesField::WeekEnd    => g.week_end   as usize,
+        DatesField::MonthAlone => MONTH_ALONES.iter().position(|(_, v)| *v == g.month_alone)
+                                      .unwrap_or(0),
+        DatesField::DoneAction => DONE_ACTIONS.iter().position(|(_, v)| *v == g.done_action)
+                                      .unwrap_or(0),
+        DatesField::DoneWhen   => DONE_WHENS.iter().position(|(_, v)| *v == g.done_when)
+                                      .unwrap_or(0),
+        _ => 0,
+    }
+}
+
+pub fn dates_choice_apply(field: DatesField, idx: usize, g: &mut crate::model::DateGlobals) {
+    match field {
+        DatesField::WeekBegin  => g.week_begin = idx.min(6) as u32,
+        DatesField::WeekEnd    => g.week_end   = idx.min(6) as u32,
+        DatesField::MonthAlone => if let Some((_, v)) = MONTH_ALONES.get(idx) { g.month_alone = *v },
+        DatesField::DoneAction => if let Some((_, v)) = DONE_ACTIONS.get(idx) { g.done_action = *v },
+        DatesField::DoneWhen   => if let Some((_, v)) = DONE_WHENS.get(idx)  { g.done_when   = *v },
+        _ => {}
+    }
+}
+
+/// Left/Right/Space: the same list, one step along it, wrapping.
+pub fn dates_choice_step(field: DatesField, forward: bool, g: &mut crate::model::DateGlobals) {
+    let n = dates_choice_list(field).len();
+    if n == 0 { return }
+    let at = dates_choice_current(field, g);
+    let to = if forward { (at + 1) % n } else { (at + n - 1) % n };
+    dates_choice_apply(field, to, g);
+}
+
+/// A time typed into a settings box, which has to be the whole of the text.
+///
+/// `parse_time_str` is forgiving on purpose: it reads a time out of a date
+/// *value*, where a tail it does not understand is someone's own wording.
+/// That makes it read `9:15amX` as 9:00, the malformed minute falling back
+/// to zero.  A setting is not a guess -- anything it cannot read whole it
+/// leaves alone -- so this one checks the text before trusting it.
+pub fn parse_time_strict(s: &str) -> Option<(u32, u32)> {
+    let t = s.trim();
+    let lc = t.to_ascii_lowercase();
+    let core = lc.strip_suffix("pm").or_else(|| lc.strip_suffix("am"))
+                 .or_else(|| lc.strip_suffix('p')).or_else(|| lc.strip_suffix('a'))
+                 .unwrap_or(lc.as_str())
+                 .trim_end();
+    if core.is_empty() { return None }
+    if !core.chars().all(|c| c.is_ascii_digit() || c == ':') { return None }
+    if core.split(':').any(|part| part.is_empty() || part.parse::<u32>().is_err()) {
+        return None;
+    }
+    let (h, m, _) = parse_time_str(t)?;
+    (h < 24 && m < 60).then_some((h, m))
+}
+
+/// `Jun 1`, `jun 1`, `6/1` -- a month and a day, no year.
+pub fn parse_month_day(s: &str) -> Option<crate::model::MonthDay> {
+    let s = s.trim();
+    let (a, b) = s.split_once(|c: char| c == ' ' || c == '/' || c == '-' || c == '.')?;
+    let (a, b) = (a.trim(), b.trim());
+    let month = match a.parse::<u32>() {
+        Ok(n) => n,
+        Err(_) => {
+            let lc = a.to_ascii_lowercase();
+            MON_ABBR.iter().position(|m| m.to_ascii_lowercase() == lc
+                                      || lc.starts_with(&m.to_ascii_lowercase()))? as u32 + 1
+        }
+    };
+    let day = b.parse::<u32>().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) { return None }
+    Some(crate::model::MonthDay { month, day })
+}
+
+pub const NUM_ORDERS: [(&str, crate::model::NumOrder); 6] = [
+    ("MDY", crate::model::NumOrder::MDY),
+    ("MYD", crate::model::NumOrder::MYD),
+    ("DMY", crate::model::NumOrder::DMY),
+    ("DYM", crate::model::NumOrder::DYM),
+    ("YDM", crate::model::NumOrder::YDM),
+    ("YMD", crate::model::NumOrder::YMD),
+];
+
+/// Agenda offers five separators for typing, not the display side's seven:
+/// a space or nothing between the numbers would leave them unsplittable.
+pub const INPUT_SEPS: [(&str, DateSep); 5] = [
+    ("/", DateSep::Slash),
+    ("-", DateSep::Hyphen),
+    (".", DateSep::Period),
+    (",", DateSep::Comma),
+    (":", DateSep::Colon),
+];
+
+pub fn input_label(field: InputField) -> &'static str {
+    match field {
+        InputField::Order => "Number order:",
+        InputField::Sep   => "Input date separator:",
+        InputField::Clock => "Input clock:",
+    }
+}
+
+pub fn input_value(field: InputField, f: &crate::model::InputFmt) -> String {
+    match field {
+        InputField::Order => NUM_ORDERS.iter().find(|(_, v)| *v == f.order)
+                                 .map_or("?", |(l, _)| *l).to_string(),
+        InputField::Sep   => INPUT_SEPS.iter().find(|(_, v)| *v == f.sep)
+                                 .map_or("?", |(l, _)| *l).to_string(),
+        InputField::Clock => match f.clock { Clock::Hr24 => "24 hr", Clock::Hr12 => "12 hr" }
+                                 .to_string(),
+    }
+}
+
+pub fn input_choice_list(field: InputField) -> Vec<String> {
+    match field {
+        InputField::Order => NUM_ORDERS.iter().map(|(l, _)| l.to_string()).collect(),
+        InputField::Sep   => INPUT_SEPS.iter().map(|(l, _)| l.to_string()).collect(),
+        InputField::Clock => vec!["24 hr".to_string(), "12 hr".to_string()],
+    }
+}
+
+pub fn input_choice_current(field: InputField, f: &crate::model::InputFmt) -> usize {
+    match field {
+        InputField::Order => NUM_ORDERS.iter().position(|(_, v)| *v == f.order).unwrap_or(0),
+        InputField::Sep   => INPUT_SEPS.iter().position(|(_, v)| *v == f.sep).unwrap_or(0),
+        InputField::Clock => if f.clock == Clock::Hr24 { 0 } else { 1 },
+    }
+}
+
+pub fn input_choice_apply(field: InputField, idx: usize, f: &mut crate::model::InputFmt) {
+    match field {
+        InputField::Order => if let Some((_, v)) = NUM_ORDERS.get(idx) { f.order = *v },
+        InputField::Sep   => if let Some((_, v)) = INPUT_SEPS.get(idx) { f.sep   = *v },
+        InputField::Clock => f.clock = if idx == 0 { Clock::Hr24 } else { Clock::Hr12 },
+    }
+}
+
 pub fn props_choice_step_pub(field: PropsField, forward: bool,
                              linked: &mut bool, fmt: Option<&mut DateFmt>) {
     props_choice_step(field, forward, linked, fmt)
@@ -1288,6 +1589,8 @@ pub struct App {
     /// settings > Display format.  What `(Global defaults)` is about, and
     /// what a new Date column starts from.
     pub date_defaults: DateFmt,
+    /// The rest of the Global Date Settings box.
+    pub date_globals: crate::model::DateGlobals,
     pub dirty:            bool,
     /// Undo-stack depth at the time of the last successful save.
     /// `None` means the file has never been saved (new file) or the save point
@@ -1878,7 +2181,7 @@ fn format_filter_term(name: &str, op: FilterOp, df: Option<&DateFilter>, code: &
 
 /// Open the calendar over the active Start/End field, seeded from whatever that
 /// field holds — including relative keywords, which resolve against today.
-fn date_filter_cal_open(fs: &mut FilterState) {
+fn date_filter_cal_open(fs: &mut FilterState, input: &crate::model::InputFmt) {
     use chrono::Datelike;
     let FilterState::DateFilter { active_field, start_buf, end_buf, fmt_code, cal, .. } = fs else { return };
     let buf = match active_field {
@@ -1887,7 +2190,7 @@ fn date_filter_cal_open(fs: &mut FilterState) {
         _ => return,   // no date to pick on the Show or Items-should-be rows
     };
     let today = chrono::Local::now().date_naive();
-    let seed  = parse_date_bound(buf, fmt_code)
+    let seed  = parse_date_bound(buf, fmt_code, input)
         .map(|b| resolve_date_bound(&b, today))
         .unwrap_or(today);
     *cal = Some((seed.year(), seed.month(), seed.day()));
@@ -1936,14 +2239,14 @@ pub const DATE_FILTER_FLASH: std::time::Duration = std::time::Duration::from_mil
 
 /// True when the active Start/End field holds something that can't be parsed.
 /// Empty is valid — it means an open-ended bound.
-fn date_filter_field_invalid(fs: &FilterState) -> bool {
+fn date_filter_field_invalid(fs: &FilterState, input: &crate::model::InputFmt) -> bool {
     let FilterState::DateFilter { active_field, start_buf, end_buf, fmt_code, .. } = fs else { return false };
     let buf = match active_field {
         DateFilterField::Start => start_buf,
         DateFilterField::End   => end_buf,
         _ => return false,
     };
-    !buf.trim().is_empty() && parse_date_bound(buf, fmt_code).is_none()
+    !buf.trim().is_empty() && parse_date_bound(buf, fmt_code, input).is_none()
 }
 
 /// Refuse to leave a field holding an unparseable date, flashing it instead.
@@ -1951,8 +2254,8 @@ fn date_filter_field_invalid(fs: &FilterState) -> bool {
 ///
 /// Because every exit goes through here, only the *active* field can ever be
 /// invalid — which is why confirm only has to check that one.
-fn date_filter_block_exit(fs: &mut FilterState) -> bool {
-    if !date_filter_field_invalid(fs) { return false; }
+fn date_filter_block_exit(fs: &mut FilterState, input: &crate::model::InputFmt) -> bool {
+    if !date_filter_field_invalid(fs, input) { return false; }
     if let FilterState::DateFilter { err_flash, .. } = fs {
         *err_flash = Some(std::time::Instant::now());
     }
@@ -1963,7 +2266,7 @@ fn date_filter_block_exit(fs: &mut FilterState) -> bool {
 /// Recognizes relative keywords (today, yesterday, tomorrow, weekday names),
 /// Agenda's token dates (`t`, `t+1`, `w-2`, `m+5`, `y-1`) and absolute dates in
 /// ISO or locale format.
-fn parse_date_bound(s: &str, fmt_code: &DateFmtCode) -> Option<DateBound> {
+fn parse_date_bound(s: &str, fmt_code: &DateFmtCode, input: &crate::model::InputFmt) -> Option<DateBound> {
     let lower = s.trim().to_lowercase();
     if lower.is_empty() { return None; }
     // Relative keywords come from the same table the natural-language parser uses,
@@ -1982,7 +2285,8 @@ fn parse_date_bound(s: &str, fmt_code: &DateFmtCode) -> Option<DateBound> {
     // that `t+1` floats instead of freezing the way it did when the value
     // parser was the only thing that knew the spelling.
     if let Some(b) = parse_token_bound(&lower) { return Some(b); }
-    let (y, mo, d, _, _, _) = parse_date_input(s.trim(), fmt_code)?;
+    let g = crate::model::DateGlobals { input: *input, ..Default::default() };
+    let (y, mo, d, _, _, _) = parse_date_input(s.trim(), fmt_code, &g)?;
     chrono::NaiveDate::from_ymd_opt(y, mo, d).map(DateBound::Absolute)
 }
 
@@ -2774,24 +3078,34 @@ pub fn parse_natural_date(
 
 /// Parse a date string that uses `/`, `.`, or `-` as a separator.
 /// Uses `fmt_code` to determine MM/DD vs DD/MM field order.
-fn parse_date_fields(s: &str, fmt_code: &DateFmtCode, default_year: i32) -> Option<(i32, u32, u32)> {
-    let sep = if s.contains('/') { '/' }
-              else if s.contains('.') { '.' }
-              else if s.contains('-') { '-' }
-              else { return None; };
+/// Read the numbers of a typed date, in the order the file says they come.
+///
+/// The order used to be guessed from the *display* code, and only `DDMMYY`
+/// of the twenty was read day-first -- so a file showing `DDMMYYYY` or
+/// `YYYYMMDD` still had to be typed into month-first.  Agenda keeps the two
+/// apart, in Input Format, and so does this now: how a date is written down
+/// and how it is read back are different questions.
+fn parse_date_fields(s: &str, input: &crate::model::InputFmt, default_year: i32)
+    -> Option<(i32, u32, u32)>
+{
+    // The file's own separator first, then the others, so a file set to one
+    // still reads a date typed with another rather than refusing it.
+    let want = input.sep.as_str().chars().next();
+    let sep = want.filter(|c| s.contains(*c))
+                  .or_else(|| ['/', '.', '-', ','].into_iter().find(|c| s.contains(*c)))?;
     let parts: Vec<&str> = s.splitn(3, sep).collect();
-    let (a, b, year) = match parts.len() {
-        2 => (parts[0].trim().parse::<u32>().ok()?,
-              parts[1].trim().parse::<u32>().ok()?,
-              default_year),
-        3 => (parts[0].trim().parse::<u32>().ok()?,
-              parts[1].trim().parse::<u32>().ok()?,
-              parse_year_str(parts[2])?),
+    let (mi, di, yi) = input.order.slots();
+    let num = |i: usize| -> Option<u32> { parts.get(i)?.trim().parse::<u32>().ok() };
+    let (month, day, year) = match parts.len() {
+        // Two numbers: the year is missing, so the two that are there are
+        // whichever of month and day come first in the order.
+        2 => {
+            let (first, second) = (num(0)?, num(1)?);
+            let (m, d) = if mi < di { (first, second) } else { (second, first) };
+            (m, d, default_year)
+        }
+        3 => (num(mi)?, num(di)?, parse_year_str(parts.get(yi)?)?),
         _ => return None,
-    };
-    let (month, day) = match fmt_code {
-        DateFmtCode::DDMMYY => (b, a),
-        _                   => (a, b),
     };
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) { return None; }
     Some((year, month, day))
@@ -2853,7 +3167,53 @@ fn parse_date_token(s: &str) -> Option<(i32, u32, u32)> {
     })
 }
 
-pub fn parse_date_input(s: &str, fmt_code: &DateFmtCode) -> Option<(i32, u32, u32, u32, u32, u32)> {
+pub fn parse_date_input(s: &str, fmt_code: &DateFmtCode,
+                        g: &crate::model::DateGlobals)
+    -> Option<(i32, u32, u32, u32, u32, u32)>
+{
+    let _ = fmt_code;
+    // `morning`, `afternoon`, `evening` -- the words resolve to the times
+    // the file says they mean, on today unless a date comes with them.
+    {
+        let lower = s.trim().to_ascii_lowercase();
+        let (dpart, wpart) = match lower.rsplit_once(' ') {
+            Some((d, w)) => (Some(d.trim().to_string()), w.to_string()),
+            None         => (None, lower.clone()),
+        };
+        let word_time = match wpart.as_str() {
+            "morning"   => Some(g.morning),
+            "afternoon" => Some(g.afternoon),
+            "evening"   => Some(g.evening),
+            _ => None,
+        };
+        if let Some(t) = word_time {
+            let (y, mo, d) = match dpart {
+                // `3/4 evening` dates the word; a bare word means today.
+                Some(ref dp) if !dp.is_empty() =>
+                    parse_date_input(dp, fmt_code, g).map(|(y, mo, d, ..)| (y, mo, d))?,
+                _ => today(),
+            };
+            return Some((y, mo, d, t.hour, t.min, 0));
+        }
+    }
+    // A month on its own means the day of it the file says it means.
+    {
+        let lower = s.trim().to_ascii_lowercase();
+        if let Some(mi) = MON_ABBR.iter().position(|m| {
+            let m = m.to_ascii_lowercase();
+            lower == m || (lower.len() > 3 && lower.starts_with(&m))
+        }) {
+            use crate::model::MonthAlone;
+            let (ty, _, _) = today();
+            let month = mi as u32 + 1;
+            let day = match g.month_alone {
+                MonthAlone::FirstDay => 1,
+                MonthAlone::LastDay  => days_in_month(ty, month),
+                MonthAlone::NthDay   => g.month_day.min(days_in_month(ty, month)),
+            };
+            return Some((ty, month, day, 0, 0, 0));
+        }
+    }
     let s = s.trim();
     if s.is_empty() { return None; }
     // Full ISO datetime/date takes priority
@@ -2889,7 +3249,7 @@ pub fn parse_date_input(s: &str, fmt_code: &DateFmtCode) -> Option<(i32, u32, u3
     }
     if !has_slash_dot && has_dash && time_part.is_none() {
         // Dash-only: try as M-D date
-        if let Some((y, mo, d)) = parse_date_fields(date_part, fmt_code, today_y) {
+        if let Some((y, mo, d)) = parse_date_fields(date_part, &g.input, today_y) {
             return Some((y, mo, d, 0, 0, 0));
         }
         // Fall back to treating it as a time
@@ -2897,7 +3257,7 @@ pub fn parse_date_input(s: &str, fmt_code: &DateFmtCode) -> Option<(i32, u32, u3
         return Some((today_y, today_m, today_d, h, m, sec));
     }
     // Slash or dot → definite date part
-    let (year, month, day) = parse_date_fields(date_part, fmt_code, today_y)?;
+    let (year, month, day) = parse_date_fields(date_part, &g.input, today_y)?;
     let (h, m, sec) = time_part.and_then(parse_time_str).unwrap_or((0, 0, 0));
     Some((year, month, day, h, m, sec))
 }
@@ -3593,6 +3953,7 @@ impl App {
             session_password: None,
             file_description: String::new(),
             date_defaults: DateFmt::default(),
+            date_globals: Default::default(),
             dirty:            false,
             save_depth:       None,
             save_state:       SaveState::Idle,
@@ -3658,6 +4019,7 @@ impl App {
             session_password: password,
             file_description: data.file_description,
             date_defaults: data.date_defaults,
+            date_globals: data.date_globals,
             dirty:            false,
             save_depth:       Some(0),  // undo stack is empty; current state matches disk
             save_state:       SaveState::Idle,
@@ -5146,6 +5508,9 @@ impl App {
 
     pub fn confirm(&mut self) {
         self.push_undo();
+        // Read before `self.mode` is borrowed below: a typed date is read
+        // back in the order the file's Input Format says.
+        let globals_for_parse = self.date_globals.clone();
         // Date validation: peek at mode before consuming it
         if let Mode::Edit { ref buffer, col, .. } = self.mode {
             if col > 0 {
@@ -5156,7 +5521,7 @@ impl App {
                     let trimmed  = buffer.trim();
                     let fmt_code = self.col_at(col_idx).and_then(|c| c.date_fmt.as_ref())
                         .map(|f| f.code.clone()).unwrap_or(DateFmtCode::MMDDYY);
-                    if !trimmed.is_empty() && parse_date_input(trimmed, &fmt_code).is_none() {
+                    if !trimmed.is_empty() && parse_date_input(trimmed, &fmt_code, &self.date_globals).is_none() {
                         return; // Stay in edit mode — invalid date
                     }
                 }
@@ -5240,7 +5605,7 @@ impl App {
                             if is_date {
                                 // Normalize date values to YYYY-MM-DD HH:MM:SS
                                 let final_text = if !text.is_empty() {
-                                    if let Some((y, mo, d, h, mi, sec)) = parse_date_input(&text, &fmt_code) {
+                                    if let Some((y, mo, d, h, mi, sec)) = parse_date_input(&text, &fmt_code, &globals_for_parse) {
                                         format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", y, mo, d, h, mi, sec)
                                     } else {
                                         text.clone()
@@ -9130,7 +9495,8 @@ impl App {
 
     pub fn vmgr_filter_date_tab(&mut self) {
         self.vmgr_filter_date_end_edit();
-        if self.vmgr_date_fs().is_some_and(date_filter_block_exit) { return; }
+        let input = self.date_globals.input;
+        if self.vmgr_date_fs().is_some_and(|fs| date_filter_block_exit(fs, &input)) { return; }
         if let ViewMgrMode::Props { filter_state: FilterState::DateFilter { active_field, show, start_buf, end_buf, .. }, .. } = &mut self.vmgr_state.mode {
             let has_bounds = !start_buf.trim().is_empty() || !end_buf.trim().is_empty();
             *active_field = date_filter_field_next(*active_field, *show, has_bounds);
@@ -9139,7 +9505,8 @@ impl App {
 
     pub fn vmgr_filter_date_tab_back(&mut self) {
         self.vmgr_filter_date_end_edit();
-        if self.vmgr_date_fs().is_some_and(date_filter_block_exit) { return; }
+        let input = self.date_globals.input;
+        if self.vmgr_date_fs().is_some_and(|fs| date_filter_block_exit(fs, &input)) { return; }
         if let ViewMgrMode::Props { filter_state: FilterState::DateFilter { active_field, show, start_buf, end_buf, .. }, .. } = &mut self.vmgr_state.mode {
             let has_bounds = !start_buf.trim().is_empty() || !end_buf.trim().is_empty();
             *active_field = date_filter_field_prev(*active_field, *show, has_bounds);
@@ -9156,7 +9523,8 @@ impl App {
     }
 
     pub fn vmgr_filter_date_cal_open(&mut self) {
-        if let Some(fs) = self.vmgr_date_fs() { date_filter_cal_open(fs); }
+        let input = self.date_globals.input;
+        if let Some(fs) = self.vmgr_date_fs() { date_filter_cal_open(fs, &input); }
     }
     pub fn vmgr_filter_date_cal_step(&mut self, step: CalStep) {
         if let Some(fs) = self.vmgr_date_fs() { date_filter_cal_step(fs, step); }
@@ -9186,7 +9554,8 @@ impl App {
     }
 
     pub fn vmgr_filter_date_confirm(&mut self) {
-        if self.vmgr_date_fs().is_some_and(date_filter_block_exit) { return; }
+        let input = self.date_globals.input;
+        if self.vmgr_date_fs().is_some_and(|fs| date_filter_block_exit(fs, &input)) { return; }
         let (cat_id, show, start_buf, end_buf, range, fmt_code, picker_cursor, picker_scroll, picker_entries) =
             match &self.vmgr_state.mode {
                 ViewMgrMode::Props { filter_state: FilterState::DateFilter {
@@ -9196,8 +9565,8 @@ impl App {
                             *range, fmt_code.clone(), *picker_cursor, *picker_scroll, picker_entries.clone()),
                 _ => return,
             };
-        let start = parse_date_bound(&start_buf, &fmt_code);
-        let end   = parse_date_bound(&end_buf, &fmt_code);
+        let start = parse_date_bound(&start_buf, &fmt_code, &input);
+        let end   = parse_date_bound(&end_buf, &fmt_code, &input);
         let new_df = build_date_filter(cat_id, show, start, end, range);
         let new_op = date_filter_op(show);
         let is_new = matches!(&self.vmgr_state.mode, ViewMgrMode::Props { is_new: true, .. });
@@ -9298,7 +9667,8 @@ impl App {
 
     pub fn sec_filter_date_tab(&mut self) {
         self.sec_filter_date_end_edit();
-        if self.sec_date_fs().is_some_and(date_filter_block_exit) { return; }
+        let input = self.date_globals.input;
+        if self.sec_date_fs().is_some_and(|fs| date_filter_block_exit(fs, &input)) { return; }
         if let SectionMode::Props { filter_state: FilterState::DateFilter { active_field, show, start_buf, end_buf, .. }, .. } = &mut self.sec_mode {
             let has_bounds = !start_buf.trim().is_empty() || !end_buf.trim().is_empty();
             *active_field = date_filter_field_next(*active_field, *show, has_bounds);
@@ -9307,7 +9677,8 @@ impl App {
 
     pub fn sec_filter_date_tab_back(&mut self) {
         self.sec_filter_date_end_edit();
-        if self.sec_date_fs().is_some_and(date_filter_block_exit) { return; }
+        let input = self.date_globals.input;
+        if self.sec_date_fs().is_some_and(|fs| date_filter_block_exit(fs, &input)) { return; }
         if let SectionMode::Props { filter_state: FilterState::DateFilter { active_field, show, start_buf, end_buf, .. }, .. } = &mut self.sec_mode {
             let has_bounds = !start_buf.trim().is_empty() || !end_buf.trim().is_empty();
             *active_field = date_filter_field_prev(*active_field, *show, has_bounds);
@@ -9324,7 +9695,8 @@ impl App {
     }
 
     pub fn sec_filter_date_cal_open(&mut self) {
-        if let Some(fs) = self.sec_date_fs() { date_filter_cal_open(fs); }
+        let input = self.date_globals.input;
+        if let Some(fs) = self.sec_date_fs() { date_filter_cal_open(fs, &input); }
     }
     pub fn sec_filter_date_cal_step(&mut self, step: CalStep) {
         if let Some(fs) = self.sec_date_fs() { date_filter_cal_step(fs, step); }
@@ -9354,7 +9726,8 @@ impl App {
     }
 
     pub fn sec_filter_date_confirm(&mut self) {
-        if self.sec_date_fs().is_some_and(date_filter_block_exit) { return; }
+        let input = self.date_globals.input;
+        if self.sec_date_fs().is_some_and(|fs| date_filter_block_exit(fs, &input)) { return; }
         let (sec_idx, cat_id, show, start_buf, end_buf, range, fmt_code, picker_cursor, picker_scroll, picker_entries) =
             match &self.sec_mode {
                 SectionMode::Props { sec_idx, filter_state: FilterState::DateFilter {
@@ -9364,8 +9737,8 @@ impl App {
                             *range, fmt_code.clone(), *picker_cursor, *picker_scroll, picker_entries.clone()),
                 _ => return,
             };
-        let start = parse_date_bound(&start_buf, &fmt_code);
-        let end   = parse_date_bound(&end_buf, &fmt_code);
+        let start = parse_date_bound(&start_buf, &fmt_code, &input);
+        let end   = parse_date_bound(&end_buf, &fmt_code, &input);
         let new_df = build_date_filter(cat_id, show, start, end, range);
         let new_op = date_filter_op(show);
         self.push_undo();
@@ -11055,9 +11428,9 @@ impl App {
         self.sync_cursor_to_view();
         let desc = self.file_description.clone();
         let result = if let Some(pw) = &self.session_password.clone() {
-            persist::save_encrypted(&path, pw, &self.categories, &self.items, &self.view, &self.inactive_views, self.view_order_idx, self.next_id, &desc, &self.date_defaults)
+            persist::save_encrypted(&path, pw, &self.categories, &self.items, &self.view, &self.inactive_views, self.view_order_idx, self.next_id, &desc, &self.date_defaults, &self.date_globals)
         } else {
-            persist::save_plain(&path, &self.categories, &self.items, &self.view, &self.inactive_views, self.view_order_idx, self.next_id, &desc, &self.date_defaults)
+            persist::save_plain(&path, &self.categories, &self.items, &self.view, &self.inactive_views, self.view_order_idx, self.next_id, &desc, &self.date_defaults, &self.date_globals)
         };
         if result.is_ok() {
             self.dirty = false;
@@ -11522,29 +11895,25 @@ impl App {
 
     // ── Global date settings ──────────────────────────────────────────────
     //
-    // File Properties > Global date settings > Display format, which is
-    // where a file's own date settings live.  Agenda's `(Global defaults)`
-    // on a Date column is about these.
+    // File Properties > Global date settings, Agenda's box of fifteen.  Two
+    // of its rows are doors to boxes of their own: Display format, holding
+    // the seven settings a Date column also carries, and Input format.
 
     pub fn file_props_dates_open_p(&self) -> bool {
         matches!(&self.save_state, SaveState::FileProps { dates_sub: Some(_), .. })
     }
 
-    /// Open the box on the file's current settings.
-    ///
-    /// Buffered, like every other box here: it edits a copy, and ENTER is
-    /// what writes it back.
     pub fn file_props_dates_open(&mut self) {
-        let fmt = self.date_defaults.clone();
-        let pattern_buf = custom_pattern(Some(&fmt)).unwrap_or("").to_string();
+        let (display, globals) = (self.date_defaults.clone(), self.date_globals.clone());
         if let SaveState::FileProps { active_field: FilePropsField::GlobalDates, dates_sub, .. }
             = &mut self.save_state
         {
-            *dates_sub = Some(GlobalDatesSub {
-                pattern_cur: pattern_buf.chars().count(),
-                fmt, pattern_buf,
-                active_field: PropsField::DateDisplay,
-                set_pick: None, editing: false, pre_edit: None,
+            *dates_sub = Some(DatesBox {
+                globals, display,
+                active_field: DatesField::DisplayFormat,
+                set_pick: None, text_buf: String::new(), text_cur: 0,
+                editing: false, pre_edit: None,
+                display_sub: None, input_sub: None,
             });
         }
     }
@@ -11555,31 +11924,327 @@ impl App {
 
     /// ENTER: the file's settings become what the box holds.
     pub fn file_props_dates_confirm(&mut self) {
-        let Some(mut fmt) = (match &self.save_state {
-            SaveState::FileProps { dates_sub: Some(d), .. } =>
-                Some((d.fmt.clone(), d.pattern_buf.clone())),
-            _ => None,
-        }).map(|(mut f, buf)| {
-            if let DateDisplay::Custom(_) = f.display {
-                let p = buf.trim();
-                f.display = DateDisplay::Custom(
-                    if p.is_empty() { DEFAULT_PATTERN.to_string() } else { p.to_string() });
-            }
-            f
-        }) else { return };
-        std::mem::swap(&mut self.date_defaults, &mut fmt);
+        let Some(b) = self.file_props_dates_mut() else { return };
+        let (display, globals) = (b.display.clone(), b.globals.clone());
+        self.date_defaults = display;
+        self.date_globals  = globals;
         self.dirty = true;
         self.file_props_dates_cancel();
     }
 
-    /// The box's own field walk, which is the column's minus the settings a
-    /// file has no business holding: no head, no width, no link.
+    pub fn file_props_dates_mut(&mut self) -> Option<&mut DatesBox> {
+        match &mut self.save_state {
+            SaveState::FileProps { dates_sub, .. } => dates_sub.as_mut(),
+            _ => None,
+        }
+    }
+
+    pub fn file_props_dates_ref(&self) -> Option<&DatesBox> {
+        match &self.save_state {
+            SaveState::FileProps { dates_sub: Some(b), .. } => Some(b),
+            _ => None,
+        }
+    }
+
+    /// The rows on show, in order.
+    ///
+    /// Two of the fifteen are conditional, exactly as `Show am/pm` is on the
+    /// column box: Agenda asks for a day number only once a month alone
+    /// means the Nth day, and for a time only once done items are going
+    /// somewhere.
+    pub fn file_props_dates_rows(&self) -> Vec<DatesField> {
+        use crate::model::{MonthAlone, DoneAction};
+        let Some(b) = self.file_props_dates_ref() else { return Vec::new() };
+        let mut v = vec![DatesField::DisplayFormat, DatesField::InputFormat,
+                         DatesField::Morning, DatesField::Afternoon, DatesField::Evening,
+                         DatesField::WeekBegin, DatesField::WeekEnd,
+                         DatesField::FirstQuarter, DatesField::YearBegin, DatesField::YearEnd,
+                         DatesField::MonthAlone];
+        if b.globals.month_alone == MonthAlone::NthDay { v.push(DatesField::MonthDay); }
+        v.push(DatesField::DoneAction);
+        if b.globals.done_action != DoneAction::NoAction { v.push(DatesField::DoneWhen); }
+        v.push(DatesField::DoneFile);
+        v
+    }
+
     pub fn file_props_dates_step_field(&mut self, forward: bool) {
-        let custom = matches!(self.file_props_dates_fmt().map(|f| &f.display),
+        let rows = self.file_props_dates_rows();
+        if rows.is_empty() { return }
+        let Some(b) = self.file_props_dates_mut() else { return };
+        b.editing = false;
+        let at = rows.iter().position(|f| *f == b.active_field).unwrap_or(0);
+        let n  = rows.len();
+        b.active_field = rows[if forward { (at + 1) % n } else { (at + n - 1) % n }];
+    }
+
+    pub fn file_props_dates_step(&mut self, forward: bool) {
+        let Some(b) = self.file_props_dates_mut() else { return };
+        let field = b.active_field;
+        dates_choice_step(field, forward, &mut b.globals);
+    }
+
+    pub fn file_props_dates_choices_open_p(&self) -> bool {
+        self.file_props_dates_ref().is_some_and(|b| b.set_pick.is_some())
+    }
+
+    pub fn file_props_dates_choices_open(&mut self) {
+        let Some(b) = self.file_props_dates_mut() else { return };
+        let field = b.active_field;
+        if dates_choice_list(field).is_empty() { return }
+        let cursor = dates_choice_current(field, &b.globals);
+        b.set_pick = Some(DatesPick { field, cursor });
+    }
+
+    pub fn file_props_dates_choices_move(&mut self, down: bool) {
+        let Some(b) = self.file_props_dates_mut() else { return };
+        let Some(p) = b.set_pick else { return };
+        let n = dates_choice_list(p.field).len();
+        if n == 0 { return }
+        if let Some(q) = b.set_pick.as_mut() {
+            q.cursor = if down { (q.cursor + 1).min(n - 1) } else { q.cursor.saturating_sub(1) };
+        }
+    }
+
+    pub fn file_props_dates_choices_confirm(&mut self) {
+        let Some(b) = self.file_props_dates_mut() else { return };
+        let Some(p) = b.set_pick else { return };
+        dates_choice_apply(p.field, p.cursor, &mut b.globals);
+        b.set_pick = None;
+        self.file_props_dates_clamp();
+    }
+
+    pub fn file_props_dates_choices_cancel(&mut self) {
+        if let Some(b) = self.file_props_dates_mut() { b.set_pick = None; }
+    }
+
+    /// Keep the cursor on a row that is still on show.
+    ///
+    /// Picking `No action` while sitting on `When` would otherwise leave the
+    /// cursor on a row that is no longer drawn.
+    fn file_props_dates_clamp(&mut self) {
+        let rows = self.file_props_dates_rows();
+        let Some(b) = self.file_props_dates_mut() else { return };
+        if !rows.contains(&b.active_field) {
+            if let Some(f) = rows.last() { b.active_field = *f; }
+        }
+    }
+
+    /// F2 on a typed row: start editing, with what is there as the text.
+    pub fn file_props_dates_begin_edit(&mut self) {
+        let Some(b) = self.file_props_dates_mut() else { return };
+        let field = b.active_field;
+        if !dates_is_typed(field) { return }
+        let cur = dates_value(field, &b.globals);
+        b.pre_edit = Some(cur.clone());
+        b.text_cur = cur.chars().count();
+        b.text_buf = cur;
+        b.editing  = true;
+    }
+
+    /// ENTER on a typed row: read the text back, and keep what was there if
+    /// it cannot be read.
+    ///
+    /// Agenda also steps these with SPACEBAR and the grey +/- keys, hour and
+    /// minute apart; beeswax takes the whole value typed, which the manual
+    /// offers too -- *"Or simply type the entire time yourself"*.
+    pub fn file_props_dates_end_edit(&mut self) {
+        use crate::model::{MonthDay, HourMin};
+        let Some(b) = self.file_props_dates_mut() else { return };
+        let (field, text) = (b.active_field, b.text_buf.trim().to_string());
+        match field {
+            DatesField::Morning | DatesField::Afternoon | DatesField::Evening => {
+                if let Some((h, m)) = parse_time_strict(&text) {
+                    let t = HourMin { hour: h, min: m };
+                    match field {
+                        DatesField::Morning   => b.globals.morning   = t,
+                        DatesField::Afternoon => b.globals.afternoon = t,
+                        _                     => b.globals.evening   = t,
+                    }
+                }
+            }
+            DatesField::FirstQuarter | DatesField::YearBegin | DatesField::YearEnd => {
+                if let Some(md) = parse_month_day(&text) {
+                    match field {
+                        DatesField::FirstQuarter => b.globals.first_quarter = md,
+                        DatesField::YearBegin    => b.globals.year_begin    = md,
+                        _                        => b.globals.year_end      = md,
+                    }
+                } else { let _: Option<MonthDay> = None; }
+            }
+            DatesField::MonthDay => {
+                if let Ok(n) = text.parse::<u32>() {
+                    if (1..=31).contains(&n) { b.globals.month_day = n; }
+                }
+            }
+            DatesField::DoneFile => b.globals.done_file = text,
+            _ => {}
+        }
+        b.editing  = false;
+        b.pre_edit = None;
+    }
+
+    pub fn file_props_dates_cancel_edit(&mut self) {
+        if let Some(b) = self.file_props_dates_mut() {
+            b.pre_edit = None;
+            b.editing  = false;
+        }
+    }
+
+    /// F8: put one setting back to what a new file would have.
+    pub fn file_props_dates_default_field(&mut self) {
+        let def = crate::model::DateGlobals::default();
+        let Some(b) = self.file_props_dates_mut() else { return };
+        match b.active_field {
+            DatesField::Morning      => b.globals.morning       = def.morning,
+            DatesField::Afternoon    => b.globals.afternoon     = def.afternoon,
+            DatesField::Evening      => b.globals.evening       = def.evening,
+            DatesField::WeekBegin    => b.globals.week_begin    = def.week_begin,
+            DatesField::WeekEnd      => b.globals.week_end      = def.week_end,
+            DatesField::FirstQuarter => b.globals.first_quarter = def.first_quarter,
+            DatesField::YearBegin    => b.globals.year_begin    = def.year_begin,
+            DatesField::YearEnd      => b.globals.year_end      = def.year_end,
+            DatesField::MonthAlone   => b.globals.month_alone   = def.month_alone,
+            DatesField::MonthDay     => b.globals.month_day     = def.month_day,
+            DatesField::DoneAction   => b.globals.done_action   = def.done_action,
+            DatesField::DoneWhen     => b.globals.done_when     = def.done_when,
+            DatesField::DoneFile     => b.globals.done_file     = def.done_file.clone(),
+            DatesField::DisplayFormat => b.display = DateFmt::default(),
+            DatesField::InputFormat   => b.globals.input = Default::default(),
+        }
+        self.file_props_dates_clamp();
+    }
+
+    // ── Input format ──────────────────────────────────────────────────────
+
+    pub fn file_props_input_open_p(&self) -> bool {
+        self.file_props_dates_ref().is_some_and(|b| b.input_sub.is_some())
+    }
+
+    pub fn file_props_input_open(&mut self) {
+        let Some(b) = self.file_props_dates_mut() else { return };
+        b.input_sub = Some(InputBox {
+            fmt: b.globals.input.clone(),
+            active_field: InputField::Order,
+            set_pick: None,
+        });
+    }
+
+    pub fn file_props_input_cancel(&mut self) {
+        if let Some(b) = self.file_props_dates_mut() { b.input_sub = None; }
+    }
+
+    pub fn file_props_input_confirm(&mut self) {
+        let Some(b) = self.file_props_dates_mut() else { return };
+        if let Some(i) = b.input_sub.as_ref() { b.globals.input = i.fmt.clone(); }
+        b.input_sub = None;
+    }
+
+    pub fn file_props_input_mut(&mut self) -> Option<&mut InputBox> {
+        self.file_props_dates_mut().and_then(|b| b.input_sub.as_mut())
+    }
+
+    pub fn file_props_input_ref(&self) -> Option<&InputBox> {
+        self.file_props_dates_ref().and_then(|b| b.input_sub.as_ref())
+    }
+
+    pub fn file_props_input_step_field(&mut self, forward: bool) {
+        let Some(i) = self.file_props_input_mut() else { return };
+        let order = [InputField::Order, InputField::Sep, InputField::Clock];
+        let at = order.iter().position(|f| *f == i.active_field).unwrap_or(0);
+        i.active_field = order[if forward { (at + 1) % 3 } else { (at + 2) % 3 }];
+    }
+
+    pub fn file_props_input_step(&mut self, forward: bool) {
+        let Some(i) = self.file_props_input_mut() else { return };
+        let field = i.active_field;
+        let n = input_choice_list(field).len();
+        if n == 0 { return }
+        let at = input_choice_current(field, &i.fmt);
+        let to = if forward { (at + 1) % n } else { (at + n - 1) % n };
+        input_choice_apply(field, to, &mut i.fmt);
+    }
+
+    pub fn file_props_input_choices_open_p(&self) -> bool {
+        self.file_props_input_ref().is_some_and(|i| i.set_pick.is_some())
+    }
+
+    pub fn file_props_input_choices_open(&mut self) {
+        let Some(i) = self.file_props_input_mut() else { return };
+        let field = i.active_field;
+        i.set_pick = Some(input_choice_current(field, &i.fmt));
+    }
+
+    pub fn file_props_input_choices_move(&mut self, down: bool) {
+        let Some(i) = self.file_props_input_mut() else { return };
+        let n = input_choice_list(i.active_field).len();
+        let Some(c) = i.set_pick else { return };
+        i.set_pick = Some(if down { (c + 1).min(n - 1) } else { c.saturating_sub(1) });
+    }
+
+    pub fn file_props_input_choices_confirm(&mut self) {
+        let Some(i) = self.file_props_input_mut() else { return };
+        let (field, Some(c)) = (i.active_field, i.set_pick) else { return };
+        input_choice_apply(field, c, &mut i.fmt);
+        i.set_pick = None;
+    }
+
+    pub fn file_props_input_choices_cancel(&mut self) {
+        if let Some(i) = self.file_props_input_mut() { i.set_pick = None; }
+    }
+
+    pub fn file_props_input_default_field(&mut self) {
+        let def = crate::model::InputFmt::default();
+        let Some(i) = self.file_props_input_mut() else { return };
+        match i.active_field {
+            InputField::Order => i.fmt.order = def.order,
+            InputField::Sep   => i.fmt.sep   = def.sep,
+            InputField::Clock => i.fmt.clock = def.clock,
+        }
+    }
+
+    // ── The seven behind `Display format` ─────────────────────────────────
+
+    pub fn file_props_display_open_p(&self) -> bool {
+        self.file_props_dates_ref().is_some_and(|b| b.display_sub.is_some())
+    }
+
+    /// Open the Display Format box on the settings the box above it holds.
+    pub fn file_props_display_open(&mut self) {
+        let Some(b) = self.file_props_dates_mut() else { return };
+        let fmt = b.display.clone();
+        let pattern_buf = custom_pattern(Some(&fmt)).unwrap_or("").to_string();
+        b.display_sub = Some(DisplayFormatSub {
+            pattern_cur: pattern_buf.chars().count(),
+            fmt, pattern_buf,
+            active_field: PropsField::DateDisplay,
+            set_pick: None, editing: false, pre_edit: None,
+        });
+    }
+
+    pub fn file_props_display_cancel(&mut self) {
+        if let Some(b) = self.file_props_dates_mut() { b.display_sub = None; }
+    }
+
+    /// ENTER: the seven go back to the box above, not to the file -- that
+    /// box's own ENTER is what reaches the file.
+    pub fn file_props_display_confirm(&mut self) {
+        let Some(b) = self.file_props_dates_mut() else { return };
+        let Some(d) = b.display_sub.as_ref() else { return };
+        let mut f = d.fmt.clone();
+        if let DateDisplay::Custom(_) = f.display {
+            let p = d.pattern_buf.trim();
+            f.display = DateDisplay::Custom(
+                if p.is_empty() { DEFAULT_PATTERN.to_string() } else { p.to_string() });
+        }
+        b.display = f;
+        b.display_sub = None;
+    }
+
+    pub fn file_props_display_step_field(&mut self, forward: bool) {
+        let custom = matches!(self.file_props_display_fmt().map(|f| &f.display),
                               Some(DateDisplay::Custom(_)));
-        let ampm = self.file_props_dates_fmt()
-                       .is_some_and(|f| f.clock == Clock::Hr12);
-        let Some(d) = self.file_props_dates_mut() else { return };
+        let ampm = self.file_props_display_fmt().is_some_and(|f| f.clock == Clock::Hr12);
+        let Some(d) = self.file_props_display_mut() else { return };
         d.editing = false;
         let order: Vec<PropsField> = if custom {
             vec![PropsField::DateDisplay, PropsField::Pattern]
@@ -11596,24 +12261,16 @@ impl App {
         d.active_field = order[if forward { (at + 1) % n } else { (at + n - 1) % n }];
     }
 
-    pub fn file_props_dates_fmt(&self) -> Option<&DateFmt> {
-        match &self.save_state {
-            SaveState::FileProps { dates_sub: Some(d), .. } => Some(&d.fmt),
-            _ => None,
-        }
+    pub fn file_props_display_fmt(&self) -> Option<&DateFmt> {
+        self.file_props_dates_ref().and_then(|b| b.display_sub.as_ref()).map(|d| &d.fmt)
     }
 
-    pub fn file_props_dates_mut(&mut self) -> Option<&mut GlobalDatesSub> {
-        match &mut self.save_state {
-            SaveState::FileProps { dates_sub, .. } => dates_sub.as_mut(),
-            _ => None,
-        }
+    pub fn file_props_display_mut(&mut self) -> Option<&mut DisplayFormatSub> {
+        self.file_props_dates_mut().and_then(|b| b.display_sub.as_mut())
     }
 
-    /// Left/Right/Space on a setting, and F3's list, both through the same
-    /// tables the column box uses.
-    pub fn file_props_dates_step(&mut self, forward: bool) {
-        let Some(d) = self.file_props_dates_mut() else { return };
+    pub fn file_props_display_step(&mut self, forward: bool) {
+        let Some(d) = self.file_props_display_mut() else { return };
         let (field, mut linked) = (d.active_field, true);
         if matches!(field, PropsField::Pattern) { return; }
         props_choice_step_pub(field, forward, &mut linked, Some(&mut d.fmt));
@@ -11623,16 +12280,16 @@ impl App {
         }
     }
 
-    pub fn file_props_dates_choices_open(&mut self) {
-        let Some(d) = self.file_props_dates_mut() else { return };
+    pub fn file_props_display_choices_open(&mut self) {
+        let Some(d) = self.file_props_display_mut() else { return };
         let field = d.active_field;
         if props_choice_list(field, Some(&d.fmt)).is_empty() { return; }
         let cursor = props_choice_current(field, true, Some(&d.fmt));
         d.set_pick = Some(SetPick { field, cursor });
     }
 
-    pub fn file_props_dates_choices_move(&mut self, down: bool) {
-        let Some(d) = self.file_props_dates_mut() else { return };
+    pub fn file_props_display_choices_move(&mut self, down: bool) {
+        let Some(d) = self.file_props_display_mut() else { return };
         let Some(p) = d.set_pick else { return };
         let n = props_choice_list(p.field, Some(&d.fmt)).len();
         if n == 0 { return; }
@@ -11641,8 +12298,8 @@ impl App {
         }
     }
 
-    pub fn file_props_dates_choices_confirm(&mut self) {
-        let Some(d) = self.file_props_dates_mut() else { return };
+    pub fn file_props_display_choices_confirm(&mut self) {
+        let Some(d) = self.file_props_display_mut() else { return };
         let Some(p) = d.set_pick else { return };
         let was_custom = matches!(d.fmt.display, DateDisplay::Custom(_));
         let mut linked = true;
@@ -11656,21 +12313,19 @@ impl App {
         }
     }
 
-    pub fn file_props_dates_choices_cancel(&mut self) {
-        if let Some(d) = self.file_props_dates_mut() { d.set_pick = None; }
+    pub fn file_props_display_choices_cancel(&mut self) {
+        if let Some(d) = self.file_props_display_mut() { d.set_pick = None; }
     }
 
-    pub fn file_props_dates_choices_open_p(&self) -> bool {
-        match &self.save_state {
-            SaveState::FileProps { dates_sub: Some(d), .. } => d.set_pick.is_some(),
-            _ => false,
-        }
+    pub fn file_props_display_choices_open_p(&self) -> bool {
+        self.file_props_dates_ref().and_then(|b| b.display_sub.as_ref())
+            .is_some_and(|d| d.set_pick.is_some())
     }
 
     /// F8: put one setting back to what a new file would have.
-    pub fn file_props_dates_default_field(&mut self) {
+    pub fn file_props_display_default_field(&mut self) {
         let def = DateFmt::default();
-        let Some(d) = self.file_props_dates_mut() else { return };
+        let Some(d) = self.file_props_display_mut() else { return };
         match d.active_field {
             PropsField::DateDisplay => d.fmt.display   = def.display,
             PropsField::ShowDow     => d.fmt.show_dow  = def.show_dow,
@@ -13895,6 +14550,109 @@ mod tests {
     }
 
     #[test]
+    fn the_input_format_says_which_number_is_which() {
+        use crate::model::{InputFmt, NumOrder, DateSep};
+        // 11/12/90 read six ways.  The manual gives the first six examples
+        // verbatim; all of them mean a day in November or December 1990.
+        let read = |order, s: &str| {
+            let f = InputFmt { order, sep: DateSep::Slash, clock: Clock::Hr12 };
+            parse_date_fields(s, &f, 2026)
+        };
+        assert_eq!(read(NumOrder::MDY, "11/12/90"), Some((1990, 11, 12)));
+        assert_eq!(read(NumOrder::MYD, "11/90/12"), Some((1990, 11, 12)));
+        assert_eq!(read(NumOrder::DMY, "12/11/90"), Some((1990, 11, 12)));
+        assert_eq!(read(NumOrder::DYM, "12/90/11"), Some((1990, 11, 12)));
+        assert_eq!(read(NumOrder::YDM, "90/12/11"), Some((1990, 11, 12)));
+        assert_eq!(read(NumOrder::YMD, "90/11/12"), Some((1990, 11, 12)));
+        // Two numbers: the year is missing, and the pair is read in whichever
+        // order the setting puts month and day.
+        assert_eq!(read(NumOrder::MDY, "3/4"), Some((2026, 3, 4)));
+        assert_eq!(read(NumOrder::DMY, "3/4"), Some((2026, 4, 3)));
+        // The order used to be guessed from the display code, which left
+        // every code but DDMMYY reading month-first.
+        assert_eq!(read(NumOrder::DMY, "25/12/90"), Some((1990, 12, 25)));
+        assert_eq!(read(NumOrder::MDY, "25/12/90"), None);
+    }
+
+    #[test]
+    fn a_separator_set_for_typing_does_not_shut_the_others_out() {
+        use crate::model::{InputFmt, NumOrder, DateSep};
+        // The file's own separator is tried first, but a date typed with
+        // another is still read rather than refused.
+        let f = InputFmt { order: NumOrder::MDY, sep: DateSep::Hyphen, clock: Clock::Hr12 };
+        assert_eq!(parse_date_fields("3-4-26", &f, 2026), Some((2026, 3, 4)));
+        assert_eq!(parse_date_fields("3/4/26", &f, 2026), Some((2026, 3, 4)));
+    }
+
+    #[test]
+    fn the_words_for_parts_of_the_day_mean_what_the_file_says() {
+        use crate::model::{DateGlobals, HourMin};
+        let mut g = DateGlobals::default();
+        let (ty, tm, td) = today();
+        // Agenda's own example for Morning is 9:15am.
+        assert_eq!(parse_date_input("morning", &DateFmtCode::MMDDYY, &g),
+                   Some((ty, tm, td, 9, 15, 0)));
+        g.evening = HourMin { hour: 20, min: 30 };
+        assert_eq!(parse_date_input("evening", &DateFmtCode::MMDDYY, &g),
+                   Some((ty, tm, td, 20, 30, 0)));
+        // A date in front of the word dates it; the word still says the time.
+        assert_eq!(parse_date_input("3/4/26 evening", &DateFmtCode::MMDDYY, &g),
+                   Some((2026, 3, 4, 20, 30, 0)));
+    }
+
+    #[test]
+    fn a_month_on_its_own_means_the_day_the_file_says() {
+        use crate::model::{DateGlobals, MonthAlone};
+        let (ty, _, _) = today();
+        let mut g = DateGlobals::default();
+        assert_eq!(parse_date_input("May", &DateFmtCode::MMDDYY, &g),
+                   Some((ty, 5, 1, 0, 0, 0)));
+        g.month_alone = MonthAlone::LastDay;
+        assert_eq!(parse_date_input("May", &DateFmtCode::MMDDYY, &g),
+                   Some((ty, 5, 31, 0, 0, 0)));
+        // February's last day follows the year, not a fixed 31.
+        assert_eq!(parse_date_input("feb", &DateFmtCode::MMDDYY, &g),
+                   Some((ty, 2, days_in_month(ty, 2), 0, 0, 0)));
+        g.month_alone = MonthAlone::NthDay;
+        g.month_day = 15;
+        assert_eq!(parse_date_input("May", &DateFmtCode::MMDDYY, &g),
+                   Some((ty, 5, 15, 0, 0, 0)));
+        // An Nth past the end of a short month lands on its last day.
+        g.month_day = 31;
+        assert_eq!(parse_date_input("feb", &DateFmtCode::MMDDYY, &g),
+                   Some((ty, 2, days_in_month(ty, 2), 0, 0, 0)));
+    }
+
+    #[test]
+    fn a_typed_setting_is_read_whole_or_left_alone() {
+        // `parse_time_str` is forgiving because it reads a time out of a
+        // date value; a setting cannot afford that -- `9:15amX` came back
+        // as 9:00, the malformed minute falling back to zero.
+        assert_eq!(parse_time_strict("6:30pm"), Some((18, 30)));
+        assert_eq!(parse_time_strict("9:15am"), Some((9, 15)));
+        assert_eq!(parse_time_strict("15:40"),  Some((15, 40)));
+        assert_eq!(parse_time_strict("1430"),   Some((14, 30)));
+        assert_eq!(parse_time_strict("9:15amX"), None);
+        assert_eq!(parse_time_strict("25:00"),   None);
+        assert_eq!(parse_time_strict("9:99"),    None);
+        assert_eq!(parse_time_strict("9:"),      None);
+        assert_eq!(parse_time_strict("zzz"),     None);
+        assert_eq!(parse_time_strict(""),        None);
+    }
+
+    #[test]
+    fn a_month_and_day_setting_reads_both_spellings() {
+        use crate::model::MonthDay;
+        assert_eq!(parse_month_day("Jun 1"),  Some(MonthDay { month: 6,  day: 1 }));
+        assert_eq!(parse_month_day("mar 31"), Some(MonthDay { month: 3,  day: 31 }));
+        assert_eq!(parse_month_day("4/1"),    Some(MonthDay { month: 4,  day: 1 }));
+        assert_eq!(parse_month_day("12-25"),  Some(MonthDay { month: 12, day: 25 }));
+        assert_eq!(parse_month_day("junk"),   None);
+        assert_eq!(parse_month_day("13/1"),   None);
+        assert_eq!(parse_month_day("Jun 32"), None);
+    }
+
+    #[test]
     fn day_and_week_of_year_count_from_january() {
         assert_eq!(day_of_year(1990, 11, 30), 334);
         assert_eq!(day_of_year(1990, 1, 1), 1);
@@ -13984,16 +14742,16 @@ mod tests {
         let (y, m, d) = today();
         for (s, want) in [("t-7", date_add_days(y, m, d, -7)),
                           ("w+2", date_add_days(y, m, d, 14))] {
-            let got = parse_date_input(s, &DateFmtCode::MMDDYY).unwrap();
+            let got = parse_date_input(s, &DateFmtCode::MMDDYY, &Default::default()).unwrap();
             assert_eq!((got.0, got.1, got.2), want, "{s:?} read as a date");
             assert_eq!((got.3, got.4, got.5), (0, 0, 0), "{s:?} left no time");
         }
         // And a time after a token is still a time.
-        let got = parse_date_input("t+1 3pm", &DateFmtCode::MMDDYY).unwrap();
+        let got = parse_date_input("t+1 3pm", &DateFmtCode::MMDDYY, &Default::default()).unwrap();
         let (ty, tm, td) = date_add_days(y, m, d, 1);
         assert_eq!((got.0, got.1, got.2, got.3), (ty, tm, td, 15));
         // Words still win: `tomorrow` is not `t` with "omorrow" after it.
-        let got = parse_date_input("tomorrow", &DateFmtCode::MMDDYY).unwrap();
+        let got = parse_date_input("tomorrow", &DateFmtCode::MMDDYY, &Default::default()).unwrap();
         assert_eq!((got.0, got.1, got.2), date_add_days(y, m, d, 1));
         let _ = chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap().year();
     }
@@ -14006,7 +14764,7 @@ mod tests {
     #[test]
     fn token_bounds_float_rather_than_freezing() {
         use OffsetUnit::*;
-        let b = |s: &str| parse_date_bound(s, &DateFmtCode::MMDDYY);
+        let b = |s: &str| parse_date_bound(s, &DateFmtCode::MMDDYY, &Default::default());
         assert!(matches!(b("t"),   Some(DateBound::Today)));
         assert!(matches!(b("t+1"), Some(DateBound::Offset { n:  1, unit: Days })));
         assert!(matches!(b("t-7"), Some(DateBound::Offset { n: -7, unit: Days })));
@@ -14019,7 +14777,7 @@ mod tests {
 
     #[test]
     fn a_bare_unit_is_no_bound_and_the_month_edges_still_freeze() {
-        let b = |s: &str| parse_date_bound(s, &DateFmtCode::MMDDYY);
+        let b = |s: &str| parse_date_bound(s, &DateFmtCode::MMDDYY, &Default::default());
         for s in ["w", "m", "y", "t+", "t+x", "my"] {
             assert!(b(s).is_none(), "{s:?} should not be a bound");
         }
@@ -14325,7 +15083,7 @@ mod tests {
     #[test]
     fn the_words_outrank_the_tokens_in_a_bound() {
         use OffsetUnit::*;
-        let b = |s: &str| parse_date_bound(s, &DateFmtCode::MMDDYY);
+        let b = |s: &str| parse_date_bound(s, &DateFmtCode::MMDDYY, &Default::default());
         assert!(matches!(b("today"),     Some(DateBound::Today)));
         assert!(matches!(b("tomorrow"),  Some(DateBound::Tomorrow)));
         assert!(matches!(b("yesterday"), Some(DateBound::Yesterday)));

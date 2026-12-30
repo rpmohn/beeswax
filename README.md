@@ -1229,19 +1229,71 @@ They do four things:
 what a *new file* would have. There is no outer default for the outermost
 defaults to fall back on.
 
-#### One box where Agenda has two
+#### The box's other fourteen rows
 
-Agenda reaches these settings through two boxes: Global date settings, and
-then a **Display format** row inside it. Its Global Date Settings box holds
-seven other rows — Input format, the Morning / Afternoon / Evening times, the
-week and year boundaries, what a month alone means, and what becomes of done
-items.
+The middle box is back, as agreed when the rest of its rows arrived, and the
+seven display settings now sit behind a `Display format` row of their own.
+**File Properties > Global date settings** holds fifteen rows:
 
-None of those seven are here, so the box standing between would have held a
-single row reading, in effect, *press ENTER again* — which is not fidelity to
-Agenda either, since Agenda's box has eight rows. Space opens the settings
-directly instead. When the other seven arrive the middle box comes back and
-these seven move behind a `Display format` row of their own.
+| Row | What it offers |
+|---|---|
+| `Display format` | a box: the seven a Date column also carries |
+| `Input format` | a box: `Number order`, `Input date separator`, `Input clock` |
+| `Morning`, `Afternoon`, `Evening` | a typed time — `9:15am` |
+| `Beginning of week`, `End of week` | Sun … Sat |
+| `First quarter`, `Beginning of year`, `End of year` | a typed month and day — `Jun 1` |
+| `Month alone means` | First day / Last day / Nth day |
+| `Day #` | 1–31, **only while `Month alone means` is `Nth day`** |
+| `Process done items` | No action / Discard / Export to done file |
+| `When` | Immediately / When file is closed / End of day, **only while an action is set** |
+| `Done file` | a typed file name |
+
+The two conditional rows work as `Show am/pm` does on the column box, and
+leave blank space rather than closing up, so nothing shifts under the cursor.
+
+#### What these settings actually do
+
+Three of them changed behaviour rather than only being stored:
+
+* **`Input format`** governs how a typed date is read. This was a real gap,
+  not just a missing setting: the parser used to guess the typing order from
+  the *display* code, and of the twenty codes only `DDMMYY` was read
+  day-first — so a file showing `DDMMYYYY` or `YYYYMMDD` still had to be
+  typed into month-first. Agenda keeps the two apart on purpose, because how
+  a date is written down and how it is read back are different questions.
+  All six of the manual's orders now work, and the file's separator is tried
+  first without shutting the others out.
+* **`Morning` / `Afternoon` / `Evening`** resolve those words when typed into
+  a date, on today or on a date given with them — `3/4/26 evening`.
+* **`Month alone means`** resolves a bare month name. `Last day` follows the
+  year, so February lands on the 28th or 29th, and an `Nth day` past a short
+  month's end lands on its last day.
+
+Agenda also steps the three times with SPACEBAR and the grey +/- keys, hour
+and minute apart. beeswax takes the value typed whole, which the manual
+offers too — *"Or simply type the entire time yourself"*.
+
+A typed setting is read whole or left alone. `parse_time_str` is forgiving on
+purpose, because it reads a time out of a date *value* where a tail it does
+not understand is someone's own wording — which made it read `9:15amX` as
+9:00, the malformed minute falling back to zero. A setting cannot afford a
+guess, so these go through a strict reading that rejects `9:15amX`, `25:00`,
+`9:99` and `9:` and keeps what was there.
+
+#### Three that are stored but do not act yet
+
+* **`Beginning of week` / `End of week`** do not move `<Week>#`. They could
+  only do so on top of a numbering that is *itself* a guess — see the week
+  note below — and the manual gives no example tying the week's start to the
+  week number, so wiring one would compound two guesses rather than settle
+  either. They are stored and settable; what they should do wants checking
+  against the real program first.
+* **`First quarter` / `Beginning of year` / `End of year`** have nothing to
+  act on: none of the twenty date codes shows a quarter, and `<Week>#` and
+  `<Day>#` count from January rather than from a fiscal start.
+* **`Process done items` / `When` / `Done file`** need a trash and
+  structured-text export that beeswax has not got. The settings are kept so
+  the box is whole and the preference survives; nothing reads them.
 
 #### The three the model could not say
 
